@@ -243,7 +243,7 @@ func (c *client) doWith(method, path string, hdr http.Header, in, out any) error
 		if errors.As(err, &certErr) {
 			var unknownAuthority x509.UnknownAuthorityError
 			if errors.As(certErr.Err, &unknownAuthority) {
-				return fmt.Errorf("the server at %s presents a certificate this machine does not trust (%v): set SSL_CERT_FILE to its CA file", c.base, certErr.Err)
+				return fmt.Errorf("the server at %s presents a certificate this machine does not trust (%v)", c.base, certErr.Err)
 			}
 			return fmt.Errorf("certificate verification failed for the server at %s (%v): check the server certificate and hostname", c.base, certErr.Err)
 		}

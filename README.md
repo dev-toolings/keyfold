@@ -75,8 +75,8 @@ at the root. `make help` lists every command.
 
 `make deploy-site-dry-run` and `make deploy-site` publish the public site and require `deploy/prod`, an
 operator-local directory excluded from Git. `make deploy-prod` updates a host installation of the vault over
-ssh (`packaging/deploy-host.sh`) to the pushed HEAD, and reads `VAULT_HOST`, `VAULT_URL` and optionally
-`VAULT_CA` from `deploy/vault.mk`.
+ssh (`packaging/deploy-host.sh`) to the pushed HEAD, and reads `VAULT_HOST` and `VAULT_URL` from
+`deploy/vault.mk`.
 
 ## Server
 
@@ -394,7 +394,7 @@ The value also pins the vault's public key, so a server cannot swap in its own.
   Revoking a key on the AI page deletes its waiting deposits and catalog.
 
 ```sh
-claude mcp add keyfold -s user -e KEYFOLD_SERVER=https://vault.example.internal \
+claude mcp add keyfold -s user -e KEYFOLD_SERVER=https://vault.example.com \
   -e KEYFOLD_DEPOSIT_KEY=kfdep1... -- kf mcp -deposit
 ```
 

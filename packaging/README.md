@@ -2,22 +2,45 @@
 
 For a container deployment on a private network, `Dockerfile` builds the web UI
 and both Go binaries. `compose.yml` runs the vault with Caddy, and `Caddyfile`
-configures HTTPS. Set `KEYFOLD_HOST` to a name that resolves to the host from
-your devices. Restrict access to TCP port 443 to the private network and trust
-Caddy's internal CA on each client device.
+configures HTTPS. Set `KEYFOLD_HOST` to a name of a DNS zone you control that
+resolves to the host from your devices. Restrict access to TCP port 443 to the
+private network.
 
 Run from the repository root. If `make image` prints a tag other than `dev`, set
 `VERSION` to that tag's version for Compose.
 
 ```sh
 make image
-KEYFOLD_HOST=vault.example.internal docker compose -f packaging/compose.yml up -d
+KEYFOLD_HOST=vault.example.com docker compose -f packaging/compose.yml up -d
 ```
+
+A name that points at a private address cannot pass Let's Encrypt's usual
+challenges: Caddy proves it with the ACME DNS challenge instead. The stock
+Caddy image has no DNS provider module, so build one, uncomment the `tls`
+block of `Caddyfile`, and give Caddy an API token limited to DNS edits on the
+zone. With Cloudflare, save this as `caddy-dns.Dockerfile`:
+
+```dockerfile
+FROM caddy:2.11.9-builder AS build
+RUN xcaddy build --with github.com/caddy-dns/cloudflare
+FROM caddy:2.11.9-alpine
+COPY --from=build /usr/bin/caddy /usr/bin/caddy
+```
+
+```sh
+docker build -t keyfold-caddy:dns -f caddy-dns.Dockerfile .
+CADDY_IMAGE=keyfold-caddy:dns CF_API_TOKEN=... KEYFOLD_HOST=vault.example.com \
+  docker compose -f packaging/compose.yml up -d
+```
+
+Keep the token out of the repository, for example in the shell environment or
+a root-only env file. On a host installation, put the same module in Caddy and
+the token in an `EnvironmentFile` of `caddy.service`.
 
 For a host deployment, `keyfold.service` runs the server under systemd. Install
 the binary at `/usr/local/bin/keyfold-server`, the built UI at
 `/usr/local/share/keyfold/web`, and the unit at `/etc/systemd/system/keyfold.service`.
-Replace `vault.example.internal` in the unit with your HTTPS proxy's host name.
+Replace `vault.example.com` in the unit with your HTTPS proxy's host name.
 Point that proxy at `127.0.0.1:8717` and follow the
 [reverse proxy requirements](#reverse-proxy-requirements).
 
@@ -39,9 +62,7 @@ The ssh account needs passwordless `sudo`.
 
 ```make
 VAULT_HOST := ops@vault-host
-VAULT_URL  := https://vault.example.internal
-# Optional: the root of a private CA, such as Caddy's internal one.
-VAULT_CA   := /path/to/private-root.crt
+VAULT_URL  := https://vault.example.com
 ```
 
 Every file is staged next to its target first, then switched by renames: a

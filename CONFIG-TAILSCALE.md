@@ -84,7 +84,7 @@ Keyfold answers only the host names in `KEYFOLD_ALLOWED_HOSTS`. Add
 separated by a comma:
 
 ```ini
-Environment=KEYFOLD_ALLOWED_HOSTS=vault.example.internal,<ts-name>
+Environment=KEYFOLD_ALLOWED_HOSTS=vault.example.com,<ts-name>
 ```
 
 ```sh

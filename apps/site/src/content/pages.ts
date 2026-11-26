@@ -700,7 +700,7 @@ const selfHosting: DocPage = {
             },
             { code: "KEYFOLD_HOST=vault.example.com docker compose -f packaging/compose.yml up -d" },
             {
-              p: "Trust Caddy's root CA certificate from the `caddy-data` volume on each client device. With systemd, set `KEYFOLD_ALLOWED_HOSTS` in the installed unit to your HTTPS host name. Run Caddy on the same machine, use the site block from `packaging/Caddyfile` with your host name and point it at `127.0.0.1:8717`. Serve HTTPS on port 443 for the private network and trust this Caddy instance's internal CA on each device.",
+              p: "Use a name in a DNS zone you control that points at the host's private address, with no DNS proxy. A Let's Encrypt server cannot reach a private address, so Caddy proves the name with the ACME DNS challenge: use a Caddy build with your DNS provider's module (for example `caddy-dns/cloudflare`) and an API token limited to DNS edits on that zone, as described in `packaging/README.md`. Every device then trusts the certificate as it is. With systemd, set `KEYFOLD_ALLOWED_HOSTS` in the installed unit to your HTTPS host name. Run Caddy on the same machine, use the site block from `packaging/Caddyfile` with your host name and point it at `127.0.0.1:8717`. Serve HTTPS on port 443 for the private network only.",
             },
             { code: "sudo systemctl enable --now keyfold.service" },
             {
@@ -726,7 +726,7 @@ const selfHosting: DocPage = {
           title: "Can I expose Keyfold on the internet?",
           blocks: [
             {
-              p: "Use Caddy with a public DNS name and a publicly trusted certificate. Point the name at the proxy, allow inbound TCP 443, and remove `tls internal` from the Caddy site block. Keep the same upstream and allowed host and run the two proxy checks before creating the vault. If Caddy needs DNS validation, configure the ACME DNS challenge with a DNS provider module as described in `packaging/Caddyfile`.",
+              p: "Use Caddy with a public DNS name and a publicly trusted certificate. Point the name at the proxy's public address and allow inbound TCP 443: Caddy then gets its certificate without the DNS challenge. Keep the same upstream and allowed host and run the two proxy checks before creating the vault.",
             },
             {
               p: "This exposes the web UI and API to anyone on the internet. Protected API routes still require a session. Remote unlock requires TOTP so a client must present a valid code or already have a live session to download the encrypted identity. A copy of that identity allows offline guesses of your master password.",
@@ -891,7 +891,7 @@ const selfHosting: DocPage = {
             },
             { code: "KEYFOLD_HOST=vault.example.com docker compose -f packaging/compose.yml up -d" },
             {
-              p: "Ajoutez le certificat racine de Caddy, issu du volume `caddy-data`, aux certificats de confiance de chaque appareil client. Avec systemd, renseignez votre nom d'hôte HTTPS dans `KEYFOLD_ALLOWED_HOSTS` dans l'unité installée. Lancez Caddy sur la même machine avec le bloc de site de `packaging/Caddyfile`, votre nom d'hôte et la cible `127.0.0.1:8717`. Servez HTTPS sur le port 443 pour le réseau privé et ajoutez l'autorité interne de cette instance de Caddy aux certificats de confiance de chaque appareil.",
+              p: "Utilisez un nom dans une zone DNS que vous gérez, qui pointe vers l'adresse privée de la machine, sans proxy DNS. Un serveur Let's Encrypt ne peut pas joindre une adresse privée : Caddy prouve donc le nom avec le défi ACME DNS. Prenez une version de Caddy avec le module de votre fournisseur DNS (par exemple `caddy-dns/cloudflare`) et un token d'API limité aux modifications DNS de cette zone, comme indiqué dans `packaging/README.md`. Chaque appareil reconnaît alors le certificat tel quel. Avec systemd, renseignez votre nom d'hôte HTTPS dans `KEYFOLD_ALLOWED_HOSTS` dans l'unité installée. Lancez Caddy sur la même machine avec le bloc de site de `packaging/Caddyfile`, votre nom d'hôte et la cible `127.0.0.1:8717`. Servez HTTPS sur le port 443 pour le réseau privé seulement.",
             },
             { code: "sudo systemctl enable --now keyfold.service" },
             {
@@ -919,7 +919,7 @@ const selfHosting: DocPage = {
           title: "Puis-je exposer Keyfold sur Internet ?",
           blocks: [
             {
-              p: "Utilisez Caddy avec un nom DNS public et un certificat reconnu publiquement. Faites pointer le nom vers le proxy, autorisez le trafic entrant sur le port TCP 443 et retirez `tls internal` du bloc de site de Caddy. Gardez la même cible et le même nom d'hôte autorisé, puis faites les deux vérifications du proxy avant de créer le coffre. Si Caddy a besoin d'une validation DNS, configurez le défi ACME DNS avec un module pour votre fournisseur DNS comme indiqué dans `packaging/Caddyfile`.",
+              p: "Utilisez Caddy avec un nom DNS public et un certificat reconnu publiquement. Faites pointer le nom vers l'adresse publique du proxy et autorisez le trafic entrant sur le port TCP 443 : Caddy obtient alors son certificat sans le défi DNS. Gardez la même cible et le même nom d'hôte autorisé, puis faites les deux vérifications du proxy avant de créer le coffre.",
             },
             {
               p: "L'interface web et l'API deviennent accessibles à toute personne sur Internet. Les routes protégées de l'API exigent toujours une session. Le déverrouillage à distance exige le TOTP : un client doit présenter un code valide ou avoir déjà une session active pour télécharger l'identité chiffrée. Une copie de cette identité permet de tenter de deviner votre mot de passe principal hors ligne.",

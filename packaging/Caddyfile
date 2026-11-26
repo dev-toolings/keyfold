@@ -2,16 +2,20 @@
 	# Compose maps public-facing TCP 443 to this unprivileged port.
 	https_port 8443
 	auto_https disable_redirects
-	skip_install_trust
 	servers {
 		protocols h1 h2
 	}
 }
 
 {$KEYFOLD_HOST} {
-	# For a public certificate, use a public DNS name and remove tls internal.
-	# For DNS validation, configure the ACME DNS challenge with a DNS provider module.
-	tls internal
+	# Caddy gets a Let's Encrypt certificate for this name. On a private
+	# network, where Let's Encrypt cannot reach the host, prove the name with
+	# the ACME DNS challenge: a Caddy build with your DNS provider's module
+	# (the stock image has none, see README.md) and an API token limited to
+	# DNS edits on the zone. With Cloudflare:
+	# tls {
+	# 	dns cloudflare {env.CF_API_TOKEN}
+	# }
 
 	# reverse_proxy preserves Host and appends the connecting client's IP to X-Forwarded-For by default.
 	# https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults

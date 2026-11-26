@@ -122,8 +122,8 @@ func TestClientReportsUntrustedCertificate(t *testing.T) {
 
 	c := &client{base: ts.URL}
 	err := c.do(http.MethodGet, "/api/v1/status", nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "certificate signed by unknown authority") || !strings.Contains(err.Error(), "SSL_CERT_FILE") {
-		t.Fatalf("got %v, want the untrusted certificate cause and SSL_CERT_FILE advice", err)
+	if err == nil || !strings.Contains(err.Error(), "does not trust") || !strings.Contains(err.Error(), "certificate signed by unknown authority") {
+		t.Fatalf("got %v, want the untrusted certificate cause", err)
 	}
 }
 
