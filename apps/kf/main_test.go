@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -104,6 +107,34 @@ func TestInitInstallTokenHeader(t *testing.T) {
 				t.Fatalf("init did not complete: %v", err)
 			}
 		})
+	}
+}
+
+func TestClientReportsUntrustedCertificate(t *testing.T) {
+	ts := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(ts.Close)
+
+	original := httpClient
+	httpClient = &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: x509.NewCertPool()},
+	}}
+	t.Cleanup(func() { httpClient = original })
+
+	c := &client{base: ts.URL}
+	err := c.do(http.MethodGet, "/api/v1/status", nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "certificate signed by unknown authority") || !strings.Contains(err.Error(), "SSL_CERT_FILE") {
+		t.Fatalf("got %v, want the untrusted certificate cause and SSL_CERT_FILE advice", err)
+	}
+}
+
+func TestClientReportsCancellationWithoutRequestDetails(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	c := &client{base: "http://127.0.0.1:1", ctx: ctx, token: "fake-session-token"}
+	err := c.do(http.MethodPost, "/api/v1/session?proof=fake-query-secret", "fake-request-body", nil)
+	const want = "server unreachable at http://127.0.0.1:1: context canceled"
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
 	}
 }
 

@@ -8,12 +8,15 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -236,6 +239,32 @@ func (c *client) doWith(method, path string, hdr http.Header, in, out any) error
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		var certErr *tls.CertificateVerificationError
+		if errors.As(err, &certErr) {
+			var unknownAuthority x509.UnknownAuthorityError
+			if errors.As(certErr.Err, &unknownAuthority) {
+				return fmt.Errorf("the server at %s presents a certificate this machine does not trust (%v): set SSL_CERT_FILE to its CA file", c.base, certErr.Err)
+			}
+			return fmt.Errorf("certificate verification failed for the server at %s (%v): check the server certificate and hostname", c.base, certErr.Err)
+		}
+
+		// Transport errors can include the request URL or raw response text.
+		var reason string
+		var dnsErr *net.DNSError
+		var errno syscall.Errno
+		switch {
+		case errors.Is(err, context.Canceled):
+			reason = context.Canceled.Error()
+		case errors.Is(err, context.DeadlineExceeded):
+			reason = "request timed out"
+		case errors.As(err, &dnsErr):
+			reason = "DNS lookup failed"
+		case errors.As(err, &errno):
+			reason = errno.Error()
+		}
+		if reason != "" {
+			return fmt.Errorf("server unreachable at %s: %s", c.base, reason)
+		}
 		return fmt.Errorf("server unreachable at %s", c.base)
 	}
 	defer resp.Body.Close()
