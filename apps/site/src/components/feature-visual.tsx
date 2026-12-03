@@ -80,7 +80,7 @@ const MCP_ROWS: Row[] = [
   ["value: never returned", "ok"],
 ];
 
-const CRYPTO_STEPS = ["master password", "scrypt", "age identity (X25519)", "items/*.age"];
+const CRYPTO_STEPS = ["master password", "scrypt", "age identity (ML-KEM-768)", "items/*.age"];
 
 /** Illustrations drawn in markup, with sample names and numbers. No screenshot, no real data. */
 export function FeatureVisual({ id, lang }: { id: Feature["id"]; lang: Lang }) {

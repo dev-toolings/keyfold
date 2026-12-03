@@ -73,7 +73,7 @@ const security: DocPage = {
             },
             {
               list: [
-                "The vault identity is an age X25519 key.",
+                "The vault identity is a hybrid post-quantum age key, built on ML-KEM-768.",
                 "That identity is encrypted with your master password, through the age scrypt recipient.",
                 "Each item, its name included, is a separate age file encrypted to that identity.",
                 "Attachments are encrypted in the browser with age too, and stored apart in `data/blobs/`.",
@@ -178,7 +178,7 @@ const security: DocPage = {
             },
             {
               list: [
-                "L'identité du coffre est une clé age X25519.",
+                "L'identité du coffre est une clé age hybride post-quantique, basée sur ML-KEM-768.",
                 "Cette identité est chiffrée par votre mot de passe principal, avec le destinataire scrypt de age.",
                 "Chaque élément, nom compris, est un fichier age distinct chiffré pour cette identité.",
                 "Les pièces jointes sont elles aussi chiffrées avec age dans le navigateur, et rangées à part dans `data/blobs/`.",
@@ -347,6 +347,10 @@ const cli: DocPage = {
                     "`kf migrate [-apply]`",
                     "Lists the items stored in an older format; `-apply` rewrites them in the current one.",
                   ],
+                  [
+                    "`kf rekey`",
+                    "Converts a vault made before hybrid keys to a hybrid post-quantum key. Run it again to resume after an interruption, then `kf unlock` on every device.",
+                  ],
                 ],
               },
             },
@@ -454,6 +458,10 @@ const cli: DocPage = {
                   [
                     "`kf migrate [-apply]`",
                     "Liste les éléments stockés dans un ancien format ; `-apply` les réécrit dans le format courant.",
+                  ],
+                  [
+                    "`kf rekey`",
+                    "Convertit un coffre créé avant les clés hybrides vers une clé hybride post-quantique. Relancez-la pour reprendre après une interruption, puis `kf unlock` sur chaque appareil.",
                   ],
                 ],
               },
