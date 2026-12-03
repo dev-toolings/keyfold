@@ -27,8 +27,11 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
 
 ### Security
 
-- Client-side age encryption for items and attachments using an X25519 vault
-  identity wrapped with the master password using scrypt.
+- Client-side age encryption for items and attachments using a hybrid
+  post-quantum vault identity (ML-KEM-768 + X25519) wrapped with the master
+  password using scrypt. Vaults and deposit keys made with an X25519 identity
+  keep working, and `kf rekey` converts such a vault, resuming after an
+  interruption.
 - Private HTTPS access through a same-machine reverse proxy and declared hosts.
 - Content Security Policy, frame and MIME-sniffing protections, no referrer,
   no API caching and HSTS on declared non-loopback hosts.

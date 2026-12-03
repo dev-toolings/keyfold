@@ -20,7 +20,7 @@ const endEntry = "complete"
 
 // archiveName matches the files of a vault, the only entries a backup holds
 // and the only ones a restore writes.
-var archiveName = regexp.MustCompile(`^(version|recipient\.txt|identity\.age|totp\.json|(items|blobs)/[0-9a-f]{32}\.age|deposits/keys\.json|deposits/[0-9a-f]{32}\.([0-9a-f]{32}|catalog)\.age)$`)
+var archiveName = regexp.MustCompile(`^(version|recipient\.txt|identity\.age|totp\.json|rekey\.json|(items|blobs)/[0-9a-f]{32}\.age|deposits/keys\.json|deposits/[0-9a-f]{32}\.([0-9a-f]{32}|catalog)\.age)$`)
 
 // Backup writes every file of the vault in dir to w, as a tar archive. It
 // takes no lock and works next to a running server: a file is replaced by a
@@ -50,7 +50,9 @@ func Backup(dir string, w io.Writer) error {
 		}
 		return nil
 	}
-	if err := add(versionFile, recipientFile, identityFile, totpFile); err != nil {
+	// A conversion in progress holds the only copy of the new key, which some
+	// items may already use.
+	if err := add(versionFile, recipientFile, identityFile, rekeyFile, totpFile); err != nil {
 		return err
 	}
 	// Deposits go before the items: the owner's client stores a deposit as an

@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"filippo.io/age"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"keyfold/internal/agent"
@@ -68,7 +67,7 @@ func TestMCPToolsNeverReturnValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, _ := age.GenerateX25519Identity()
+	id, _ := vault.GenerateIdentity()
 	wrapped, err := vault.WrapIdentity(id, "fake-master-123")
 	if err != nil {
 		t.Fatal(err)

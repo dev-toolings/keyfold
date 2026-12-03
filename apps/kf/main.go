@@ -8,12 +8,15 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -66,6 +69,9 @@ commands:
   rm <name>                  delete an item
   migrate [-apply]           rewrite items in the current format (dry run
                              without -apply)
+  rekey                      convert the vault to a hybrid post-quantum key
+                             (ML-KEM-768 + X25519); run it again to resume
+                             after an interruption
   mcp [-deposit]             serve search and execute on stdin/stdout, for AI
                              agents: JavaScript calling the operations (list
                              names, generate a secret, import a declared env
@@ -148,6 +154,8 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 		err = cmdRm(c, rest)
 	case "migrate":
 		err = cmdMigrate(c, rest, stdout, stderr)
+	case "rekey":
+		err = cmdRekey(c, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 	case "mcp":
 		err = cmdMCP(c, rest)
 	default:
@@ -201,8 +209,12 @@ func (c *client) do(method, path string, in, out any) error {
 
 // doWith is do with extra request headers.
 func (c *client) doWith(method, path string, hdr http.Header, in, out any) error {
+	// A []byte in and a *[]byte out travel raw: the attachments.
 	var body io.Reader
-	if in != nil {
+	raw, isRaw := in.([]byte)
+	if isRaw {
+		body = bytes.NewReader(raw)
+	} else if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return err
@@ -222,7 +234,9 @@ func (c *client) doWith(method, path string, hdr http.Header, in, out any) error
 	for k, v := range hdr {
 		req.Header[k] = v
 	}
-	if in != nil {
+	if isRaw {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	} else if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if c.token != "" {
@@ -236,6 +250,32 @@ func (c *client) doWith(method, path string, hdr http.Header, in, out any) error
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		var certErr *tls.CertificateVerificationError
+		if errors.As(err, &certErr) {
+			var unknownAuthority x509.UnknownAuthorityError
+			if errors.As(certErr.Err, &unknownAuthority) {
+				return fmt.Errorf("the server at %s presents a certificate this machine does not trust (%v)", c.base, certErr.Err)
+			}
+			return fmt.Errorf("certificate verification failed for the server at %s (%v): check the server certificate and hostname", c.base, certErr.Err)
+		}
+
+		// Transport errors can include the request URL or raw response text.
+		var reason string
+		var dnsErr *net.DNSError
+		var errno syscall.Errno
+		switch {
+		case errors.Is(err, context.Canceled):
+			reason = context.Canceled.Error()
+		case errors.Is(err, context.DeadlineExceeded):
+			reason = "request timed out"
+		case errors.As(err, &dnsErr):
+			reason = "DNS lookup failed"
+		case errors.As(err, &errno):
+			reason = errno.Error()
+		}
+		if reason != "" {
+			return fmt.Errorf("server unreachable at %s: %s", c.base, reason)
+		}
 		return fmt.Errorf("server unreachable at %s", c.base)
 	}
 	defer resp.Body.Close()
@@ -245,6 +285,10 @@ func (c *client) doWith(method, path string, hdr http.Header, in, out any) error
 		}
 		json.NewDecoder(resp.Body).Decode(&e)
 		return fmt.Errorf("server: %s %s: %d %s", method, path, resp.StatusCode, e.Error)
+	}
+	if b, ok := out.(*[]byte); ok {
+		*b, err = io.ReadAll(resp.Body)
+		return err
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)
@@ -328,12 +372,12 @@ func newEntry() entry {
 // open logs in with the agent identity and decrypts every item it can. One
 // item that cannot be read must not put every other secret out of reach: its
 // id goes to c.unreadable.
-func (c *client) open() (*age.X25519Identity, []entry, error) {
+func (c *client) open() (vault.Identity, []entry, error) {
 	s, err := agent.Identity(c.base)
 	if err != nil {
 		return nil, nil, err
 	}
-	id, err := age.ParseX25519Identity(s)
+	id, err := vault.ParseIdentity(s)
 	if err != nil {
 		return nil, nil, errors.New("agent returned an invalid identity")
 	}
@@ -438,7 +482,7 @@ func cmdInit(c *client, password func(string) (string, error), stderr io.Writer)
 	if pw != again {
 		return errors.New("passwords do not match")
 	}
-	id, err := age.GenerateX25519Identity()
+	id, err := vault.GenerateIdentity()
 	if err != nil {
 		return err
 	}
@@ -545,7 +589,7 @@ func cmdAgent(server string, args []string, stdin, stdout *os.File) error {
 	if err != nil {
 		return err
 	}
-	id, err := age.ParseX25519Identity(strings.TrimSpace(string(b)))
+	id, err := vault.ParseIdentity(strings.TrimSpace(string(b)))
 	if err != nil {
 		return errors.New("agent: invalid identity on stdin")
 	}

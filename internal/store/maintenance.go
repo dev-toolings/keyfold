@@ -31,7 +31,7 @@ func OpenOffline(dir string) (*Store, error) {
 				if entry.IsDir() {
 					continue
 				}
-			case identityFile, recipientFile, totpFile, versionFile, lockFile, maintenanceFile:
+			case identityFile, recipientFile, totpFile, rekeyFile, versionFile, lockFile, maintenanceFile:
 				if entry.Type().IsRegular() {
 					continue
 				}
@@ -82,7 +82,7 @@ func (s *Store) SeedReady() error {
 	if s.Initialized() {
 		return errors.New("the vault is already initialized; use an empty DATA directory for demo data")
 	}
-	for _, name := range []string{identityFile, recipientFile, totpFile, maintenanceFile} {
+	for _, name := range []string{identityFile, recipientFile, totpFile, rekeyFile, maintenanceFile} {
 		if _, err := os.Lstat(filepath.Join(s.dir, name)); err == nil {
 			return errors.New("the data directory contains vault state; use an empty DATA directory for demo data")
 		} else if !errors.Is(err, os.ErrNotExist) {
@@ -126,7 +126,7 @@ func (s *Store) Reset() error {
 			return err
 		}
 	}
-	for _, name := range []string{totpFile, recipientFile, identityFile} {
+	for _, name := range []string{rekeyFile, totpFile, recipientFile, identityFile} {
 		if err := os.Remove(filepath.Join(s.dir, name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

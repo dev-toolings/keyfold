@@ -13,7 +13,7 @@ import (
 func init() { ScryptWorkFactor = 10 }
 
 func TestRoundTrip(t *testing.T) {
-	id, err := age.GenerateX25519Identity()
+	id, err := GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,8 +47,50 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestNewIdentityIsHybrid(t *testing.T) {
+	id, err := GenerateIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := id.Recipient().String(); !strings.HasPrefix(r, "age1pq1") {
+		t.Fatalf("recipient %.12s... is not hybrid", r)
+	}
+}
+
+// A vault made before hybrid keys holds an X25519 identity.
+func TestX25519IdentityStillOpens(t *testing.T) {
+	x, err := age.GenerateX25519Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := ParseIdentity(x.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped, err := WrapIdentity(old, "fake-master-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := UnwrapIdentity(wrapped, "fake-master-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rcpt, err := ParseRecipient(x.Recipient().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := Item{V: ItemVersion, Name: "fake-old", Kind: "token", Value: "fake-token-123", UpdatedAt: "2026-01-01T00:00:00Z"}
+	ct, err := EncryptItem(in, rcpt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := DecryptItem(ct, id); err != nil || out.Value != in.Value {
+		t.Fatalf("decrypt: %v", err)
+	}
+}
+
 func TestItemEnvironmentRoundTrip(t *testing.T) {
-	id, err := age.GenerateX25519Identity()
+	id, err := GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +129,7 @@ func TestCheckRejectsUnknownEnvironment(t *testing.T) {
 }
 
 func TestDecryptV5RequiredFields(t *testing.T) {
-	id, err := age.GenerateX25519Identity()
+	id, err := GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +163,7 @@ func TestDecryptV5RequiredFields(t *testing.T) {
 }
 
 func TestWrongMasterPassword(t *testing.T) {
-	id, _ := age.GenerateX25519Identity()
+	id, _ := GenerateIdentity()
 	wrapped, err := WrapIdentity(id, "fake-master-123")
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +174,7 @@ func TestWrongMasterPassword(t *testing.T) {
 }
 
 func TestTamperedItemRejected(t *testing.T) {
-	id, _ := age.GenerateX25519Identity()
+	id, _ := GenerateIdentity()
 	ct, err := EncryptItem(Item{V: ItemVersion, Name: "fake-name", Kind: "token", Value: "fake-value"}, id.Recipient())
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +195,7 @@ func TestCheckMasterPassword(t *testing.T) {
 }
 
 func TestOldFormatIsUpgradedNeverWritten(t *testing.T) {
-	id, _ := age.GenerateX25519Identity()
+	id, _ := GenerateIdentity()
 	v1 := Item{Name: "fake-name", Kind: "password", Value: "fake-value-123"}
 	if _, err := EncryptItem(v1, id.Recipient()); err == nil {
 		t.Fatal("a v1 item was encrypted")

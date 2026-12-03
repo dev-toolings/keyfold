@@ -7,10 +7,10 @@ DATA   ?= ./data
 PROD_DIR := deploy/prod
 
 # Operator-local, excluded from Git: VAULT_HOST (ssh destination of the vault
-# host), VAULT_URL (its HTTPS address) and optionally VAULT_CA (a private CA file).
+# host) and VAULT_URL (its HTTPS address).
 -include deploy/vault.mk
 # Handed to recipes through the environment, never pasted into shell code.
-export VAULT_HOST VAULT_URL VAULT_CA
+export VAULT_HOST VAULT_URL
 
 C_SECTION := \033[1;33m
 C_TARGET  := \033[36m

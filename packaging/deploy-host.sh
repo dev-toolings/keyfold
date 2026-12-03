@@ -5,8 +5,6 @@
 # is never touched.
 #
 # Usage: deploy-host.sh <ssh destination> <vault URL> <version> <commit>
-# VAULT_CA: optional CA file to check the vault's HTTPS certificate with (a
-# private CA such as Caddy's internal one).
 set -eu
 
 if [ $# -ne 4 ]; then
@@ -57,9 +55,5 @@ systemctl is-active --quiet keyfold.service || { echo "keyfold.service is not ru
 /usr/local/bin/kf version
 '
 
-if [ -n "${VAULT_CA:-}" ]; then
-	curl -fsS --max-time 10 --cacert "$VAULT_CA" "$url/api/v1/status"
-else
-	curl -fsS --max-time 10 "$url/api/v1/status"
-fi
+curl -fsS --max-time 10 "$url/api/v1/status"
 echo

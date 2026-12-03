@@ -2,6 +2,9 @@ package main
 
 import (
 	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -107,6 +110,34 @@ func TestInitInstallTokenHeader(t *testing.T) {
 	}
 }
 
+func TestClientReportsUntrustedCertificate(t *testing.T) {
+	ts := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(ts.Close)
+
+	original := httpClient
+	httpClient = &http.Client{Transport: &http.Transport{
+		TLSClientConfig: &tls.Config{RootCAs: x509.NewCertPool()},
+	}}
+	t.Cleanup(func() { httpClient = original })
+
+	c := &client{base: ts.URL}
+	err := c.do(http.MethodGet, "/api/v1/status", nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "does not trust") || !strings.Contains(err.Error(), "certificate signed by unknown authority") {
+		t.Fatalf("got %v, want the untrusted certificate cause", err)
+	}
+}
+
+func TestClientReportsCancellationWithoutRequestDetails(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	c := &client{base: "http://127.0.0.1:1", ctx: ctx, token: "fake-session-token"}
+	err := c.do(http.MethodPost, "/api/v1/session?proof=fake-query-secret", "fake-request-body", nil)
+	const want = "server unreachable at http://127.0.0.1:1: context canceled"
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+}
+
 // runtimeDir points XDG_RUNTIME_DIR at a new directory only this user can
 // write to, as the real one is: the agent refuses any other.
 func runtimeDir(t *testing.T) {
@@ -119,14 +150,14 @@ func runtimeDir(t *testing.T) {
 }
 
 // setupVault starts a server on a new vault and an agent holding its identity.
-func setupVault(t *testing.T) (string, *store.Store, *age.X25519Identity) {
+func setupVault(t *testing.T) (string, *store.Store, vault.Identity) {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "data"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, _ := age.GenerateX25519Identity()
+	id, _ := vault.GenerateIdentity()
 	wrapped, err := vault.WrapIdentity(id, "fake-master-123")
 	if err != nil {
 		t.Fatal(err)
@@ -320,7 +351,7 @@ func TestAgentStartErrorIsReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", long) // past the Unix socket path limit
-	id, _ := age.GenerateX25519Identity()
+	id, _ := vault.GenerateIdentity()
 	out := fileWith(t, "")
 	err := cmdAgent("https://vault.example.test", nil, fileWith(t, id.String()+"\n"), out)
 	if err == nil {

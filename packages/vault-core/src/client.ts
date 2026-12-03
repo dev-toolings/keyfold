@@ -1,5 +1,5 @@
 // Talks to the vault server. By default the decrypted identity and token live only in memory.
-import { generateX25519Identity, identityToRecipient } from "age-encryption";
+import { generateHybridIdentity, identityToRecipient } from "age-encryption";
 import {
   decrypt,
   decryptItem,
@@ -247,7 +247,7 @@ export class VaultClient {
     if ([...password].length < MIN_MASTER_PASSWORD_LENGTH) {
       throw new Error(`Le mot de passe principal doit faire au moins ${MIN_MASTER_PASSWORD_LENGTH} caractères.`);
     }
-    const id = await generateX25519Identity();
+    const id = await generateHybridIdentity();
     const wrapped = await wrapIdentity(id, password);
     await this.api(
       "POST",
@@ -392,7 +392,7 @@ export class VaultClient {
    */
   async createDepositKey(name: string): Promise<string> {
     const token = randomHex(32);
-    const identity = await generateX25519Identity();
+    const identity = await generateHybridIdentity();
     await this.api("POST", "/api/v1/deposit-keys", {
       name,
       token,

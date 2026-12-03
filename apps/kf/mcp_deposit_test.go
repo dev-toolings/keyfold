@@ -10,8 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"filippo.io/age"
-
 	"keyfold/internal/api"
 	"keyfold/internal/store"
 	"keyfold/internal/vault"
@@ -20,14 +18,14 @@ import (
 // depositVault starts a server on an initialized vault, with no agent running,
 // and creates a deposit key through the owner API. It returns the server URL,
 // the store, the vault identity and the deposit key.
-func depositVault(t *testing.T) (string, *store.Store, *age.X25519Identity, depositKey, string) {
+func depositVault(t *testing.T) (string, *store.Store, vault.Identity, depositKey, string) {
 	t.Helper()
 	runtimeDir(t) // an empty runtime dir: no agent answers
 	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, _ := age.GenerateX25519Identity()
+	id, _ := vault.GenerateIdentity()
 	wrapped, err := vault.WrapIdentity(id, "fake-master-123")
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +40,7 @@ func depositVault(t *testing.T) (string, *store.Store, *age.X25519Identity, depo
 	if err := owner.login(id); err != nil {
 		t.Fatal(err)
 	}
-	agentID, _ := age.GenerateX25519Identity()
+	agentID, _ := vault.GenerateIdentity()
 	token := hex.EncodeToString([]byte(strings.Repeat("k", 32)))
 	var created struct{ ID string }
 	if err := owner.do("POST", "/api/v1/deposit-keys", map[string]string{"name": "agent", "token": token, "recipient": agentID.Recipient().String()}, &created); err != nil {
@@ -56,7 +54,7 @@ func depositVault(t *testing.T) (string, *store.Store, *age.X25519Identity, depo
 }
 
 // deposited decrypts the deposits waiting in st with the vault identity.
-func deposited(t *testing.T, st *store.Store, id *age.X25519Identity) []vault.Item {
+func deposited(t *testing.T, st *store.Store, id vault.Identity) []vault.Item {
 	t.Helper()
 	deposits, err := st.Deposits()
 	if err != nil {

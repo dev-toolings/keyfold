@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"filippo.io/age"
-
 	"keyfold/internal/vault"
 )
 
@@ -30,8 +28,8 @@ const depositKeyPrefix = "kfdep1"
 
 type depositKey struct {
 	token     string
-	identity  *age.X25519Identity  // decrypts the catalog
-	recipient *age.X25519Recipient // the vault's, pinned when the key was made
+	identity  vault.Identity  // decrypts the catalog
+	recipient vault.Recipient // the vault's, pinned when the key was made
 }
 
 func parseDepositKey(s string) (depositKey, error) {
@@ -39,11 +37,11 @@ func parseDepositKey(s string) (depositKey, error) {
 	if len(parts) != 4 || parts[0] != depositKeyPrefix {
 		return depositKey{}, errors.New("KEYFOLD_DEPOSIT_KEY is not a deposit key: copy it again from the web UI (Settings, deposit keys)")
 	}
-	id, err := age.ParseX25519Identity(parts[2])
+	id, err := vault.ParseIdentity(parts[2])
 	if err != nil {
 		return depositKey{}, errors.New("KEYFOLD_DEPOSIT_KEY: invalid identity part")
 	}
-	rcpt, err := age.ParseX25519Recipient(parts[3])
+	rcpt, err := vault.ParseRecipient(parts[3])
 	if err != nil {
 		return depositKey{}, errors.New("KEYFOLD_DEPOSIT_KEY: invalid vault recipient part")
 	}

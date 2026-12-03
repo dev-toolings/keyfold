@@ -1,7 +1,7 @@
 // Proves Go and TypeScript read each other's age files: the passphrase-protected
 // identity and an item. Uses `go run` on tools/interop with fake values only.
 import { expect, test } from "bun:test";
-import { generateX25519Identity, identityToRecipient } from "age-encryption";
+import { generateHybridIdentity, generateX25519Identity, identityToRecipient } from "age-encryption";
 import { decryptEntries } from "./client";
 import { decryptItem, encryptBytes, encryptItem, fromBase64, toBase64, unwrapIdentity, wrapIdentity } from "./crypto";
 import {
@@ -60,13 +60,14 @@ test.each([
   60_000,
 );
 
+// v3 runs on an X25519 key, the kind of vaults made before hybrid keys.
 test.each([
-  ["v3", undefined],
-  ["v5", "preprod"],
+  ["v3, X25519", undefined, generateX25519Identity],
+  ["v5, hybrid", "preprod", generateHybridIdentity],
 ] as const)(
   "Go decrypts what TypeScript encrypted (%s)",
-  async (_version, environment) => {
-    const id = await generateX25519Identity();
+  async (_version, environment, generate) => {
+    const id = await generate();
     const recipient = await identityToRecipient(id);
     const item: Item = {
       v: ITEM_VERSION,

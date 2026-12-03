@@ -38,8 +38,9 @@ The screenshots use a demo vault filled with fake items.
 
 ## Features
 
-- **Client-side encryption:** every item is an age file encrypted to an X25519
-  identity, itself wrapped with your master password (scrypt). The server never
+- **Client-side encryption:** every item is an age file encrypted to a hybrid
+  post-quantum identity (ML-KEM-768 + X25519), itself wrapped with your master
+  password (scrypt). The server never
   sees a value, a name or the master password.
 - **CLI for scripts:** `kf read kf://name/field`, `kf run -env VAR=kf://... -- cmd`,
   `kf inject` for config templates, `kf generate`, `kf totp`.
@@ -75,8 +76,8 @@ at the root. `make help` lists every command.
 
 `make deploy-site-dry-run` and `make deploy-site` publish the public site and require `deploy/prod`, an
 operator-local directory excluded from Git. `make deploy-prod` updates a host installation of the vault over
-ssh (`packaging/deploy-host.sh`) to the pushed HEAD, and reads `VAULT_HOST`, `VAULT_URL` and optionally
-`VAULT_CA` from `deploy/vault.mk`.
+ssh (`packaging/deploy-host.sh`) to the pushed HEAD, and reads `VAULT_HOST` and `VAULT_URL` from
+`deploy/vault.mk`.
 
 ## Server
 
@@ -182,6 +183,7 @@ the server log.
 | `kf list` | Prints name, kind, project and environment in four tab-separated columns. Unset fields leave empty columns. Values are never printed. |
 | `kf rm <name>` | Deletes an item and its attachments. |
 | `kf migrate [-apply]` | Lists the items stored in an older format; `-apply` rewrites them in the current one. |
+| `kf rekey` | Converts a vault made with an X25519 key to a hybrid post-quantum key; run it again to resume after an interruption, then `kf unlock` on every device. |
 
 An item that cannot be decrypted (a damaged file, or a format this `kf` does
 not know) is skipped: a warning on stderr gives its id, and every other item
@@ -394,7 +396,7 @@ The value also pins the vault's public key, so a server cannot swap in its own.
   Revoking a key on the AI page deletes its waiting deposits and catalog.
 
 ```sh
-claude mcp add keyfold -s user -e KEYFOLD_SERVER=https://vault.example.internal \
+claude mcp add keyfold -s user -e KEYFOLD_SERVER=https://vault.example.com \
   -e KEYFOLD_DEPOSIT_KEY=kfdep1... -- kf mcp -deposit
 ```
 
@@ -405,9 +407,21 @@ value. Backups hold the deposit keys, the waiting deposits and the catalogs.
 ## Security model
 
 - Encryption is client side only, with [age](https://age-encryption.org). The
-  vault identity (X25519) is encrypted with the master password (age scrypt
-  recipient). Each item, name included, is an age file encrypted to that
-  identity. The server never sees the master password, the identity or a value.
+  vault identity is a hybrid post-quantum key (ML-KEM-768 + X25519, recipient
+  `age1pq1...`): a file stays secret as long as either algorithm holds. It is
+  encrypted with the master password (age scrypt recipient). Each item, name
+  included, is an age file encrypted to that identity. Deposit keys are hybrid
+  too. A vault made with an X25519 key still works until `kf rekey` converts
+  it. The server never sees the master password, the identity or a value.
+- `kf rekey` converts an X25519 vault. It stores the new identity, wrapped
+  with the master password, in `rekey.json` first, so an interrupted run
+  resumes where it stopped. It re-encrypts every item and attachment, then the
+  server swaps the key once no file is left on X25519 (it reads each age
+  header) and closes every session. Deposit keys pin the old recipient: the
+  conversion revokes them, and refuses to start while deposits wait for
+  review. During and after the conversion, the server refuses item and
+  attachment files encrypted to X25519, and a master password change waits
+  for the conversion to end.
 - With TOTP off, `GET /api/v1/identity` is available only over a loopback
   connection to a loopback host without forwarding headers. Other requests
   receive HTTP 403, even with a live session. With TOTP on, downloading the

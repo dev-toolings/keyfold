@@ -3,6 +3,7 @@
 package api
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
@@ -23,7 +24,6 @@ import (
 	"sync"
 	"time"
 
-	"filippo.io/age"
 	"github.com/pquerna/otp/totp"
 
 	"keyfold/internal/hosts"
@@ -190,10 +190,13 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/items/{id}", s.auth(s.putItem))
 	mux.HandleFunc("DELETE /api/v1/items/{id}", s.auth(s.deleteItem))
 	mux.HandleFunc("PUT /api/v1/blobs/{id}", s.auth(s.putBlob))
+	mux.HandleFunc("GET /api/v1/blobs", s.auth(s.listBlobs))
 	mux.HandleFunc("GET /api/v1/blobs/{id}", s.auth(s.getBlob))
 	mux.HandleFunc("DELETE /api/v1/blobs/{id}", s.auth(s.deleteBlob))
 	mux.HandleFunc("POST /api/v1/lock", s.auth(s.lock))
 	mux.HandleFunc("PUT /api/v1/identity", s.auth(s.putIdentity))
+	mux.HandleFunc("POST /api/v1/rekey", s.auth(s.startRekey))
+	mux.HandleFunc("POST /api/v1/rekey/finish", s.auth(s.finishRekey))
 	mux.HandleFunc("POST /api/v1/totp/setup", s.auth(s.totpSetup))
 	mux.HandleFunc("POST /api/v1/totp/enable", s.auth(s.totpEnable))
 	mux.HandleFunc("POST /api/v1/totp/disable", s.auth(s.totpDisable))
@@ -507,8 +510,8 @@ func (s *server) initVault(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "identity is not an age file")
 		return
 	}
-	if _, err := age.ParseX25519Recipient(req.Recipient); err != nil {
-		fail(w, http.StatusBadRequest, "recipient is not an X25519 age recipient")
+	if _, err := vault.ParseRecipient(req.Recipient); err != nil {
+		fail(w, http.StatusBadRequest, "recipient is not an X25519 or hybrid age recipient")
 		return
 	}
 	if err := s.initStore(req.Identity, req.Recipient); err != nil {
@@ -551,7 +554,15 @@ func (s *server) identity(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"identity": id, "recipient": rcpt})
+	out := map[string]any{"identity": id, "recipient": rcpt}
+	// A client resuming a key conversion needs the new identity too.
+	if k, err := s.store.PendingRekey(); err != nil {
+		internalError(w, err)
+		return
+	} else if k != nil {
+		out["rekey"] = k
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *server) challenge(w http.ResponseWriter, r *http.Request) {
@@ -564,7 +575,7 @@ func (s *server) challenge(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	rcpt, err := age.ParseX25519Recipient(rcptStr)
+	rcpt, err := vault.ParseRecipient(rcptStr)
 	if err != nil {
 		internalError(w, errors.New("stored recipient is invalid"))
 		return
@@ -720,7 +731,10 @@ func (s *server) putIdentity(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.store.SetIdentity(req.Identity); err != nil {
+	if err := s.store.SetIdentity(req.Identity); errors.Is(err, store.ErrRekeyPending) {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	} else if err != nil {
 		internalError(w, err)
 		return
 	}
@@ -850,6 +864,9 @@ func (s *server) putItem(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "ciphertext is not an age file")
 		return
 	}
+	if !s.keyAccepted(w, req.Ciphertext) {
+		return
+	}
 	// If-Match carries the ETag the client read: a write over a newer
 	// version fails instead of overwriting it in silence. "If-None-Match: *"
 	// creates the item only if the id is free.
@@ -905,12 +922,16 @@ func (s *server) putBlob(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid blob id")
 		return
 	}
-	head := make([]byte, len(ageHeader))
-	if _, err := io.ReadFull(r.Body, head); err != nil || string(head) != ageHeader {
+	body := bufio.NewReaderSize(r.Body, store.HeaderSize)
+	head, _ := body.Peek(store.HeaderSize) // a shorter attachment holds its whole header
+	if !bytes.HasPrefix(head, []byte(ageHeader)) {
 		fail(w, http.StatusBadRequest, "attachment is not an age file")
 		return
 	}
-	err := s.store.PutBlob(id, io.MultiReader(bytes.NewReader(head), r.Body))
+	if !s.keyAccepted(w, head) {
+		return
+	}
+	err := s.store.PutBlob(id, body)
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		fail(w, http.StatusRequestEntityTooLarge, "attachment too large")
@@ -919,6 +940,77 @@ func (s *server) putBlob(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// keyAccepted refuses a file encrypted to X25519 once the vault uses, or is
+// converting to, a hybrid key: the vault identity could not read it after the
+// conversion.
+func (s *server) keyAccepted(w http.ResponseWriter, head []byte) bool {
+	pq, err := s.store.PostQuantumOnly()
+	if err != nil {
+		internalError(w, err)
+		return false
+	}
+	if pq && !store.PostQuantum(head) {
+		fail(w, http.StatusConflict, "the vault uses a hybrid post-quantum key: unlock again to encrypt to it")
+		return false
+	}
+	return true
+}
+
+func (s *server) listBlobs(w http.ResponseWriter, r *http.Request) {
+	ids, err := s.store.BlobIDs()
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ids)
+}
+
+// startRekey records the hybrid key a vault converts to. kf rekey then
+// re-encrypts every item and attachment and calls finishRekey.
+func (s *server) startRekey(w http.ResponseWriter, r *http.Request) {
+	var req store.Rekey
+	if !decode(w, r, &req) {
+		return
+	}
+	if !bytes.HasPrefix(req.Identity, []byte(ageHeader)) {
+		fail(w, http.StatusBadRequest, "identity is not an age file")
+		return
+	}
+	if !strings.HasPrefix(req.Recipient, "age1pq1") {
+		fail(w, http.StatusBadRequest, "recipient is not a hybrid age recipient")
+		return
+	}
+	if _, err := vault.ParseRecipient(req.Recipient); err != nil {
+		fail(w, http.StatusBadRequest, "recipient is not a hybrid age recipient")
+		return
+	}
+	revoked, err := s.store.StartRekey(req)
+	if errors.Is(err, store.ErrRekeyPending) || errors.Is(err, store.ErrDepositsWaiting) {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	} else if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"revokedDepositKeys": revoked})
+}
+
+// finishRekey swaps the vault key, then closes every session: a client that
+// unlocked with the old identity must unlock again.
+func (s *server) finishRekey(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.FinishRekey(); errors.Is(err, store.ErrNotConverted) || errors.Is(err, store.ErrNoRekey) {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	} else if err != nil {
+		internalError(w, err)
+		return
+	}
+	s.mu.Lock()
+	clear(s.sessions)
+	s.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
 

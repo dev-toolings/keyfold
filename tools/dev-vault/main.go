@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"filippo.io/age"
 	"golang.org/x/sys/unix"
 
 	"keyfold/internal/store"
@@ -184,7 +183,7 @@ func stopMakeDev(group int, dir string) (*store.Store, error) {
 }
 
 func seed(st *store.Store) error {
-	id, err := age.GenerateX25519Identity()
+	id, err := vault.GenerateIdentity()
 	if err != nil {
 		return err
 	}
