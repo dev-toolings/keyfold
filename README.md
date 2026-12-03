@@ -38,8 +38,9 @@ The screenshots use a demo vault filled with fake items.
 
 ## Features
 
-- **Client-side encryption:** every item is an age file encrypted to an X25519
-  identity, itself wrapped with your master password (scrypt). The server never
+- **Client-side encryption:** every item is an age file encrypted to a hybrid
+  post-quantum identity (ML-KEM-768 + X25519), itself wrapped with your master
+  password (scrypt). The server never
   sees a value, a name or the master password.
 - **CLI for scripts:** `kf read kf://name/field`, `kf run -env VAR=kf://... -- cmd`,
   `kf inject` for config templates, `kf generate`, `kf totp`.
@@ -405,9 +406,12 @@ value. Backups hold the deposit keys, the waiting deposits and the catalogs.
 ## Security model
 
 - Encryption is client side only, with [age](https://age-encryption.org). The
-  vault identity (X25519) is encrypted with the master password (age scrypt
-  recipient). Each item, name included, is an age file encrypted to that
-  identity. The server never sees the master password, the identity or a value.
+  vault identity is a hybrid post-quantum key (ML-KEM-768 + X25519, recipient
+  `age1pq1...`): a file stays secret as long as either algorithm holds. It is
+  encrypted with the master password (age scrypt recipient). Each item, name
+  included, is an age file encrypted to that identity. Deposit keys are hybrid
+  too. Vaults and deposit keys made before keep their X25519 key and still
+  work; they are not converted. The server never sees the master password, the identity or a value.
 - With TOTP off, `GET /api/v1/identity` is available only over a loopback
   connection to a loopback host without forwarding headers. Other requests
   receive HTTP 403, even with a live session. With TOTP on, downloading the

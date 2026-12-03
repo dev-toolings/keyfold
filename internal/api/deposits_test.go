@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"filippo.io/age"
-
 	"keyfold/internal/store"
 	"keyfold/internal/vault"
 )
@@ -19,7 +17,7 @@ import (
 func depositKeyFixture(t *testing.T, ts *httptest.Server, session string) (string, string) {
 	t.Helper()
 	token := strings.Repeat("ab", 32)
-	agent, _ := age.GenerateX25519Identity()
+	agent, _ := vault.GenerateIdentity()
 	var out struct{ ID string }
 	in := map[string]string{"name": "agent", "token": token, "recipient": agent.Recipient().String()}
 	if code := call(t, ts, "POST", "/api/v1/deposit-keys", session, in, &out); code != http.StatusCreated || out.ID == "" {
@@ -49,7 +47,7 @@ func inbox(t *testing.T, ts *httptest.Server, method, path, auth string, in any)
 	return resp.StatusCode, b
 }
 
-func depositFixture(t *testing.T, id *age.X25519Identity, name string) []byte {
+func depositFixture(t *testing.T, id vault.Identity, name string) []byte {
 	t.Helper()
 	ct, err := vault.EncryptItem(vault.Item{V: vault.ItemVersion, Name: name, Kind: "token", Value: "fake-deposit-value"}, id.Recipient())
 	if err != nil {

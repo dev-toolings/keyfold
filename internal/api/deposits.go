@@ -13,9 +13,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"filippo.io/age"
-
 	"keyfold/internal/store"
+	"keyfold/internal/vault"
 )
 
 // maxDeposit caps the ciphertext of one deposit: an item, never an attachment.
@@ -155,8 +154,8 @@ func (s *server) createDepositKey(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "token must be 64 lowercase hex digits")
 		return
 	}
-	if _, err := age.ParseX25519Recipient(req.Recipient); err != nil {
-		fail(w, http.StatusBadRequest, "recipient is not an X25519 age recipient")
+	if _, err := vault.ParseRecipient(req.Recipient); err != nil {
+		fail(w, http.StatusBadRequest, "recipient is not an X25519 or hybrid age recipient")
 		return
 	}
 	k := store.DepositKey{ID: randomHex(16), Name: name, TokenHash: tokenHash(req.Token), Recipient: req.Recipient, Created: s.now().UTC()}

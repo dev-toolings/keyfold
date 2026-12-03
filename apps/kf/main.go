@@ -357,12 +357,12 @@ func newEntry() entry {
 // open logs in with the agent identity and decrypts every item it can. One
 // item that cannot be read must not put every other secret out of reach: its
 // id goes to c.unreadable.
-func (c *client) open() (*age.X25519Identity, []entry, error) {
+func (c *client) open() (vault.Identity, []entry, error) {
 	s, err := agent.Identity(c.base)
 	if err != nil {
 		return nil, nil, err
 	}
-	id, err := age.ParseX25519Identity(s)
+	id, err := vault.ParseIdentity(s)
 	if err != nil {
 		return nil, nil, errors.New("agent returned an invalid identity")
 	}
@@ -467,7 +467,7 @@ func cmdInit(c *client, password func(string) (string, error), stderr io.Writer)
 	if pw != again {
 		return errors.New("passwords do not match")
 	}
-	id, err := age.GenerateX25519Identity()
+	id, err := vault.GenerateIdentity()
 	if err != nil {
 		return err
 	}
@@ -574,7 +574,7 @@ func cmdAgent(server string, args []string, stdin, stdout *os.File) error {
 	if err != nil {
 		return err
 	}
-	id, err := age.ParseX25519Identity(strings.TrimSpace(string(b)))
+	id, err := vault.ParseIdentity(strings.TrimSpace(string(b)))
 	if err != nil {
 		return errors.New("agent: invalid identity on stdin")
 	}

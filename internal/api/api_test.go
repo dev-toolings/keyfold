@@ -28,14 +28,14 @@ import (
 func init() { vault.ScryptWorkFactor = 10 }
 
 // setup starts an initialized server and returns it with its identity and data dir.
-func setup(t *testing.T) (*httptest.Server, *age.X25519Identity, string) {
+func setup(t *testing.T) (*httptest.Server, vault.Identity, string) {
 	t.Helper()
 	ts, _, id, dir := setupServer(t)
 	return ts, id, dir
 }
 
 // setupServer is setup, plus the server itself so a test can drive its clock.
-func setupServer(t *testing.T) (*httptest.Server, *server, *age.X25519Identity, string) {
+func setupServer(t *testing.T) (*httptest.Server, *server, vault.Identity, string) {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(dir)
@@ -45,7 +45,7 @@ func setupServer(t *testing.T) (*httptest.Server, *server, *age.X25519Identity, 
 	s := newServer(st)
 	ts := httptest.NewServer(s.handler())
 	t.Cleanup(ts.Close)
-	id, _ := age.GenerateX25519Identity()
+	id, _ := vault.GenerateIdentity()
 	wrapped, err := vault.WrapIdentity(id, "fake-master-123")
 	if err != nil {
 		t.Fatal(err)
@@ -87,9 +87,9 @@ func newInitTestStore(t *testing.T) *store.Store {
 	return st
 }
 
-func initTestRequest(t *testing.T, address, token string) (*http.Request, *age.X25519Identity) {
+func initTestRequest(t *testing.T, address, token string) (*http.Request, vault.Identity) {
 	t.Helper()
-	id, err := age.GenerateX25519Identity()
+	id, err := vault.GenerateIdentity()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,6 +314,32 @@ func login(t *testing.T, ts *httptest.Server, id age.Identity) string {
 		t.Fatalf("session: %d", code)
 	}
 	return s.Token
+}
+
+// Vaults made before hybrid keys keep their X25519 identity: they must still
+// be created and opened.
+func TestX25519VaultLogsIn(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(newServer(st).handler())
+	t.Cleanup(ts.Close)
+	x, _ := age.GenerateX25519Identity()
+	id, err := vault.ParseIdentity(x.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapped, err := vault.WrapIdentity(id, "fake-master-123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := call(t, ts, "POST", "/api/v1/init", "", map[string]any{"identity": wrapped, "recipient": x.Recipient().String()}, nil); code != http.StatusCreated {
+		t.Fatalf("init: %d", code)
+	}
+	if login(t, ts, id) == "" {
+		t.Fatal("no session token")
+	}
 }
 
 func TestNoPlaintextOnDisk(t *testing.T) {

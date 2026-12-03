@@ -23,7 +23,6 @@ import (
 	"sync"
 	"time"
 
-	"filippo.io/age"
 	"github.com/pquerna/otp/totp"
 
 	"keyfold/internal/hosts"
@@ -507,8 +506,8 @@ func (s *server) initVault(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "identity is not an age file")
 		return
 	}
-	if _, err := age.ParseX25519Recipient(req.Recipient); err != nil {
-		fail(w, http.StatusBadRequest, "recipient is not an X25519 age recipient")
+	if _, err := vault.ParseRecipient(req.Recipient); err != nil {
+		fail(w, http.StatusBadRequest, "recipient is not an X25519 or hybrid age recipient")
 		return
 	}
 	if err := s.initStore(req.Identity, req.Recipient); err != nil {
@@ -564,7 +563,7 @@ func (s *server) challenge(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	rcpt, err := age.ParseX25519Recipient(rcptStr)
+	rcpt, err := vault.ParseRecipient(rcptStr)
 	if err != nil {
 		internalError(w, errors.New("stored recipient is invalid"))
 		return

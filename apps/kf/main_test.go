@@ -150,14 +150,14 @@ func runtimeDir(t *testing.T) {
 }
 
 // setupVault starts a server on a new vault and an agent holding its identity.
-func setupVault(t *testing.T) (string, *store.Store, *age.X25519Identity) {
+func setupVault(t *testing.T) (string, *store.Store, vault.Identity) {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(filepath.Join(dir, "data"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, _ := age.GenerateX25519Identity()
+	id, _ := vault.GenerateIdentity()
 	wrapped, err := vault.WrapIdentity(id, "fake-master-123")
 	if err != nil {
 		t.Fatal(err)
@@ -351,7 +351,7 @@ func TestAgentStartErrorIsReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("XDG_RUNTIME_DIR", long) // past the Unix socket path limit
-	id, _ := age.GenerateX25519Identity()
+	id, _ := vault.GenerateIdentity()
 	out := fileWith(t, "")
 	err := cmdAgent("https://vault.example.test", nil, fileWith(t, id.String()+"\n"), out)
 	if err == nil {
