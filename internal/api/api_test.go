@@ -342,6 +342,32 @@ func TestX25519VaultLogsIn(t *testing.T) {
 	}
 }
 
+// The hybrid identity could not read a file encrypted to X25519.
+func TestHybridVaultRefusesX25519Files(t *testing.T) {
+	ts, id, _ := setup(t)
+	token := login(t, ts, id)
+	x, _ := age.GenerateX25519Identity()
+	old, _ := vault.Encrypt([]byte("fake"), x.Recipient())
+	pq, _ := vault.Encrypt([]byte("fake"), id.Recipient())
+	item := "/api/v1/items/0123456789abcdef0123456789abcdef"
+	if code := call(t, ts, "PUT", item, token, map[string]any{"ciphertext": old}, nil); code != http.StatusConflict {
+		t.Errorf("X25519 item: %d, want 409", code)
+	}
+	if code := call(t, ts, "PUT", item, token, map[string]any{"ciphertext": pq}, nil); code != http.StatusNoContent {
+		t.Errorf("hybrid item: %d, want 204", code)
+	}
+	req, _ := http.NewRequest("PUT", ts.URL+"/api/v1/blobs/0123456789abcdef0123456789abcdef", bytes.NewReader(old))
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusConflict {
+		t.Errorf("X25519 attachment: %d, want 409", resp.StatusCode)
+	}
+}
+
 func TestNoPlaintextOnDisk(t *testing.T) {
 	ts, id, dir := setup(t)
 	token := login(t, ts, id)

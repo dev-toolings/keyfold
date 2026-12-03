@@ -99,6 +99,12 @@ func (s *Store) AddDepositKey(k DepositKey) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// A key made now would pin the recipient the conversion replaces.
+	if k, err := s.PendingRekey(); err != nil {
+		return err
+	} else if k != nil {
+		return ErrRekeyPending
+	}
 	keys, err := s.depositKeys()
 	if err != nil {
 		return err

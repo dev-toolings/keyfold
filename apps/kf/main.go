@@ -69,6 +69,9 @@ commands:
   rm <name>                  delete an item
   migrate [-apply]           rewrite items in the current format (dry run
                              without -apply)
+  rekey                      convert the vault to a hybrid post-quantum key
+                             (ML-KEM-768 + X25519); run it again to resume
+                             after an interruption
   mcp [-deposit]             serve search and execute on stdin/stdout, for AI
                              agents: JavaScript calling the operations (list
                              names, generate a secret, import a declared env
@@ -151,6 +154,8 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 		err = cmdRm(c, rest)
 	case "migrate":
 		err = cmdMigrate(c, rest, stdout, stderr)
+	case "rekey":
+		err = cmdRekey(c, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 	case "mcp":
 		err = cmdMCP(c, rest)
 	default:
@@ -204,8 +209,12 @@ func (c *client) do(method, path string, in, out any) error {
 
 // doWith is do with extra request headers.
 func (c *client) doWith(method, path string, hdr http.Header, in, out any) error {
+	// A []byte in and a *[]byte out travel raw: the attachments.
 	var body io.Reader
-	if in != nil {
+	raw, isRaw := in.([]byte)
+	if isRaw {
+		body = bytes.NewReader(raw)
+	} else if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return err
@@ -225,7 +234,9 @@ func (c *client) doWith(method, path string, hdr http.Header, in, out any) error
 	for k, v := range hdr {
 		req.Header[k] = v
 	}
-	if in != nil {
+	if isRaw {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	} else if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if c.token != "" {
@@ -274,6 +285,10 @@ func (c *client) doWith(method, path string, hdr http.Header, in, out any) error
 		}
 		json.NewDecoder(resp.Body).Decode(&e)
 		return fmt.Errorf("server: %s %s: %d %s", method, path, resp.StatusCode, e.Error)
+	}
+	if b, ok := out.(*[]byte); ok {
+		*b, err = io.ReadAll(resp.Body)
+		return err
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)

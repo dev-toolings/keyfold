@@ -159,7 +159,7 @@ func (s *server) createDepositKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	k := store.DepositKey{ID: randomHex(16), Name: name, TokenHash: tokenHash(req.Token), Recipient: req.Recipient, Created: s.now().UTC()}
-	if err := s.store.AddDepositKey(k); errors.Is(err, store.ErrDepositKeyQuota) {
+	if err := s.store.AddDepositKey(k); errors.Is(err, store.ErrDepositKeyQuota) || errors.Is(err, store.ErrRekeyPending) {
 		fail(w, http.StatusConflict, err.Error())
 		return
 	} else if err != nil {

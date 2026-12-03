@@ -164,8 +164,16 @@ func (s *Store) Init(identity []byte, recipient string) error {
 }
 
 // SetIdentity replaces the encrypted identity, after a master password change.
-// The recipient does not change: it is the same identity, wrapped anew.
+// The recipient does not change: it is the same identity, wrapped anew. It is
+// refused during a key conversion, whose pending identity keeps the old password.
 func (s *Store) SetIdentity(identity []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if k, err := s.PendingRekey(); err != nil {
+		return err
+	} else if k != nil {
+		return ErrRekeyPending
+	}
 	return writeAtomic(filepath.Join(s.dir, identityFile), bytes.NewReader(identity))
 }
 
@@ -317,6 +325,21 @@ func (s *Store) Blob(id string) (*os.File, error) {
 		return nil, errors.New("invalid blob id")
 	}
 	return os.Open(s.blobPath(id))
+}
+
+// BlobIDs lists the stored attachments.
+func (s *Store) BlobIDs() ([]string, error) {
+	files, err := filepath.Glob(filepath.Join(s.dir, blobsDir, "*.age"))
+	if err != nil {
+		return nil, err
+	}
+	ids := []string{}
+	for _, f := range files {
+		if id := strings.TrimSuffix(filepath.Base(f), ".age"); ValidID(id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 // DeleteBlob removes an attachment. A missing one returns an error matching
