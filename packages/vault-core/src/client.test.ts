@@ -3,6 +3,7 @@ import { expect, spyOn, test } from "bun:test";
 import { generateX25519Identity, identityToRecipient } from "age-encryption";
 import {
   ConflictError,
+  type DepositConflict,
   decryptEntries,
   GoneDepositError,
   InstallTokenError,
@@ -558,6 +559,68 @@ test("an unreadable item met after a deposit stored elsewhere stops the run and 
     const report = await new Opened().processDeposits([]);
     expect(report.incomplete).toBe(true);
     expect(puts).toHaveLength(1);
+  } finally {
+    fetchMock.mockRestore();
+  }
+});
+
+test("a deposit adding addresses or fields to an item with no value waits, and replace merges it", async () => {
+  const identity = await generateX25519Identity();
+  const recipient = await identityToRecipient(identity);
+  const sshKey = { private: "fake-private", public: "fake-public", fingerprint: "fake-fp" };
+  const stored: Item = {
+    v: 2,
+    name: "ssh.fake",
+    kind: "ssh-key",
+    value: "",
+    note: "fake-note",
+    urls: ["ssh://ops@fake-a:22"],
+    fields: [{ name: "alias", value: "fake-old" }],
+    ssh_key: { ...sshKey, agent: true },
+    updated_at: "2026-11-26T00:00:00Z",
+  };
+  const same: Item = { v: 2, name: "ssh.fake", kind: "ssh-key", value: "", note: "", ssh_key: sshKey, updated_at: "" };
+  const richer: Item = {
+    ...same,
+    urls: ["ssh://ops@fake-b:7022"],
+    fields: [{ name: "alias", value: "fake-new" }],
+    project: "fake-proj",
+  };
+  const deposit = async (id: string, i: Item) => ({
+    keyId: "a".repeat(32),
+    keyName: "fake-agent",
+    id: id.repeat(32),
+    ciphertext: toBase64(await encryptItem(i, recipient)),
+    created: "2026-11-26T00:00:00Z",
+  });
+  const deposits = [await deposit("1", same), await deposit("2", richer)];
+  const fetchMock = spyOn(globalThis, "fetch").mockImplementation((async (url: string) =>
+    url === "/api/v1/deposits" ? Response.json(deposits) : new Response(null, { status: 204 })) as typeof fetch);
+  const saved: Item[] = [];
+  class Opened extends VaultClient {
+    constructor() {
+      super();
+      this.setSession({ identity, recipient, token: "fake-token" });
+    }
+    override async saveItem(_entry: Entry | null, item: Item): Promise<string> {
+      saved.push(item);
+      return "fake-etag";
+    }
+  }
+  const entries: Entry[] = [{ id: "e1", etag: "e1-etag", item: stored, oldFormat: false }];
+  try {
+    const report = await new Opened().processDeposits(entries);
+    expect(report.dropped).toBe(1);
+    expect(report.conflicts.map((c) => c.id)).toEqual(["2".repeat(32)]);
+    await new Opened().resolveDeposit(report.conflicts[0] as DepositConflict, "replace", entries);
+    expect(saved).toHaveLength(1);
+    const next = saved[0] as Item;
+    expect(next.urls).toEqual(["ssh://ops@fake-a:22", "ssh://ops@fake-b:7022"]);
+    expect(next.fields).toEqual([{ name: "alias", value: "fake-new" }]);
+    expect(next.project).toBe("fake-proj");
+    expect(next.note).toBe("fake-note");
+    expect(next.ssh_key).toEqual({ ...sshKey, agent: true });
+    expect(next.history).toBeUndefined();
   } finally {
     fetchMock.mockRestore();
   }
