@@ -67,6 +67,8 @@ type VaultContext = {
   /** Saves a draft and returns the id it was stored under, or null on failure (error is set). */
   save: (id: string | null, draft: Draft) => Promise<string | null>;
   removeProject: (name: string, id?: string) => Promise<void>;
+  /** Renames a project and every item filed under it; a change of case alone is allowed. */
+  renameProject: (name: string, newName: string, id?: string) => Promise<void>;
   createProject: (fields: Pick<vault.Project, "name" | "specialty" | "languages" | "tags">) => Promise<void>;
   remove: (id: string) => Promise<boolean>;
   /** Encrypts and uploads a file; the caller lists the ref in a draft. Null on failure. */
@@ -305,6 +307,57 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     [location, navigate, reload, writable],
   );
 
+  const renameProject = useCallback(
+    async (name: string, newName: string, id?: string) => {
+      const key = classificationKey(name);
+      const nextName = newName.trim();
+      const nextKey = classificationKey(nextName);
+      if (!nextName) throw new Error("Saisissez le nom du projet.");
+      let moved = 0;
+      try {
+        const fresh = await writable();
+        const target = fresh.projects.find((entry) => entry.project.name_key === key);
+        if (target?.id !== id) {
+          await reload();
+          throw new Error("Ce projet a changé. Vérifiez son contenu avant de réessayer.");
+        }
+        if (
+          nextKey !== key &&
+          (fresh.projects.some(({ project }) => project.name_key === nextKey) ||
+            fresh.entries.some(({ item }) => classificationKey(item.project ?? "") === nextKey))
+        ) {
+          throw new Error("Un projet porte déjà ce nom.");
+        }
+        try {
+          const now = new Date().toISOString();
+          for (const entry of fresh.entries) {
+            if (classificationKey(entry.item.project ?? "") === key && entry.item.project !== nextName) {
+              await vault.saveItem(entry, { ...entry.item, project: nextName, updated_at: now });
+              moved++;
+            }
+          }
+          if (target && target.project.name !== nextName) {
+            await vault.saveProject(target, { ...target.project, name: nextName, name_key: nextKey, updated_at: now });
+          }
+        } catch (error) {
+          if (error instanceof vault.LockedError) throw error;
+          await reload();
+          if (moved > 0) {
+            throw new Error(`Éléments renommés : ${moved}. Réessayez pour terminer. ${errorMessage(error)}`);
+          }
+          throw error;
+        }
+        await reload();
+      } catch (error) {
+        if (error instanceof vault.LockedError) {
+          navigate("/personal/unlock", { replace: true, state: { from: location } });
+        }
+        throw error;
+      }
+    },
+    [location, navigate, reload, writable],
+  );
+
   const remove = useCallback(
     async (id: string) =>
       (await run(async () => {
@@ -380,6 +433,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       save,
       createProject,
       removeProject,
+      renameProject,
       remove,
       attach,
       download,
@@ -400,6 +454,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       save,
       createProject,
       removeProject,
+      renameProject,
       remove,
       attach,
       download,

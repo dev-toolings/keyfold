@@ -225,6 +225,46 @@ test("an empty encrypted project can be listed and deleted with its ETag", async
   }
 });
 
+test("a renamed project is rewritten in place under its ETag", async () => {
+  const project: Project = {
+    v: 4,
+    kind: "project",
+    name: "fake-project",
+    name_key: "fake-project",
+    specialty: "",
+    languages: [],
+    tags: ["fake-tag"],
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  const renamed: Project = { ...project, name: "Fake-Project", updated_at: "2026-01-02T00:00:00Z" };
+  await expect(new VaultClient().saveProject({ id: "0a", project }, renamed)).rejects.toThrow("Rechargez le coffre");
+
+  const identity = await generateX25519Identity();
+  const recipient = await identityToRecipient(identity);
+  class SessionClient extends VaultClient {
+    constructor() {
+      super();
+      this.setSession({ identity: "", recipient, token: "fake-token" });
+    }
+  }
+  const client = new SessionClient();
+  const fetchMock = spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 204 }));
+  try {
+    expect(await client.saveProject({ id: "0a", etag: "0a-etag", project }, renamed)).toBe("0a");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/v1/items/0a");
+    expect(init.method).toBe("PUT");
+    expect(init.headers).toMatchObject({ "If-Match": "0a-etag" });
+    const { ciphertext } = JSON.parse(init.body as string) as { ciphertext: string };
+    const listing = await decryptEntries([{ id: "0a", etag: "0b-etag", ciphertext }], identity);
+    expect(listing.projects).toEqual([{ id: "0a", etag: "0b-etag", project: renamed }]);
+  } finally {
+    fetchMock.mockRestore();
+  }
+});
+
 test("malformed URLs and notes are unreadable while valid items are listed", async () => {
   const identity = await generateX25519Identity();
   const recipient = await identityToRecipient(identity);

@@ -357,6 +357,14 @@ export class VaultClient {
     return this.storeRecord(randomId(), ct);
   }
 
+  /** Rewrites a project record as it was read: refused if the server copy changed since. */
+  async saveProject(entry: ProjectEntry, project: Project): Promise<string> {
+    if (!entry.etag) throw new Error("Rechargez le coffre avant de modifier ce projet.");
+    if (!isProject(project)) throw new Error("Fiche projet invalide.");
+    const ct = await encryptBytes(new TextEncoder().encode(JSON.stringify(project)), this.recipient as string);
+    return this.storeRecord(entry.id, ct, entry.etag);
+  }
+
   async deleteProject(entry: ProjectEntry): Promise<void> {
     if (!entry.etag) throw new Error("Rechargez le coffre avant de supprimer ce projet.");
     await this.api("DELETE", `/api/v1/items/${entry.id}`, undefined, { "If-Match": entry.etag });
