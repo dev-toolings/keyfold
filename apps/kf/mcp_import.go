@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,6 +29,7 @@ type importSource struct {
 	Sudo        bool   `json:"sudo,omitempty"` // read it with sudo -n (a root-owned 0600 file)
 	Project     string `json:"project,omitempty"`
 	Environment string `json:"environment,omitempty"`
+	Push        bool   `json:"push,omitempty"` // kf.pushEnv may write the file, not only read it
 }
 
 type importInput struct {
@@ -99,7 +101,17 @@ func loadSource(alias string) (importSource, error) {
 // readSource returns the env file of src, read over ssh. BatchMode and no
 // stdin: a password prompt would read the MCP stream.
 func readSource(ctx context.Context, src importSource) ([]byte, error) {
-	remote := "cat -- '" + strings.ReplaceAll(src.Path, "'", `'\''`) + "'"
+	return runOnSource(ctx, src, "cat -- "+shellQuote(src.Path), nil)
+}
+
+// shellQuote quotes s for a POSIX shell.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// runOnSource runs remote on the host of src, with sudo -n when the source
+// asks for it, and returns its output. stdin may be nil.
+func runOnSource(ctx context.Context, src importSource, remote string, stdin io.Reader) ([]byte, error) {
 	if src.Sudo {
 		remote = "sudo -n " + remote
 	}
@@ -107,6 +119,7 @@ func readSource(ctx context.Context, src importSource) ([]byte, error) {
 	defer cancel()
 	var stderr bytes.Buffer
 	cmd := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", "--", src.Host, remote)
+	cmd.Stdin = stdin
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
@@ -128,6 +141,7 @@ var sshFailures = []string{
 	"Permission denied", "Host key verification failed", "Could not resolve hostname",
 	"Connection refused", "Connection timed out", "No route to host",
 	"a password is required", "No such file or directory", "Is a directory",
+	pushChanged, pushNotRegular,
 }
 
 // envKey matches the start of a KEY=value line, up to the value.

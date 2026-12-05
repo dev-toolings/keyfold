@@ -508,7 +508,7 @@ const mcp: DocPage = {
       nav: "MCP",
       title: "MCP server: a secrets vault for AI agents | Keyfold",
       description:
-        "kf mcp gives an AI agent two tools, search and execute: its JavaScript lists items, creates a generated secret, imports a declared env file and reports vault health. No function returns a secret value, and none edits or deletes.",
+        "kf mcp gives an AI agent two tools, search and execute: its JavaScript lists items, creates a generated secret, imports a declared env file, writes vault values into an env file declared writable and reports vault health. No function returns a secret value, and none deletes.",
       h1: "MCP server for AI agents",
       lede: "`kf mcp` is a Model Context Protocol server built into the Keyfold command line. An AI agent can list the vault, create a generated secret, import an env file you declared and read the vault's health, and nothing it calls ever returns a secret value.",
       sections: [
@@ -540,6 +540,10 @@ const mcp: DocPage = {
                     "Creates one item from a local file (absolute path or `~/...`, 512 KiB at most): a login, token or SSH passphrase stores the file as the secret, a note as its text, an identity reads `KEY=value` lines as custom fields, an SSH key (OpenSSH or PEM, encrypted or not) gets its public key and SHA256 fingerprint. kf reads and encrypts the file locally and returns the name and kind only. `urls` and `fields` are stored as given, such as the servers an SSH key opens. It refuses a name that already exists. With a deposit key, the item is deposited like the others, and `replace: true` proposes a new version of an existing item.",
                   ],
                   [
+                    "`kf.pushEnv({target, keys, items, apply, overwrite})`",
+                    "Unlocked vault only. Writes vault values into the env file of a source declared with `\"push\": true`, the file Shuttle's host backend reads. Without `apply` nothing is written and each key gets a status: added, unchanged, updated (the file holds an older value of the item), conflict (a value the vault does not know, left alone unless `overwrite` keeps it in the item's history first), missing or refused (other environment, kind, multi-line or unwritable value). Only the lines of the keys change; the file keeps its owner and mode and is replaced in one rename. No value is returned or put on a command line.",
+                  ],
+                  [
                     "`kf.vaultHealth()`",
                     "Unlocked vault only. What the server stores (item and attachment counts, sizes, free disk space, TOTP, open sessions) and the dashboard indicators as item names: stale, reused, short, weak, website without TOTP.",
                   ],
@@ -553,7 +557,7 @@ const mcp: DocPage = {
           title: "Why can an agent use it without seeing a secret?",
           blocks: [
             {
-              p: "Whatever a script returns enters the model's conversation and its transcripts. So no function returns a value or a note, and none edits or deletes an item.",
+              p: "Whatever a script returns enters the model's conversation and its transcripts. So no function returns a value or a note, and none deletes an item.",
             },
             {
               p: "The health rules are the same as the web dashboard's: they exist in Go and in TypeScript, and both test suites check the same cases.",
@@ -590,7 +594,7 @@ const mcp: DocPage = {
       nav: "MCP",
       title: "Serveur MCP : un coffre de secrets pour agents IA | Keyfold",
       description:
-        "kf mcp donne deux outils à un agent IA, search et execute : son JavaScript liste le coffre, crée un secret généré, importe un fichier env déclaré et lit l'état du coffre. Aucune fonction ne renvoie de valeur ni ne modifie rien.",
+        "kf mcp donne deux outils à un agent IA, search et execute : son JavaScript liste le coffre, crée un secret généré, importe un fichier env déclaré, écrit des valeurs du coffre dans un fichier env déclaré modifiable et lit l'état du coffre. Aucune fonction ne renvoie de valeur ni ne supprime rien.",
       h1: "Serveur MCP pour agents IA",
       lede: "`kf mcp` est un serveur Model Context Protocol intégré à la ligne de commande de Keyfold. Un agent IA peut lister le coffre, créer un secret généré, importer un fichier env que vous avez déclaré et lire l'état du coffre, et rien de ce qu'il appelle ne renvoie jamais la valeur d'un secret.",
       sections: [
@@ -622,6 +626,10 @@ const mcp: DocPage = {
                     "Crée un élément à partir d'un fichier local (chemin absolu ou `~/...`, 512 Kio au plus) : un identifiant, un jeton ou une phrase SSH enregistre le fichier comme secret, une note comme son texte, une identité lit des lignes `KEY=value` comme champs personnalisés, une clé SSH (OpenSSH ou PEM, chiffrée ou non) reçoit sa clé publique et son empreinte SHA256. kf lit et chiffre le fichier en local et ne renvoie que le nom et le type. `urls` et `fields` sont enregistrés tels quels, par exemple les serveurs qu'ouvre une clé SSH. Elle refuse un nom déjà pris. Avec une clé de dépôt, l'élément est déposé comme les autres, et `replace: true` propose une nouvelle version d'un élément existant.",
                   ],
                   [
+                    "`kf.pushEnv({target, keys, items, apply, overwrite})`",
+                    "Coffre déverrouillé seulement. Écrit des valeurs du coffre dans le fichier env d'une source déclarée avec `\"push\": true`, le fichier que lit le backend host de Shuttle. Sans `apply`, rien n'est écrit et chaque clé reçoit un statut : added, unchanged, updated (le fichier porte une ancienne valeur de l'élément), conflict (une valeur inconnue du coffre, laissée en place sauf avec `overwrite`, qui la range d'abord dans l'historique de l'élément), missing ou refused (autre environnement, type, valeur sur plusieurs lignes ou impossible à écrire). Seules les lignes des clés changent ; le fichier garde son propriétaire et son mode et il est remplacé d'un seul renommage. Aucune valeur n'est renvoyée ni passée en ligne de commande.",
+                  ],
+                  [
                     "`kf.vaultHealth()`",
                     "Coffre déverrouillé seulement. Ce que le serveur stocke (nombre d'éléments et de pièces jointes, tailles, espace disque libre, TOTP, sessions ouvertes) et les indicateurs du tableau de bord, sous forme de noms d'éléments : à renouveler, réutilisé, court, faible, site sans TOTP.",
                   ],
@@ -635,7 +643,7 @@ const mcp: DocPage = {
           title: "Pourquoi un agent peut-il s'en servir sans voir de secret ?",
           blocks: [
             {
-              p: "Tout ce qu'un script renvoie entre dans la conversation du modèle et dans ses transcriptions. Aucune fonction ne renvoie donc de valeur ni de note, et aucune ne modifie ni ne supprime d'élément.",
+              p: "Tout ce qu'un script renvoie entre dans la conversation du modèle et dans ses transcriptions. Aucune fonction ne renvoie donc de valeur ni de note, et aucune ne supprime d'élément.",
             },
             {
               p: "Les règles de l'état du coffre sont celles du tableau de bord web : elles existent en Go et en TypeScript, et les deux suites de tests vérifient les mêmes cas.",

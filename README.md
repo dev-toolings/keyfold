@@ -47,7 +47,8 @@ The screenshots use a demo vault filled with fake items.
 - **Web UI:** full item sheets (identifier, addresses, live TOTP code, custom
   fields, attachments, history), a generator, a health dashboard.
 - **AI agents:** `kf mcp` lets an agent list items, generate secrets, store local
-  files (logins, notes, identities, SSH keys and passphrases) and report vault health from a script, never returning a value. With a deposit key, `kf mcp -deposit` works
+  files (logins, notes, identities, SSH keys and passphrases), write values into
+  declared env files for Shuttle and report vault health from a script, never returning a value. With a deposit key, `kf mcp -deposit` works
   without unlocking the vault and cannot read a value at all.
 - **Import:** Bitwarden JSON, 1Password 1pux, CSV. **Export:** Keyfold JSON, Bitwarden JSON.
 - **Second factor:** TOTP is required for encrypted identity downloads from other devices.
@@ -363,6 +364,27 @@ The functions are:
   ```js
   return ["vps2_ops", "vps2_deploy"].map(n => kf.importFile({path: `~/.ssh/${n}`, name: `ssh.${n}`, kind: "ssh-key", urls: ["ssh://ops@203.0.113.7:22"], project: "VPS2"}));
   ```
+- `kf.pushEnv({target, keys, items, apply, overwrite})`: writes vault values into
+  the env file of a source you declare with `"push": true`, the file Shuttle's
+  host backend reads. Reading a source and writing it are two separate consents.
+  Each key takes the value of `<target>.<KEY>`, or of the item `items` names.
+  Without `apply` nothing is written; the result gives a status per key:
+  `added`, `unchanged`, `updated` (the file holds an older value of the item),
+  `conflict` (a value the vault does not know: left alone unless `overwrite`,
+  which first keeps it in the item's history), `missing`, or `refused` with a
+  reason (`environment`: the item's environment differs from the source's;
+  `kind`: only token, login and ssh-passphrase; `multiline`; `encoding`; `key`).
+  So no value of the file is ever lost. Only the lines of the keys change, read
+  and written as Shuttle reads them (one line, no escapes): a value is written
+  bare, in single or in double quotes, whichever Shuttle and `kf.importEnv` both
+  read back unchanged. The new file goes through ssh's stdin, never a command
+  line, and replaces the old one in one rename with its owner and mode, refused
+  if it changed since it was read. Run `shuttle deploy` afterwards. Not offered
+  with a deposit key.
+
+  ```json
+  {"core-prod": {"host": "core-pve", "path": "/opt/core/.env", "sudo": true, "environment": "prod", "push": true}}
+  ```
 - `kf.vaultHealth()`: the server facts of `/personal/health` and the dashboard
   indicators (stale, reused, short, weak, website without TOTP) as item names.
   `unreadable` lists the ids of the items that could not be decrypted, as
@@ -371,10 +393,11 @@ The functions are:
   (`packages/vault-core/src/stats.ts`): `internal/vault/testdata/health.json`
   holds cases both test suites check.
 
-No function returns a value or a note, and none edits or deletes: whatever a
-script returns enters the model's conversation and its transcripts. A value
-written in a script would enter them too, which is why `kf.importEnv` and
-`kf.importFile` take names and paths only.
+No function returns a value or a note, and none deletes: whatever a script
+returns enters the model's conversation and its transcripts. A value written
+in a script would enter them too, which is why `kf.importEnv`, `kf.importFile`
+and `kf.pushEnv` take names and paths only. Only `kf.pushEnv` changes an
+existing item: with `overwrite`, it adds the replaced file value to the history.
 
 Register it in Claude Code, from this directory, after `make build`:
 

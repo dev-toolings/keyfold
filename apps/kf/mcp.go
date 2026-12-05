@@ -18,9 +18,10 @@ import (
 )
 
 // The MCP operations let an AI agent see what the vault holds, add generated
-// secrets, import env files the user declared and store local files. Whatever an operation
+// secrets, import env files the user declared, store local files and write
+// vault values into env files the user declared writable. Whatever an operation
 // returns enters the model's conversation, so none ever returns a value or a
-// note, and none edits or deletes.
+// note, and none deletes. kf.pushEnv writes declared env files only.
 
 type listedItem struct {
 	Name        string `json:"name"`
@@ -178,6 +179,7 @@ type ops struct {
 	generate   func(context.Context, generateInput) (generateOutput, error)
 	importEnv  func(context.Context, importInput) (importOutput, error)
 	importFile func(context.Context, fileInput) (generateOutput, error)
+	pushEnv    func(context.Context, pushInput) (pushOutput, error) // nil with a deposit key
 
 	listDescription, generateDescription, importDescription, importFileDescription string
 	requirement                                                                    string // the last sentence of execute's description
@@ -193,6 +195,7 @@ func unlockedOps(base string) ops {
 		},
 		importEnv:  func(ctx context.Context, in importInput) (importOutput, error) { return importEnv(ctx, base, in) },
 		importFile: func(ctx context.Context, in fileInput) (generateOutput, error) { return importFile(ctx, base, in) },
+		pushEnv:    func(ctx context.Context, in pushInput) (pushOutput, error) { return pushEnv(ctx, base, in) },
 
 		listDescription: listDescription, generateDescription: generateDescription, importDescription: importDescription,
 		importFileDescription: importFileDescription,
