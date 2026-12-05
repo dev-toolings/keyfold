@@ -18,7 +18,7 @@ import (
 )
 
 // The MCP operations let an AI agent see what the vault holds, add generated
-// secrets and import env files the user declared. Whatever an operation
+// secrets, import env files the user declared and store local files. Whatever an operation
 // returns enters the model's conversation, so none ever returns a value or a
 // note, and none edits or deletes.
 
@@ -173,13 +173,14 @@ func generateItem(ctx context.Context, base string, in generateInput) (generateO
 // ops are the operations a script calls: on the unlocked
 // vault, or with a deposit key (depositOps), which cannot read.
 type ops struct {
-	list      func(context.Context) (listOutput, error)
-	health    func(context.Context) (healthOutput, error) // nil with a deposit key
-	generate  func(context.Context, generateInput) (generateOutput, error)
-	importEnv func(context.Context, importInput) (importOutput, error)
+	list       func(context.Context) (listOutput, error)
+	health     func(context.Context) (healthOutput, error) // nil with a deposit key
+	generate   func(context.Context, generateInput) (generateOutput, error)
+	importEnv  func(context.Context, importInput) (importOutput, error)
+	importFile func(context.Context, fileInput) (generateOutput, error)
 
-	listDescription, generateDescription, importDescription string
-	requirement                                             string // the last sentence of execute's description
+	listDescription, generateDescription, importDescription, importFileDescription string
+	requirement                                                                    string // the last sentence of execute's description
 }
 
 // unlockedOps runs the operations with the identity of the unlocked agent.
@@ -190,10 +191,12 @@ func unlockedOps(base string) ops {
 		generate: func(ctx context.Context, in generateInput) (generateOutput, error) {
 			return generateItem(ctx, base, in)
 		},
-		importEnv: func(ctx context.Context, in importInput) (importOutput, error) { return importEnv(ctx, base, in) },
+		importEnv:  func(ctx context.Context, in importInput) (importOutput, error) { return importEnv(ctx, base, in) },
+		importFile: func(ctx context.Context, in fileInput) (generateOutput, error) { return importFile(ctx, base, in) },
 
 		listDescription: listDescription, generateDescription: generateDescription, importDescription: importDescription,
-		requirement: "The vault must be unlocked first with `kf unlock`.",
+		importFileDescription: importFileDescription,
+		requirement:           "The vault must be unlocked first with `kf unlock`.",
 	}
 }
 

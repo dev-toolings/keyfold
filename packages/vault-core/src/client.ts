@@ -451,16 +451,17 @@ export class VaultClient {
   }
 
   /**
-   * Moves the waiting deposits into the vault: a new name is added, a value
-   * equal to the stored one is dropped, a deposit that cannot be read is
-   * dropped, and a name holding another value is left for the owner. Each
+   * Moves the waiting deposits into the vault: a new name is added, a deposit
+   * the stored item already holds (depositHeld) is dropped, a deposit that
+   * cannot be read is dropped, and a name holding other content is left for
+   * the owner. Each
    * deposit is deleted after the item is stored: a run cut short is finished
    * by the next one, which then finds the value already stored.
    */
   async processDeposits(entries: Entry[]): Promise<DepositReport> {
     const raw = await this.api<RawDeposit[]>("GET", "/api/v1/deposits");
     const report: DepositReport = { added: [], dropped: 0, conflicts: [], reload: false, incomplete: false };
-    let names = new Map(entries.map((e) => [e.item.name, e.item.value]));
+    let names = new Map(entries.map((e) => [e.item.name, e.item]));
     for (const d of raw) {
       const item = await this.depositItem(d);
       if (!item) {
@@ -469,7 +470,7 @@ export class VaultClient {
       } else if (!names.has(item.name)) {
         report.reload = true;
         if (await this.saveDepositItem(d, item)) {
-          names.set(item.name, item.value);
+          names.set(item.name, item);
           report.added.push(item.name);
         } else {
           // Stored already, by another client or an earlier run, and maybe
@@ -478,10 +479,10 @@ export class VaultClient {
           // could take its unknown name.
           const fresh = await this.listItems();
           if (fresh.unreadable.length > 0) return { ...report, incomplete: true };
-          names = new Map(fresh.entries.map((e) => [e.item.name, e.item.value]));
+          names = new Map(fresh.entries.map((e) => [e.item.name, e.item]));
         }
         await this.deleteDeposit(d);
-      } else if (names.get(item.name) === item.value) {
+      } else if (depositHeld(names.get(item.name) as Item, item)) {
         await this.deleteDeposit(d);
         report.dropped++;
       } else {
@@ -504,7 +505,7 @@ export class VaultClient {
     const stamp = new Date().toISOString();
     if (choice === "replace" && item) {
       const target = entries.find((e) => e.item.name === item.name) ?? null;
-      const next = target ? withValue({ ...target.item, updated_at: stamp }, item.value, stamp) : item;
+      const next = target ? applyDeposit(target.item, item, stamp) : item;
       await this.saveItem(target, next);
     } else if (choice === "keep-both" && item) {
       // A retry finds the copy it stored before under the same id, and keeps its name.
@@ -580,4 +581,47 @@ function randomId(): string {
 async function sha256Hex(data: Uint8Array): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", data as Uint8Array<ArrayBuffer>));
   return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * True when the stored item already holds what the deposit sets: the same
+ * value, and every other field the deposit fills (note, username, project,
+ * environment, addresses, custom fields, SSH key) equal in the stored item.
+ */
+function depositHeld(stored: Item, deposit: Item): boolean {
+  const same = (key: "value" | "note" | "username" | "project" | "environment") =>
+    !deposit[key] || deposit[key] === stored[key];
+  const key = deposit.ssh_key;
+  return (
+    (["value", "note", "username", "project", "environment"] as const).every(same) &&
+    (deposit.urls ?? []).every((u) => stored.urls?.includes(u)) &&
+    (deposit.fields ?? []).every((f) =>
+      stored.fields?.some((s) => s.name === f.name && s.value === f.value && !!s.hidden === !!f.hidden),
+    ) &&
+    (!key ||
+      (stored.ssh_key?.private === key.private &&
+        stored.ssh_key.public === key.public &&
+        stored.ssh_key.fingerprint === key.fingerprint))
+  );
+}
+
+/**
+ * The stored item with what the deposit fills: its value (the old one goes to
+ * the history), note, username, project, environment and SSH key replace the
+ * stored ones, its addresses are added, and its custom fields replace the
+ * fields of the same name or are added. Everything else stays.
+ */
+function applyDeposit(stored: Item, deposit: Item, now: string): Item {
+  let next: Item = { ...stored, updated_at: now };
+  if (deposit.value) next = withValue(next, deposit.value, now);
+  for (const key of ["note", "username", "project", "environment"] as const) {
+    if (deposit[key]) next = { ...next, [key]: deposit[key] };
+  }
+  if (deposit.urls?.length) next.urls = [...new Set([...(stored.urls ?? []), ...deposit.urls])];
+  if (deposit.fields?.length) {
+    const fields = (stored.fields ?? []).filter((f) => !deposit.fields?.some((d) => d.name === f.name));
+    next.fields = [...fields, ...deposit.fields];
+  }
+  if (deposit.ssh_key) next.ssh_key = { ...deposit.ssh_key, agent: stored.ssh_key?.agent };
+  return next;
 }

@@ -100,17 +100,16 @@ function DepositsCard() {
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
                         <Button size="sm" variant="outline" disabled={busy === key}>
-                          Remplacer la valeur
+                          Remplacer
                         </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
-                          <AlertDialogTitle className="wrap-anywhere">
-                            Remplacer la valeur de « {c.item.name} » ?
-                          </AlertDialogTitle>
+                          <AlertDialogTitle className="wrap-anywhere">Remplacer « {c.item.name} » ?</AlertDialogTitle>
                           <AlertDialogDescription>
-                            La valeur déposée par « {c.keyName} » devient la valeur courante. L'ancienne reste dans
-                            l'historique de l'élément.
+                            Ce que « {c.keyName} » a déposé remplace la valeur et les champs qu'il renseigne (note,
+                            identifiant, projet, adresses, champs, clé SSH). L'ancienne valeur reste dans l'historique
+                            de l'élément.
                           </AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
