@@ -3,6 +3,7 @@
 package api
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/rand"
 	"crypto/subtle"
@@ -10,9 +11,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image/png"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"os"
 	"slices"
@@ -21,7 +24,6 @@ import (
 	"sync"
 	"time"
 
-	"filippo.io/age"
 	"github.com/pquerna/otp/totp"
 
 	"keyfold/internal/hosts"
@@ -53,6 +55,15 @@ const (
 	totpHeader      = "X-TOTP-Code"
 	ageHeader       = "age-encryption.org/v1\n"
 	installHeader   = "X-Install-Token"
+
+	// Email setup: a code sent to the owner's address stands in for the
+	// install token and for a local connection until TOTP is on.
+	setupHeader          = "X-Setup-Token"
+	setupCodeTTL         = 10 * time.Minute
+	setupCodeMaxFailures = 5
+	setupResendWait      = time.Minute
+	setupTokenTTL        = 30 * time.Minute
+	setupMailSubject     = "Keyfold : votre code de configuration"
 
 	// contentSecurityPolicy is sent with every response. The web UI loads its
 	// own files only; the one outside call is the breach check (HIBP_RANGE_URL
@@ -100,6 +111,20 @@ type server struct {
 	localClient clientState             // reserved for requests that pass hosts.Local
 
 	totpLastStep int64 // last accepted time step: a code is used once
+
+	ownerEmail        string // empty: email setup is off
+	mailer            Mailer
+	setupCode         string // pending email code, guarded by mu
+	setupCodeExpires  time.Time
+	setupCodeFailures int
+	setupSentAt       time.Time
+	setupToken        string // granted by a valid email code, guarded by mu
+	setupTokenExpires time.Time
+}
+
+// Mailer sends one plain text email.
+type Mailer interface {
+	Send(to, subject, body string) error
 }
 
 // Options configures the handler New returns.
@@ -111,6 +136,11 @@ type Options struct {
 	Hosts []string
 	// Web serves the built web UI on every path outside /api/. Optional.
 	Web http.Handler
+	// OwnerEmail and Mailer turn on email setup: a code sent to OwnerEmail lets
+	// another device create the vault and turn TOTP on. The install token is
+	// then off. Optional, both or neither.
+	OwnerEmail string
+	Mailer     Mailer
 }
 
 // New returns the handler for the given store: the API under /api/ and, when
@@ -123,6 +153,10 @@ func New(st *store.Store, o Options) http.Handler {
 	}
 	s.hosts = o.Hosts
 	s.web = o.Web
+	s.ownerEmail, s.mailer = o.OwnerEmail, o.Mailer
+	if s.emailSetup() {
+		s.installToken = ""
+	}
 	if s.installToken != "" {
 		slog.Info("Use this install token to create the vault from a non-local device", "installToken", s.installToken)
 	}
@@ -146,6 +180,8 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET "+alivePath, alive)
 	mux.HandleFunc("GET /api/v1/status", s.limitCalls(s.status))
 	mux.HandleFunc("POST /api/v1/init", s.limitCalls(s.initVault))
+	mux.HandleFunc("POST /api/v1/setup/email", s.limitCalls(s.setupEmail))
+	mux.HandleFunc("POST /api/v1/setup/verify", s.limitCalls(s.setupVerify))
 	mux.HandleFunc("GET /api/v1/identity", s.limitCalls(s.identity))
 	mux.HandleFunc("POST /api/v1/challenge", s.limitCalls(s.challenge))
 	mux.HandleFunc("POST /api/v1/session", s.limitCalls(s.session))
@@ -154,13 +190,24 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/items/{id}", s.auth(s.putItem))
 	mux.HandleFunc("DELETE /api/v1/items/{id}", s.auth(s.deleteItem))
 	mux.HandleFunc("PUT /api/v1/blobs/{id}", s.auth(s.putBlob))
+	mux.HandleFunc("GET /api/v1/blobs", s.auth(s.listBlobs))
 	mux.HandleFunc("GET /api/v1/blobs/{id}", s.auth(s.getBlob))
 	mux.HandleFunc("DELETE /api/v1/blobs/{id}", s.auth(s.deleteBlob))
 	mux.HandleFunc("POST /api/v1/lock", s.auth(s.lock))
 	mux.HandleFunc("PUT /api/v1/identity", s.auth(s.putIdentity))
+	mux.HandleFunc("POST /api/v1/rekey", s.auth(s.startRekey))
+	mux.HandleFunc("POST /api/v1/rekey/finish", s.auth(s.finishRekey))
 	mux.HandleFunc("POST /api/v1/totp/setup", s.auth(s.totpSetup))
 	mux.HandleFunc("POST /api/v1/totp/enable", s.auth(s.totpEnable))
 	mux.HandleFunc("POST /api/v1/totp/disable", s.auth(s.totpDisable))
+	mux.HandleFunc("GET /api/v1/deposit-keys", s.auth(s.listDepositKeys))
+	mux.HandleFunc("POST /api/v1/deposit-keys", s.auth(s.createDepositKey))
+	mux.HandleFunc("DELETE /api/v1/deposit-keys/{id}", s.auth(s.deleteDepositKey))
+	mux.HandleFunc("PUT /api/v1/deposit-keys/{id}/catalog", s.auth(s.putCatalog))
+	mux.HandleFunc("GET /api/v1/deposits", s.auth(s.listDeposits))
+	mux.HandleFunc("DELETE /api/v1/deposits/{key}/{id}", s.auth(s.deleteDeposit))
+	mux.HandleFunc("POST /api/v1/inbox", s.limitCalls(s.depositAuth(s.inboxPut)))
+	mux.HandleFunc("GET /api/v1/inbox/catalog", s.limitCalls(s.depositAuth(s.inboxCatalog)))
 	if s.web != nil {
 		mux.Handle("/api/", http.NotFoundHandler()) // an unknown API path is not a page of the UI
 		mux.Handle("/", s.web)
@@ -259,8 +306,11 @@ func secure(next http.Handler) http.Handler {
 func (s *server) limitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n := int64(maxBody)
-		if strings.HasPrefix(r.URL.Path, "/api/v1/blobs/") {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/api/v1/blobs/"):
 			n = s.maxBlob
+		case r.URL.Path == "/api/v1/inbox":
+			n = inboxBody
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, n)
 		next.ServeHTTP(w, r)
@@ -321,7 +371,116 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"initialized": s.store.Initialized(), "totp": t.Enabled})
+	writeJSON(w, http.StatusOK, map[string]bool{
+		"initialized": s.store.Initialized(), "totp": t.Enabled, "emailSetup": s.emailSetup(),
+	})
+}
+
+func (s *server) emailSetup() bool {
+	return s.ownerEmail != "" && s.mailer != nil
+}
+
+// setupOpen answers false, after writing the error, unless email setup is on
+// and the vault is missing or has TOTP off.
+func (s *server) setupOpen(w http.ResponseWriter) bool {
+	if !s.emailSetup() {
+		fail(w, http.StatusNotFound, "email setup is off")
+		return false
+	}
+	t, err := s.store.TOTP()
+	if err != nil {
+		internalError(w, err)
+		return false
+	}
+	if s.store.Initialized() && t.Enabled {
+		fail(w, http.StatusConflict, "setup is complete")
+		return false
+	}
+	return true
+}
+
+// setupEmail sends a 6 digit code when the address is the owner's, at most once
+// a minute. Every request gets the same immediate empty answer: the email goes
+// out in the background and a failure is only logged, so neither the status
+// nor the delay tells the owner's address from another.
+func (s *server) setupEmail(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Email string `json:"email"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	n, _ := rand.Int(rand.Reader, big.NewInt(1_000_000))
+	code := fmt.Sprintf("%06d", n)
+	owner := strings.EqualFold(strings.TrimSpace(req.Email), s.ownerEmail)
+	// The state check and the new code share mu with totpEnable, so no code is
+	// stored once TOTP is on.
+	s.mu.Lock()
+	if !s.setupOpen(w) {
+		s.mu.Unlock()
+		return
+	}
+	now := s.now()
+	send := owner && !now.Before(s.setupSentAt.Add(setupResendWait)) // else the last code stays valid
+	if send {
+		s.setupSentAt = now
+		s.setupCode, s.setupCodeExpires, s.setupCodeFailures = code, now.Add(setupCodeTTL), 0
+	}
+	s.mu.Unlock()
+	w.WriteHeader(http.StatusNoContent)
+	if !send {
+		return
+	}
+	body := "Votre code de configuration Keyfold : " + code + "\r\n\r\n" +
+		"Il expire dans 10 minutes. Si vous n'avez rien demandé, ignorez ce message.\r\n"
+	requestID := w.Header().Get("X-Request-Id")
+	go func() {
+		if err := s.mailer.Send(s.ownerEmail, setupMailSubject, body); err != nil {
+			slog.Error("setup email not sent", "err", err, "requestId", requestID)
+		}
+	}()
+}
+
+// setupVerify trades a valid email code for a setup token. A code is used once
+// and dropped after 5 wrong tries. The state check runs under mu, which
+// totpEnable takes after saving TOTP: no token is granted once TOTP is on.
+func (s *server) setupVerify(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	if !decode(w, r, &req) {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.setupOpen(w) {
+		return
+	}
+	now := s.now()
+	if s.setupCode == "" || !now.Before(s.setupCodeExpires) {
+		s.setupCode = ""
+		fail(w, http.StatusForbidden, "no valid code, ask for a new one")
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(req.Code)), []byte(s.setupCode)) != 1 {
+		if s.setupCodeFailures++; s.setupCodeFailures >= setupCodeMaxFailures {
+			s.setupCode = ""
+		}
+		fail(w, http.StatusForbidden, "wrong code")
+		return
+	}
+	s.setupCode = ""
+	s.setupToken, s.setupTokenExpires = randomHex(32), now.Add(setupTokenTTL)
+	writeJSON(w, http.StatusOK, map[string]string{"token": s.setupToken})
+}
+
+// validSetupToken reports whether r carries the live token setupVerify granted.
+func (s *server) validSetupToken(r *http.Request) bool {
+	token := r.Header.Get(setupHeader)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return token != "" && s.setupToken != "" && s.now().Before(s.setupTokenExpires) &&
+		subtle.ConstantTimeCompare([]byte(token), []byte(s.setupToken)) == 1
 }
 
 func (s *server) initVault(w http.ResponseWriter, r *http.Request) {
@@ -331,8 +490,13 @@ func (s *server) initVault(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "already initialized")
 		return
 	}
-	if !hosts.Local(r) && (s.installToken == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get(installHeader)), []byte(s.installToken)) != 1) {
-		fail(w, http.StatusForbidden, installHeader+" is required and must match the install token in the server log")
+	if !hosts.Local(r) && !s.validSetupToken(r) &&
+		(s.installToken == "" || subtle.ConstantTimeCompare([]byte(r.Header.Get(installHeader)), []byte(s.installToken)) != 1) {
+		if s.emailSetup() {
+			fail(w, http.StatusForbidden, "verify the owner email to create the vault from another device")
+		} else {
+			fail(w, http.StatusForbidden, installHeader+" is required and must match the install token in the server log")
+		}
 		return
 	}
 	var req struct {
@@ -346,8 +510,8 @@ func (s *server) initVault(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "identity is not an age file")
 		return
 	}
-	if _, err := age.ParseX25519Recipient(req.Recipient); err != nil {
-		fail(w, http.StatusBadRequest, "recipient is not an X25519 age recipient")
+	if _, err := vault.ParseRecipient(req.Recipient); err != nil {
+		fail(w, http.StatusBadRequest, "recipient is not an X25519 or hybrid age recipient")
 		return
 	}
 	if err := s.initStore(req.Identity, req.Recipient); err != nil {
@@ -363,7 +527,8 @@ func (s *server) initVault(w http.ResponseWriter, r *http.Request) {
 }
 
 // identity hands out the encrypted identity. With TOTP off, only local
-// requests can fetch it. With TOTP on, a valid code or live session is required.
+// requests and holders of an email setup token can fetch it. With TOTP on, a
+// valid code or live session is required.
 func (s *server) identity(w http.ResponseWriter, r *http.Request) {
 	if !s.store.Initialized() {
 		fail(w, http.StatusNotFound, "not initialized")
@@ -374,7 +539,7 @@ func (s *server) identity(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	if !t.Enabled && !hosts.Local(r) {
+	if !t.Enabled && !hosts.Local(r) && !s.validSetupToken(r) {
 		fail(w, http.StatusForbidden, "Enable the second factor on the server machine first")
 		return
 	}
@@ -389,7 +554,15 @@ func (s *server) identity(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"identity": id, "recipient": rcpt})
+	out := map[string]any{"identity": id, "recipient": rcpt}
+	// A client resuming a key conversion needs the new identity too.
+	if k, err := s.store.PendingRekey(); err != nil {
+		internalError(w, err)
+		return
+	} else if k != nil {
+		out["rekey"] = k
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *server) challenge(w http.ResponseWriter, r *http.Request) {
@@ -402,7 +575,7 @@ func (s *server) challenge(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	rcpt, err := age.ParseX25519Recipient(rcptStr)
+	rcpt, err := vault.ParseRecipient(rcptStr)
 	if err != nil {
 		internalError(w, errors.New("stored recipient is invalid"))
 		return
@@ -558,7 +731,10 @@ func (s *server) putIdentity(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := s.store.SetIdentity(req.Identity); err != nil {
+	if err := s.store.SetIdentity(req.Identity); errors.Is(err, store.ErrRekeyPending) {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	} else if err != nil {
 		internalError(w, err)
 		return
 	}
@@ -630,6 +806,9 @@ func (s *server) totpEnable(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
+	s.mu.Lock()
+	s.setupCode, s.setupToken = "", "" // setup is complete: TOTP now guards remote access
+	s.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -685,9 +864,19 @@ func (s *server) putItem(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "ciphertext is not an age file")
 		return
 	}
+	if !s.keyAccepted(w, req.Ciphertext) {
+		return
+	}
 	// If-Match carries the ETag the client read: a write over a newer
-	// version fails instead of overwriting it in silence.
-	if err := s.store.Put(id, req.Ciphertext, strings.Trim(r.Header.Get("If-Match"), `"`)); errors.Is(err, store.ErrConflict) {
+	// version fails instead of overwriting it in silence. "If-None-Match: *"
+	// creates the item only if the id is free.
+	var err error
+	if r.Header.Get("If-None-Match") == "*" {
+		err = s.store.Create(id, req.Ciphertext)
+	} else {
+		err = s.store.Put(id, req.Ciphertext, strings.Trim(r.Header.Get("If-Match"), `"`))
+	}
+	if errors.Is(err, store.ErrConflict) {
 		fail(w, http.StatusPreconditionFailed, "item changed since it was read")
 		return
 	} else if err != nil {
@@ -733,12 +922,16 @@ func (s *server) putBlob(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid blob id")
 		return
 	}
-	head := make([]byte, len(ageHeader))
-	if _, err := io.ReadFull(r.Body, head); err != nil || string(head) != ageHeader {
+	body := bufio.NewReaderSize(r.Body, store.HeaderSize)
+	head, _ := body.Peek(store.HeaderSize) // a shorter attachment holds its whole header
+	if !bytes.HasPrefix(head, []byte(ageHeader)) {
 		fail(w, http.StatusBadRequest, "attachment is not an age file")
 		return
 	}
-	err := s.store.PutBlob(id, io.MultiReader(bytes.NewReader(head), r.Body))
+	if !s.keyAccepted(w, head) {
+		return
+	}
+	err := s.store.PutBlob(id, body)
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
 		fail(w, http.StatusRequestEntityTooLarge, "attachment too large")
@@ -747,6 +940,77 @@ func (s *server) putBlob(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// keyAccepted refuses a file encrypted to X25519 once the vault uses, or is
+// converting to, a hybrid key: the vault identity could not read it after the
+// conversion.
+func (s *server) keyAccepted(w http.ResponseWriter, head []byte) bool {
+	pq, err := s.store.PostQuantumOnly()
+	if err != nil {
+		internalError(w, err)
+		return false
+	}
+	if pq && !store.PostQuantum(head) {
+		fail(w, http.StatusConflict, "the vault uses a hybrid post-quantum key: unlock again to encrypt to it")
+		return false
+	}
+	return true
+}
+
+func (s *server) listBlobs(w http.ResponseWriter, r *http.Request) {
+	ids, err := s.store.BlobIDs()
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, ids)
+}
+
+// startRekey records the hybrid key a vault converts to. kf rekey then
+// re-encrypts every item and attachment and calls finishRekey.
+func (s *server) startRekey(w http.ResponseWriter, r *http.Request) {
+	var req store.Rekey
+	if !decode(w, r, &req) {
+		return
+	}
+	if !bytes.HasPrefix(req.Identity, []byte(ageHeader)) {
+		fail(w, http.StatusBadRequest, "identity is not an age file")
+		return
+	}
+	if !strings.HasPrefix(req.Recipient, "age1pq1") {
+		fail(w, http.StatusBadRequest, "recipient is not a hybrid age recipient")
+		return
+	}
+	if _, err := vault.ParseRecipient(req.Recipient); err != nil {
+		fail(w, http.StatusBadRequest, "recipient is not a hybrid age recipient")
+		return
+	}
+	revoked, err := s.store.StartRekey(req)
+	if errors.Is(err, store.ErrRekeyPending) || errors.Is(err, store.ErrDepositsWaiting) {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	} else if err != nil {
+		internalError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"revokedDepositKeys": revoked})
+}
+
+// finishRekey swaps the vault key, then closes every session: a client that
+// unlocked with the old identity must unlock again.
+func (s *server) finishRekey(w http.ResponseWriter, r *http.Request) {
+	if err := s.store.FinishRekey(); errors.Is(err, store.ErrNotConverted) || errors.Is(err, store.ErrNoRekey) {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	} else if err != nil {
+		internalError(w, err)
+		return
+	}
+	s.mu.Lock()
+	clear(s.sessions)
+	s.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
 

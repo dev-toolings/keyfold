@@ -14,7 +14,7 @@ export function GET(): Response {
     "",
     `> ${CONTENT.en.definition}`,
     "",
-    "Items (passwords, API tokens, SSH passphrases, notes) are encrypted with age (X25519 identity, protected by the master password through scrypt) on the operator's own machine. Keyfold has a Go server, a Go command line tool (`kf`) with an MCP server for AI agents, and a React web UI. The server stores encrypted vault items and attachments.",
+    "Items (passwords, API tokens, SSH passphrases, notes) are encrypted with age (hybrid post-quantum identity built on ML-KEM-768, protected by the master password through scrypt) on the operator's own machine. Keyfold has a Go server, a Go command line tool (`kf`) with an MCP server for AI agents, and a React web UI. The server stores encrypted vault items and attachments.",
     "",
     "Encryption happens in the browser or in the CLI. No MCP tool returns a secret value. The server speaks plain HTTP and listens on loopback by default. Other devices connect through a TLS reverse proxy on the same machine. Declare the proxy host with `-allowed-hosts`, preserve `Host` and append the client IP to `X-Forwarded-For`.",
     "",

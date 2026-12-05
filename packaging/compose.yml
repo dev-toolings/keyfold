@@ -3,7 +3,7 @@ services:
     image: "keyfold:${VERSION:-dev}"
     command: ["-listen", "127.0.0.1:8717"]
     environment:
-      KEYFOLD_ALLOWED_HOSTS: "${KEYFOLD_HOST:-vault.example.internal}"
+      KEYFOLD_ALLOWED_HOSTS: "${KEYFOLD_HOST:-vault.example.com}"
     ports:
       - "443:8443"
     volumes:
@@ -15,12 +15,15 @@ services:
     stop_grace_period: 20s
 
   caddy:
-    image: caddy:2.11.9-alpine
+    # On a private network, an image with a DNS provider module: see README.md.
+    image: "${CADDY_IMAGE:-caddy:2.11.9-alpine}"
     # Share vault's loopback so Keyfold trusts Caddy's X-Forwarded-For for
     # per-client limits. Publish Caddy's port on vault, which owns the network.
     network_mode: "service:vault"
     environment:
-      KEYFOLD_HOST: "${KEYFOLD_HOST:-vault.example.internal}"
+      KEYFOLD_HOST: "${KEYFOLD_HOST:-vault.example.com}"
+      # Read by the tls block of Caddyfile for the ACME DNS challenge.
+      CF_API_TOKEN: "${CF_API_TOKEN:-}"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data

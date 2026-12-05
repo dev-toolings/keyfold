@@ -69,18 +69,18 @@ const CLI_ROWS: Row[] = [
 ];
 
 const MCP_ROWS: Row[] = [
-  ["tool", "accent", " list_items"],
+  ["execute", "accent", " kf.listItems()"],
   ['  { "name": "ssh/prod-web-01",', "dim"],
   ['    "kind": "ssh-passphrase" }', "dim"],
   [" "],
-  ["tool", "accent", " generate_item"],
+  ["execute", "accent", " kf.generateItem({...})"],
   ['  { "created": "api/staging",', "dim"],
   ['    "kind": "token" }', "dim"],
   [" "],
   ["value: never returned", "ok"],
 ];
 
-const CRYPTO_STEPS = ["master password", "scrypt", "age identity (X25519)", "items/*.age"];
+const CRYPTO_STEPS = ["master password", "scrypt", "age identity (ML-KEM-768)", "items/*.age"];
 
 /** Illustrations drawn in markup, with sample names and numbers. No screenshot, no real data. */
 export function FeatureVisual({ id, lang }: { id: Feature["id"]; lang: Lang }) {

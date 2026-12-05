@@ -17,8 +17,6 @@ import (
 	"io"
 	"os"
 
-	"filippo.io/age"
-
 	"keyfold/internal/vault"
 )
 
@@ -43,7 +41,7 @@ func main() {
 func run(mode, password string) error {
 	switch mode {
 	case "encrypt", "encrypt-environment", "encrypt-null-v2", "encrypt-null-v3", "encrypt-raw":
-		id, err := age.GenerateX25519Identity()
+		id, err := vault.GenerateIdentity()
 		if err != nil {
 			return err
 		}

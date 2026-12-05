@@ -1,5 +1,5 @@
 // Talks to the vault server. By default the decrypted identity and token live only in memory.
-import { generateX25519Identity, identityToRecipient } from "age-encryption";
+import { generateHybridIdentity, identityToRecipient } from "age-encryption";
 import {
   decrypt,
   decryptItem,
@@ -10,6 +10,7 @@ import {
   unwrapIdentity,
   wrapIdentity,
 } from "./crypto";
+import { withValue } from "./generate";
 import {
   type BlobRef,
   type Entry,
@@ -27,6 +28,9 @@ export class LockedError extends Error {}
 
 /** Thrown when an item changed since it was read (HTTP 412), or an unseen item holds the requested name. */
 export class ConflictError extends Error {}
+
+/** Thrown when a deposit shown on the page is gone: its key was revoked, or another client settled it. */
+export class GoneDepositError extends Error {}
 
 /** Thrown when vault creation requires a valid install token. */
 export class InstallTokenError extends Error {}
@@ -62,7 +66,8 @@ export function selectSaveTarget(
   return target ?? entries.find((e) => e.id === editedId) ?? null;
 }
 
-export type Status = { initialized: boolean; totp: boolean };
+/** emailSetup: a code sent to the owner's email can stand in for server access during setup. */
+export type Status = { initialized: boolean; totp: boolean; emailSetup?: boolean };
 /** GET /api/v1/health: what the server sees, ciphertext only. */
 export type ServerHealth = {
   api: string;
@@ -76,6 +81,26 @@ export type ServerHealth = {
   uptime_seconds: number;
 };
 export type TotpSetup = { secret: string; uri: string; qr: string };
+
+/** A deposit key as the server lists it: an agent that deposits items without unlocking the vault. */
+export type DepositKeyInfo = { id: string; name: string; recipient: string; created: string };
+/** A deposit whose name is taken by an item holding another value: the owner chooses. */
+export type DepositConflict = { keyId: string; id: string; keyName: string; created: string; item: Item };
+/**
+ * What processDeposits did: names added to the vault, deposits dropped, conflicts left for the owner.
+ * reload: the vault changed (here or by another client): list it again.
+ * incomplete: an unreadable item stopped the run; the other deposits wait for the next opening.
+ */
+export type DepositReport = {
+  added: string[];
+  dropped: number;
+  conflicts: DepositConflict[];
+  reload: boolean;
+  incomplete: boolean;
+};
+type RawDeposit = { keyId: string; keyName: string; id: string; ciphertext: string; created: string };
+/** How the owner settles a conflict: new value with the old one in the history, a second item, or nothing. */
+export type DepositChoice = "replace" | "keep-both" | "reject";
 
 /** Same rule as the CLI (vault.MinMasterPasswordLength in Go). */
 export const MIN_MASTER_PASSWORD_LENGTH = 16;
@@ -120,6 +145,8 @@ export class VaultClient {
   private identity: string | null = null;
   private recipient: string | null = null;
   private token: string | null = null;
+  // Granted by a valid email code: lets this device create the vault and turn TOTP on.
+  private setupToken: string | null = null;
   // The encrypted identity, kept after a download that cost a TOTP code: the
   // password is checked here, after the download, so a typo must not spend the
   // code (the server refuses it twice). It is ciphertext, dropped on success.
@@ -133,6 +160,7 @@ export class VaultClient {
     const headers: Record<string, string> = { ...extra };
     const token = this.token;
     if (token) headers.Authorization = `Bearer ${token}`;
+    if (this.setupToken) headers["X-Setup-Token"] = this.setupToken;
     const res = await fetch(this.baseURL + path, { method, headers, body });
     if (res.status === 401 && token) {
       if (this.token === token) this.setSession(null);
@@ -157,6 +185,16 @@ export class VaultClient {
         throw new InstallTokenError(
           "Jeton d'installation manquant ou incorrect. Il figure dans le journal du serveur au premier démarrage.",
         );
+      }
+      if (path.startsWith("/api/v1/setup/")) {
+        if (e.error === "wrong code") throw new Error("Code incorrect.");
+        if (e.error === "no valid code, ask for a new one") {
+          throw new Error("Ce code n'est plus valable : demandez-en un nouveau.");
+        }
+      }
+      if (res.status === 403 && path === "/api/v1/init" && e.error?.includes("owner email")) {
+        this.setupToken = null;
+        throw new InstallTokenError("La vérification par email a expiré : demandez un nouveau code.");
       }
       if (res.status === 403 && e.error?.includes("TOTP")) {
         throw new Error(
@@ -193,12 +231,23 @@ export class VaultClient {
     return this.api<ServerHealth>("GET", "/api/v1/health");
   }
 
+  /** Asks the server to email a setup code to the owner. The answer is the same for any address. */
+  async requestSetupCode(email: string): Promise<void> {
+    await this.api("POST", "/api/v1/setup/email", { email });
+  }
+
+  /** Trades the emailed code for a setup token, sent with the next requests until TOTP is on. */
+  async verifySetupCode(code: string): Promise<void> {
+    const r = await this.api<{ token: string }>("POST", "/api/v1/setup/verify", { code });
+    this.setupToken = r.token;
+  }
+
   /** First run: creates the identity, uploads it wrapped, then unlocks. */
   async create(password: string, installToken?: string): Promise<void> {
     if ([...password].length < MIN_MASTER_PASSWORD_LENGTH) {
       throw new Error(`Le mot de passe principal doit faire au moins ${MIN_MASTER_PASSWORD_LENGTH} caractères.`);
     }
-    const id = await generateX25519Identity();
+    const id = await generateHybridIdentity();
     const wrapped = await wrapIdentity(id, password);
     await this.api(
       "POST",
@@ -274,6 +323,7 @@ export class VaultClient {
 
   async totpEnable(code: string): Promise<void> {
     await this.api("POST", "/api/v1/totp/enable", { code });
+    this.setupToken = null;
   }
 
   async totpDisable(code: string): Promise<void> {
@@ -307,6 +357,14 @@ export class VaultClient {
     return this.storeRecord(randomId(), ct);
   }
 
+  /** Rewrites a project record as it was read: refused if the server copy changed since. */
+  async saveProject(entry: ProjectEntry, project: Project): Promise<string> {
+    if (!entry.etag) throw new Error("Rechargez le coffre avant de modifier ce projet.");
+    if (!isProject(project)) throw new Error("Fiche projet invalide.");
+    const ct = await encryptBytes(new TextEncoder().encode(JSON.stringify(project)), this.recipient as string);
+    return this.storeRecord(entry.id, ct, entry.etag);
+  }
+
   async deleteProject(entry: ProjectEntry): Promise<void> {
     if (!entry.etag) throw new Error("Rechargez le coffre avant de supprimer ce projet.");
     await this.api("DELETE", `/api/v1/items/${entry.id}`, undefined, { "If-Match": entry.etag });
@@ -329,6 +387,156 @@ export class VaultClient {
   async deleteItem(entry: Entry, keep: string[] = []): Promise<void> {
     await this.api("DELETE", `/api/v1/items/${entry.id}`, undefined, { "If-Match": entry.etag });
     for (const a of entry.item.attachments ?? []) if (!keep.includes(a.id)) await this.deleteAttachment(a.id);
+  }
+
+  depositKeys(): Promise<DepositKeyInfo[]> {
+    return this.api<DepositKeyInfo[]>("GET", "/api/v1/deposit-keys");
+  }
+
+  /**
+   * Makes a deposit key in this browser and registers it. Returns the value of
+   * KEYFOLD_DEPOSIT_KEY, shown once: the server keeps only the token's hash.
+   * It pins the vault's public key, so a server cannot swap in its own later.
+   */
+  async createDepositKey(name: string): Promise<string> {
+    const token = randomHex(32);
+    const identity = await generateHybridIdentity();
+    await this.api("POST", "/api/v1/deposit-keys", {
+      name,
+      token,
+      recipient: await identityToRecipient(identity),
+    });
+    return ["kfdep1", token, identity, this.recipient as string].join(".");
+  }
+
+  async revokeDepositKey(id: string): Promise<void> {
+    await this.api("DELETE", `/api/v1/deposit-keys/${id}`);
+  }
+
+  private async deleteDeposit(d: { keyId: string; id: string }): Promise<void> {
+    await this.api("DELETE", `/api/v1/deposits/${d.keyId}/${d.id}`);
+  }
+
+  /** Decrypts a deposit; null when it is not an item this client reads (a key holder can send anything). */
+  private async depositItem(d: RawDeposit): Promise<Item | null> {
+    try {
+      const { item } = upgrade((await decryptItem(fromBase64(d.ciphertext), this.identity as string)) as Item);
+      return isItem(item) ? item : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Stores the item a deposit becomes under an id derived from the deposit, and
+   * only if that id is free: two clients moving it at once, or a retry after a
+   * failure, find the item already stored and leave it as it is, edits
+   * included. The deposit key holder cannot choose that id. Returns false
+   * when the item was already there: its current content is then unknown here.
+   */
+  private async saveDepositItem(d: { keyId: string; id: string }, item: Item): Promise<boolean> {
+    const ct = await encryptItem(item, this.recipient as string);
+    try {
+      await this.api(
+        "PUT",
+        `/api/v1/items/${await depositItemId(d)}`,
+        { ciphertext: toBase64(ct) },
+        { "If-None-Match": "*" },
+      );
+      return true;
+    } catch (e) {
+      if (!(e instanceof ConflictError)) throw e;
+      return false;
+    }
+  }
+
+  /**
+   * Moves the waiting deposits into the vault: a new name is added, a deposit
+   * the stored item already holds (depositHeld) is dropped, a deposit that
+   * cannot be read is dropped, and a name holding other content is left for
+   * the owner. Each
+   * deposit is deleted after the item is stored: a run cut short is finished
+   * by the next one, which then finds the value already stored.
+   */
+  async processDeposits(entries: Entry[]): Promise<DepositReport> {
+    const raw = await this.api<RawDeposit[]>("GET", "/api/v1/deposits");
+    const report: DepositReport = { added: [], dropped: 0, conflicts: [], reload: false, incomplete: false };
+    let names = new Map(entries.map((e) => [e.item.name, e.item]));
+    for (const d of raw) {
+      const item = await this.depositItem(d);
+      if (!item) {
+        await this.deleteDeposit(d);
+        report.dropped++;
+      } else if (!names.has(item.name)) {
+        report.reload = true;
+        if (await this.saveDepositItem(d, item)) {
+          names.set(item.name, item);
+          report.added.push(item.name);
+        } else {
+          // Stored already, by another client or an earlier run, and maybe
+          // renamed or edited since: the deposits that follow are compared with
+          // the vault as it is now. One unreadable item stops the run: a deposit
+          // could take its unknown name.
+          const fresh = await this.listItems();
+          if (fresh.unreadable.length > 0) return { ...report, incomplete: true };
+          names = new Map(fresh.entries.map((e) => [e.item.name, e.item]));
+        }
+        await this.deleteDeposit(d);
+      } else if (depositHeld(names.get(item.name) as Item, item)) {
+        await this.deleteDeposit(d);
+        report.dropped++;
+      } else {
+        report.conflicts.push({ keyId: d.keyId, id: d.id, keyName: d.keyName, created: d.created, item });
+      }
+    }
+    return report;
+  }
+
+  /**
+   * Settles a conflict against the current entries, then deletes the deposit.
+   * The deposit is read again first: one revoked or settled elsewhere since the
+   * page listed it is refused, and its stored content is what gets applied.
+   */
+  async resolveDeposit(c: DepositConflict, choice: DepositChoice, entries: Entry[]): Promise<void> {
+    const raw = await this.api<RawDeposit[]>("GET", "/api/v1/deposits");
+    const d = raw.find((r) => r.keyId === c.keyId && r.id === c.id);
+    if (!d) throw new GoneDepositError("Ce dépôt n'existe plus : sa clé a été révoquée ou il a déjà été traité.");
+    const item = choice === "reject" ? null : await this.depositItem(d);
+    const stamp = new Date().toISOString();
+    if (choice === "replace" && item) {
+      const target = entries.find((e) => e.item.name === item.name) ?? null;
+      const next = target ? applyDeposit(target.item, item, stamp) : item;
+      await this.saveItem(target, next);
+    } else if (choice === "keep-both" && item) {
+      // A retry finds the copy it stored before under the same id, and keeps its name.
+      const id = await depositItemId(d);
+      const taken = new Set(entries.map((e) => e.item.name));
+      let n = 2;
+      while (taken.has(`${item.name} (${n})`)) n++;
+      const name = entries.find((e) => e.id === id)?.item.name ?? `${item.name} (${n})`;
+      await this.saveDepositItem(d, { ...item, name, created_at: stamp, updated_at: stamp });
+    }
+    await this.deleteDeposit(d);
+  }
+
+  /**
+   * Encrypts, for each deposit key, the catalog its agent lists: name, kind,
+   * project and environment of each item. Never a value, a note or a date.
+   */
+  async refreshCatalogs(entries: Entry[]): Promise<void> {
+    const keys = await this.depositKeys();
+    if (keys.length === 0) return;
+    const items = entries.map(({ item }) => ({
+      name: item.name,
+      kind: item.kind,
+      project: item.project,
+      environment: item.environment,
+    }));
+    const plain = new TextEncoder().encode(JSON.stringify({ items }));
+    for (const k of keys) {
+      const ct = await encryptBytes(plain, k.recipient);
+      await this.api("PUT", `/api/v1/deposit-keys/${k.id}/catalog`, { ciphertext: toBase64(ct) });
+    }
   }
 
   /** Encrypts a file to the vault and uploads it. The item that lists the returned ref is saved separately. */
@@ -357,6 +565,15 @@ export class VaultClient {
   }
 }
 
+/** The item id a deposit becomes: derived from its key and id, so every client and retry uses the same. */
+async function depositItemId(d: { keyId: string; id: string }): Promise<string> {
+  return (await sha256Hex(new TextEncoder().encode(`keyfold deposit item\0${d.keyId}\0${d.id}`))).slice(0, 32);
+}
+
+function randomHex(bytes: number): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 function randomId(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -364,4 +581,47 @@ function randomId(): string {
 async function sha256Hex(data: Uint8Array): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", data as Uint8Array<ArrayBuffer>));
   return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * True when the stored item already holds what the deposit sets: the same
+ * value, and every other field the deposit fills (note, username, project,
+ * environment, addresses, custom fields, SSH key) equal in the stored item.
+ */
+function depositHeld(stored: Item, deposit: Item): boolean {
+  const same = (key: "value" | "note" | "username" | "project" | "environment") =>
+    !deposit[key] || deposit[key] === stored[key];
+  const key = deposit.ssh_key;
+  return (
+    (["value", "note", "username", "project", "environment"] as const).every(same) &&
+    (deposit.urls ?? []).every((u) => stored.urls?.includes(u)) &&
+    (deposit.fields ?? []).every((f) =>
+      stored.fields?.some((s) => s.name === f.name && s.value === f.value && !!s.hidden === !!f.hidden),
+    ) &&
+    (!key ||
+      (stored.ssh_key?.private === key.private &&
+        stored.ssh_key.public === key.public &&
+        stored.ssh_key.fingerprint === key.fingerprint))
+  );
+}
+
+/**
+ * The stored item with what the deposit fills: its value (the old one goes to
+ * the history), note, username, project, environment and SSH key replace the
+ * stored ones, its addresses are added, and its custom fields replace the
+ * fields of the same name or are added. Everything else stays.
+ */
+function applyDeposit(stored: Item, deposit: Item, now: string): Item {
+  let next: Item = { ...stored, updated_at: now };
+  if (deposit.value) next = withValue(next, deposit.value, now);
+  for (const key of ["note", "username", "project", "environment"] as const) {
+    if (deposit[key]) next = { ...next, [key]: deposit[key] };
+  }
+  if (deposit.urls?.length) next.urls = [...new Set([...(stored.urls ?? []), ...deposit.urls])];
+  if (deposit.fields?.length) {
+    const fields = (stored.fields ?? []).filter((f) => !deposit.fields?.some((d) => d.name === f.name));
+    next.fields = [...fields, ...deposit.fields];
+  }
+  if (deposit.ssh_key) next.ssh_key = { ...deposit.ssh_key, agent: stored.ssh_key?.agent };
+  return next;
 }

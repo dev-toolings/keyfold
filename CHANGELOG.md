@@ -13,8 +13,10 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
   environment injection, and config templating.
 - Imports from Keyfold, Bitwarden JSON, 1Password 1pux, and CSV. Exports to Keyfold and
   Bitwarden JSON with optional passphrase encryption.
-- `kf mcp` over standard input and output for listing items, generating secrets,
-  and reporting vault health without returning secret values or notes.
+- `kf mcp` over standard input and output with two tools, `search` and `execute`:
+  the agent's JavaScript lists items, generates secrets, imports declared env files
+  and reports vault health without returning secret values or notes. Deposit mode
+  serves the same two tools.
 - Static product site in French and English.
 - Loopback-only `GET /api/v1/alive` probe without a session or rate limit.
 - Build version reporting through `keyfold-server -version`, `kf version`, MCP
@@ -25,12 +27,24 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
 
 ### Security
 
-- Client-side age encryption for items and attachments using an X25519 vault
-  identity wrapped with the master password using scrypt.
+- Client-side age encryption for items and attachments using a hybrid
+  post-quantum vault identity (ML-KEM-768 + X25519) wrapped with the master
+  password using scrypt. Vaults and deposit keys made with an X25519 identity
+  keep working, and `kf rekey` converts such a vault, resuming after an
+  interruption.
 - Private HTTPS access through a same-machine reverse proxy and declared hosts.
 - Content Security Policy, frame and MIME-sniffing protections, no referrer,
   no API caching and HSTS on declared non-loopback hosts.
 - Single-use install token for vault creation outside direct loopback access.
+- Email setup: with `KEYFOLD_OWNER_EMAIL` and SMTP settings, a code emailed to
+  the owner lets another device create the vault and turn TOTP on, without the
+  install token or an SSH tunnel.
+- Deposit mode for AI agents: `kf mcp -deposit` with a deposit key made in the
+  web UI adds secrets and lists names without unlocking the vault, and cannot
+  read a value. Deposits enter the vault when the owner opens it; a name that
+  already holds another value waits for the owner's choice.
+- One `kf` agent per server URL: a local and a remote vault can be unlocked at
+  the same time, for example by two MCP servers.
 - In-memory challenges expire after 60 seconds. Sessions expire after 15 minutes
   of inactivity or 12 hours from creation.
 - Encrypted identity downloads outside direct loopback access require TOTP to be

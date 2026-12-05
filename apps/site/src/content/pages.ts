@@ -73,7 +73,7 @@ const security: DocPage = {
             },
             {
               list: [
-                "The vault identity is an age X25519 key.",
+                "The vault identity is a hybrid post-quantum age key, built on ML-KEM-768.",
                 "That identity is encrypted with your master password, through the age scrypt recipient.",
                 "Each item, its name included, is a separate age file encrypted to that identity.",
                 "Attachments are encrypted in the browser with age too, and stored apart in `data/blobs/`.",
@@ -178,7 +178,7 @@ const security: DocPage = {
             },
             {
               list: [
-                "L'identité du coffre est une clé age X25519.",
+                "L'identité du coffre est une clé age hybride post-quantique, basée sur ML-KEM-768.",
                 "Cette identité est chiffrée par votre mot de passe principal, avec le destinataire scrypt de age.",
                 "Chaque élément, nom compris, est un fichier age distinct chiffré pour cette identité.",
                 "Les pièces jointes sont elles aussi chiffrées avec age dans le navigateur, et rangées à part dans `data/blobs/`.",
@@ -270,7 +270,7 @@ const security: DocPage = {
 
 const cli: DocPage = {
   key: "cli",
-  updated: "2026-11-11",
+  updated: "2026-11-26",
   content: {
     en: {
       slug: "cli",
@@ -302,8 +302,8 @@ const cli: DocPage = {
             {
               list: [
                 "`kf init` asks for the master password twice, without echo, and creates the vault. For remote creation, set `KEYFOLD_INSTALL_TOKEN` to the install token from the server log.",
-                "`kf unlock [-ttl 1h]` asks for the master password and, if TOTP is enabled, a code. It decrypts the identity and starts a background agent on `$XDG_RUNTIME_DIR/keyfold/agent.sock` or, if that variable is unset, on `keyfold-<uid>/agent.sock` in the temp directory.",
-                "`kf lock` stops the agent.",
+                "`kf unlock [-ttl 1h]` asks for the master password and, if TOTP is enabled, a code. It decrypts the identity and starts a background agent for this server on `$XDG_RUNTIME_DIR/keyfold/agent-<key>.sock` or, if that variable is unset, on `keyfold-<uid>/agent-<key>.sock` in the temp directory. `<key>` comes from the server URL: each server has its own agent, so a local and a remote vault can be unlocked at the same time.",
+                "`kf lock` stops the agent for this server.",
               ],
             },
           ],
@@ -346,6 +346,10 @@ const cli: DocPage = {
                   [
                     "`kf migrate [-apply]`",
                     "Lists the items stored in an older format; `-apply` rewrites them in the current one.",
+                  ],
+                  [
+                    "`kf rekey`",
+                    "Converts a vault made before hybrid keys to a hybrid post-quantum key. Run it again to resume after an interruption, then `kf unlock` on every device.",
                   ],
                 ],
               },
@@ -410,8 +414,8 @@ const cli: DocPage = {
             {
               list: [
                 "`kf init` demande deux fois le mot de passe principal, sans l'afficher, et crée le coffre. Pour une création à distance, définissez `KEYFOLD_INSTALL_TOKEN` avec le jeton d'installation du journal du serveur.",
-                "`kf unlock [-ttl 1h]` demande le mot de passe principal et, si le TOTP est activé, un code. La commande déchiffre l'identité et lance un agent en arrière-plan sur `$XDG_RUNTIME_DIR/keyfold/agent.sock` ou, si cette variable est absente, sur `keyfold-<uid>/agent.sock` dans le dossier temporaire.",
-                "`kf lock` arrête l'agent.",
+                "`kf unlock [-ttl 1h]` demande le mot de passe principal et, si le TOTP est activé, un code. La commande déchiffre l'identité et lance un agent en arrière-plan pour ce serveur sur `$XDG_RUNTIME_DIR/keyfold/agent-<key>.sock` ou, si cette variable est absente, sur `keyfold-<uid>/agent-<key>.sock` dans le dossier temporaire. `<key>` dépend de l'URL du serveur : chaque serveur a son agent, donc un coffre local et un coffre distant peuvent être déverrouillés en même temps.",
+                "`kf lock` arrête l'agent de ce serveur.",
               ],
             },
           ],
@@ -455,6 +459,10 @@ const cli: DocPage = {
                     "`kf migrate [-apply]`",
                     "Liste les éléments stockés dans un ancien format ; `-apply` les réécrit dans le format courant.",
                   ],
+                  [
+                    "`kf rekey`",
+                    "Convertit un coffre créé avant les clés hybrides vers une clé hybride post-quantique. Relancez-la pour reprendre après une interruption, puis `kf unlock` sur chaque appareil.",
+                  ],
                 ],
               },
             },
@@ -493,40 +501,47 @@ const cli: DocPage = {
 
 const mcp: DocPage = {
   key: "mcp",
-  updated: "2026-11-11",
+  updated: "2026-11-26",
   content: {
     en: {
       slug: "mcp",
       nav: "MCP",
       title: "MCP server: a secrets vault for AI agents | Keyfold",
       description:
-        "kf mcp gives an AI agent four tools: list items, create a generated secret, import a declared env file, report vault health. No tool returns a secret value, and none edits or deletes.",
+        "kf mcp gives an AI agent two tools, search and execute: its JavaScript lists items, creates a generated secret, imports a declared env file and reports vault health. No function returns a secret value, and none edits or deletes.",
       h1: "MCP server for AI agents",
-      lede: "`kf mcp` is a Model Context Protocol server built into the Keyfold command line. An AI agent can list the vault, create a generated secret, import an env file you declared and read the vault's health, and no tool ever returns a secret value.",
+      lede: "`kf mcp` is a Model Context Protocol server built into the Keyfold command line. An AI agent can list the vault, create a generated secret, import an env file you declared and read the vault's health, and nothing it calls ever returns a secret value.",
       sections: [
         {
           id: "tools",
           title: "Which tools does the MCP server expose?",
           blocks: [
             {
+              p: "Two tools, with or without a deposit key: `search` describes the functions of a `kf` object, and `execute` runs JavaScript that calls them, so one call can chain several operations and return only what the agent needs. The interpreter sees `kf` and `console.log` only: no file, network or process access, 30 seconds and 64 KiB at most. The functions:",
+            },
+            {
               table: {
-                head: ["Tool", "What it returns or does"],
+                head: ["Function", "What it returns or does"],
                 rows: [
                   [
-                    "`list_items`",
-                    "The name, kind, optional project and environment, and creation and last modification dates of each item.",
+                    "`kf.listItems()`",
+                    "The name, kind, optional project and environment, and creation and last modification dates of each item. With a deposit key: the same without dates, from a catalog the web UI writes for the key.",
                   ],
                   [
-                    "`generate_item`",
-                    "Creates an item holding a random secret, generated and encrypted locally. It refuses a name that already exists.",
+                    "`kf.generateItem({name, kind})`",
+                    "Creates an item holding a random secret, generated and encrypted locally. It refuses a name that already exists. With a deposit key, it refuses a name of the catalog, and the item is deposited: a new name enters the vault when you open it in the web UI, a taken one waits for your choice.",
                   ],
                   [
-                    "`import_env`",
-                    "Copies variables of a remote env file into items named `<source>.<KEY>`. Declare the source in `~/.config/keyfold/sources.json` and set optional `project` and `environment` fields for new items. Allowed environments are `prod`, `preprod`, and `local`. Items with an environment use encrypted format v5. kf reads the file over ssh, encrypts the values locally, and returns a status per key only. It never overwrites an item.",
+                    "`kf.importEnv({source, keys})`",
+                    "Copies variables of a remote env file into items named `<source>.<KEY>`. Declare the source in `~/.config/keyfold/sources.json` and set optional `project` and `environment` fields for new items. Allowed environments are `prod`, `preprod`, and `local`. Items with an environment use encrypted format v5. kf reads the file over ssh, encrypts the values locally, and returns a status per key only. It never overwrites an item. With a deposit key, the items are deposited: a new name enters the vault when you open it in the web UI, a name that holds another value waits for your choice.",
                   ],
                   [
-                    "`vault_health`",
-                    "What the server stores (item and attachment counts, sizes, free disk space, TOTP, open sessions) and the dashboard indicators as item names: stale, reused, short, weak, website without TOTP.",
+                    "`kf.importFile({path, name, kind, username, urls, fields, project, environment, replace})`",
+                    "Creates one item from a local file (absolute path or `~/...`, 512 KiB at most): a login, token or SSH passphrase stores the file as the secret, a note as its text, an identity reads `KEY=value` lines as custom fields, an SSH key (OpenSSH or PEM, encrypted or not) gets its public key and SHA256 fingerprint. kf reads and encrypts the file locally and returns the name and kind only. `urls` and `fields` are stored as given, such as the servers an SSH key opens. It refuses a name that already exists. With a deposit key, the item is deposited like the others, and `replace: true` proposes a new version of an existing item.",
+                  ],
+                  [
+                    "`kf.vaultHealth()`",
+                    "Unlocked vault only. What the server stores (item and attachment counts, sizes, free disk space, TOTP, open sessions) and the dashboard indicators as item names: stale, reused, short, weak, website without TOTP.",
                   ],
                 ],
               },
@@ -538,7 +553,7 @@ const mcp: DocPage = {
           title: "Why can an agent use it without seeing a secret?",
           blocks: [
             {
-              p: "Whatever a tool returns enters the model's conversation and its transcripts. So no tool returns a value or a note, and none edits or deletes an item.",
+              p: "Whatever a script returns enters the model's conversation and its transcripts. So no function returns a value or a note, and none edits or deletes an item.",
             },
             {
               p: "The health rules are the same as the web dashboard's: they exist in Go and in TypeScript, and both test suites check the same cases.",
@@ -550,11 +565,11 @@ const mcp: DocPage = {
           title: "How do I connect it to an agent?",
           blocks: [
             {
-              p: "`kf mcp` serves its tools on stdin and stdout. It uses the local agent, so run `kf unlock` first. To register it in Claude Code, from the repository, after `make build`:",
+              p: "`kf mcp` serves `search` and `execute` on stdin and stdout. It uses the local agent, so run `kf unlock` first. To register it in Claude Code, from the repository, after `make build`:",
             },
             { code: 'claude mcp add keyfold -- "$PWD/bin/kf" mcp' },
             {
-              p: "Code mode: `kf mcp -code-mode` serves two tools instead of four. `search` describes the functions of a `kf` object (the same operations as the tools), and `execute` runs JavaScript that calls them, so one call can chain several operations and return only what the agent needs. The interpreter sees `kf` and `console.log` only: no file, network or process access, 30 seconds and 64 KiB at most.",
+              p: "Deposit mode: `kf mcp -deposit` serves the same two tools with a deposit key created on the AI page of the web UI instead of the unlocked vault. `kf.generateItem`, `kf.importEnv` and `kf.importFile` encrypt new items for the vault's public key and deposit them; `kf.listItems` reads a catalog of names the web UI writes for the key; `kf.vaultHealth` does not exist. No unlock, and the key cannot read any value. Deposits stay outside the vault until you open it in the web UI: a new name is added, a name whose item does not already hold the deposit waits for your choice (replace, keep both, refuse).",
             },
           ],
         },
@@ -575,33 +590,40 @@ const mcp: DocPage = {
       nav: "MCP",
       title: "Serveur MCP : un coffre de secrets pour agents IA | Keyfold",
       description:
-        "kf mcp donne quatre outils à un agent IA : lister, créer un secret généré, importer un fichier env déclaré, lire l'état du coffre. Aucun outil ne renvoie de valeur ni ne modifie rien.",
+        "kf mcp donne deux outils à un agent IA, search et execute : son JavaScript liste le coffre, crée un secret généré, importe un fichier env déclaré et lit l'état du coffre. Aucune fonction ne renvoie de valeur ni ne modifie rien.",
       h1: "Serveur MCP pour agents IA",
-      lede: "`kf mcp` est un serveur Model Context Protocol intégré à la ligne de commande de Keyfold. Un agent IA peut lister le coffre, créer un secret généré, importer un fichier env que vous avez déclaré et lire l'état du coffre, et aucun outil ne renvoie jamais la valeur d'un secret.",
+      lede: "`kf mcp` est un serveur Model Context Protocol intégré à la ligne de commande de Keyfold. Un agent IA peut lister le coffre, créer un secret généré, importer un fichier env que vous avez déclaré et lire l'état du coffre, et rien de ce qu'il appelle ne renvoie jamais la valeur d'un secret.",
       sections: [
         {
           id: "outils",
           title: "Quels outils le serveur MCP expose-t-il ?",
           blocks: [
             {
+              p: "Deux outils, avec ou sans clé de dépôt : `search` décrit les fonctions d'un objet `kf`, et `execute` exécute du JavaScript qui les appelle : un seul appel enchaîne plusieurs opérations et ne renvoie que ce dont l'agent a besoin. L'interpréteur ne voit que `kf` et `console.log` : ni fichier, ni réseau, ni processus, 30 secondes et 64 Kio au plus. Les fonctions :",
+            },
+            {
               table: {
-                head: ["Outil", "Ce qu'il renvoie ou fait"],
+                head: ["Fonction", "Ce qu'elle renvoie ou fait"],
                 rows: [
                   [
-                    "`list_items`",
-                    "Le nom, le type, le projet et l'environnement s'ils sont renseignés, ainsi que les dates de création et de dernière modification de chaque élément.",
+                    "`kf.listItems()`",
+                    "Le nom, le type, le projet et l'environnement s'ils sont renseignés, ainsi que les dates de création et de dernière modification de chaque élément. Avec une clé de dépôt : la même chose sans les dates, depuis un catalogue que l'interface web écrit pour la clé.",
                   ],
                   [
-                    "`generate_item`",
-                    "Crée un élément contenant un secret aléatoire, généré et chiffré en local. Il refuse un nom déjà pris.",
+                    "`kf.generateItem({name, kind})`",
+                    "Crée un élément contenant un secret aléatoire, généré et chiffré en local. Elle refuse un nom déjà pris. Avec une clé de dépôt, elle refuse un nom du catalogue, et l'élément est déposé : un nouveau nom entre dans le coffre quand vous l'ouvrez dans l'interface web, un nom déjà pris attend votre choix.",
                   ],
                   [
-                    "`import_env`",
-                    "Copie les variables d'un fichier env distant dans des éléments nommés `<source>.<KEY>`. Déclarez la source dans `~/.config/keyfold/sources.json` et renseignez les champs facultatifs `project` et `environment` pour les nouveaux éléments. Les environnements autorisés sont `prod`, `preprod` et `local`. Les éléments avec un environnement utilisent le format chiffré v5. kf lit le fichier par ssh, chiffre les valeurs en local et ne renvoie qu'un statut par clé. Il n'écrase jamais un élément.",
+                    "`kf.importEnv({source, keys})`",
+                    "Copie les variables d'un fichier env distant dans des éléments nommés `<source>.<KEY>`. Déclarez la source dans `~/.config/keyfold/sources.json` et renseignez les champs facultatifs `project` et `environment` pour les nouveaux éléments. Les environnements autorisés sont `prod`, `preprod` et `local`. Les éléments avec un environnement utilisent le format chiffré v5. kf lit le fichier par ssh, chiffre les valeurs en local et ne renvoie qu'un statut par clé. Elle n'écrase jamais un élément. Avec une clé de dépôt, les éléments sont déposés : un nouveau nom entre dans le coffre quand vous l'ouvrez dans l'interface web, un nom qui porte une autre valeur attend votre choix.",
                   ],
                   [
-                    "`vault_health`",
-                    "Ce que le serveur stocke (nombre d'éléments et de pièces jointes, tailles, espace disque libre, TOTP, sessions ouvertes) et les indicateurs du tableau de bord, sous forme de noms d'éléments : à renouveler, réutilisé, court, faible, site sans TOTP.",
+                    "`kf.importFile({path, name, kind, username, urls, fields, project, environment, replace})`",
+                    "Crée un élément à partir d'un fichier local (chemin absolu ou `~/...`, 512 Kio au plus) : un identifiant, un jeton ou une phrase SSH enregistre le fichier comme secret, une note comme son texte, une identité lit des lignes `KEY=value` comme champs personnalisés, une clé SSH (OpenSSH ou PEM, chiffrée ou non) reçoit sa clé publique et son empreinte SHA256. kf lit et chiffre le fichier en local et ne renvoie que le nom et le type. `urls` et `fields` sont enregistrés tels quels, par exemple les serveurs qu'ouvre une clé SSH. Elle refuse un nom déjà pris. Avec une clé de dépôt, l'élément est déposé comme les autres, et `replace: true` propose une nouvelle version d'un élément existant.",
+                  ],
+                  [
+                    "`kf.vaultHealth()`",
+                    "Coffre déverrouillé seulement. Ce que le serveur stocke (nombre d'éléments et de pièces jointes, tailles, espace disque libre, TOTP, sessions ouvertes) et les indicateurs du tableau de bord, sous forme de noms d'éléments : à renouveler, réutilisé, court, faible, site sans TOTP.",
                   ],
                 ],
               },
@@ -613,7 +635,7 @@ const mcp: DocPage = {
           title: "Pourquoi un agent peut-il s'en servir sans voir de secret ?",
           blocks: [
             {
-              p: "Tout ce qu'un outil renvoie entre dans la conversation du modèle et dans ses transcriptions. Aucun outil ne renvoie donc de valeur ni de note, et aucun ne modifie ni ne supprime d'élément.",
+              p: "Tout ce qu'un script renvoie entre dans la conversation du modèle et dans ses transcriptions. Aucune fonction ne renvoie donc de valeur ni de note, et aucune ne modifie ni ne supprime d'élément.",
             },
             {
               p: "Les règles de l'état du coffre sont celles du tableau de bord web : elles existent en Go et en TypeScript, et les deux suites de tests vérifient les mêmes cas.",
@@ -625,11 +647,11 @@ const mcp: DocPage = {
           title: "Comment le brancher à un agent ?",
           blocks: [
             {
-              p: "`kf mcp` sert ses outils sur l'entrée et la sortie standard. Il passe par l'agent local : lancez d'abord `kf unlock`. Pour l'enregistrer dans Claude Code, depuis le dépôt, après `make build` :",
+              p: "`kf mcp` sert `search` et `execute` sur l'entrée et la sortie standard. Il passe par l'agent local : lancez d'abord `kf unlock`. Pour l'enregistrer dans Claude Code, depuis le dépôt, après `make build` :",
             },
             { code: 'claude mcp add keyfold -- "$PWD/bin/kf" mcp' },
             {
-              p: "Code mode : `kf mcp -code-mode` sert deux outils au lieu de quatre. `search` décrit les fonctions d'un objet `kf` (les mêmes opérations que les outils), et `execute` exécute du JavaScript qui les appelle : un seul appel enchaîne plusieurs opérations et ne renvoie que ce dont l'agent a besoin. L'interpréteur ne voit que `kf` et `console.log` : ni fichier, ni réseau, ni processus, 30 secondes et 64 Kio au plus.",
+              p: "Mode dépôt : `kf mcp -deposit` sert les deux mêmes outils avec une clé de dépôt créée sur la page IA de l'interface web au lieu du coffre déverrouillé. `kf.generateItem`, `kf.importEnv` et `kf.importFile` chiffrent les nouveaux éléments pour la clé publique du coffre et les déposent ; `kf.listItems` lit un catalogue des noms que l'interface web écrit pour la clé ; `kf.vaultHealth` n'existe pas. Pas de déverrouillage, et la clé ne peut lire aucune valeur. Les dépôts restent hors du coffre jusqu'à ce que vous l'ouvriez dans l'interface web : un nouveau nom est ajouté, un nom dont l'élément ne contient pas déjà le dépôt attend votre choix (remplacer, garder les deux, refuser).",
             },
           ],
         },
@@ -650,7 +672,7 @@ const mcp: DocPage = {
 
 const selfHosting: DocPage = {
   key: "self-hosting",
-  updated: "2026-11-25",
+  updated: "2026-11-26",
   content: {
     en: {
       slug: "self-hosting",
@@ -694,7 +716,7 @@ const selfHosting: DocPage = {
             },
             { code: "KEYFOLD_HOST=vault.example.com docker compose -f packaging/compose.yml up -d" },
             {
-              p: "Trust Caddy's root CA certificate from the `caddy-data` volume on each client device. With systemd, set `KEYFOLD_ALLOWED_HOSTS` in the installed unit to your HTTPS host name. Run Caddy on the same machine, use the site block from `packaging/Caddyfile` with your host name and point it at `127.0.0.1:8717`. Serve HTTPS on port 443 for the private network and trust this Caddy instance's internal CA on each device.",
+              p: "Use a name in a DNS zone you control that points at the host's private address, with no DNS proxy. A Let's Encrypt server cannot reach a private address, so Caddy proves the name with the ACME DNS challenge: use a Caddy build with your DNS provider's module (for example `caddy-dns/cloudflare`) and an API token limited to DNS edits on that zone, as described in `packaging/README.md`. Every device then trusts the certificate as it is. With systemd, set `KEYFOLD_ALLOWED_HOSTS` in the installed unit to your HTTPS host name. Run Caddy on the same machine, use the site block from `packaging/Caddyfile` with your host name and point it at `127.0.0.1:8717`. Serve HTTPS on port 443 for the private network only.",
             },
             { code: "sudo systemctl enable --now keyfold.service" },
             {
@@ -720,7 +742,7 @@ const selfHosting: DocPage = {
           title: "Can I expose Keyfold on the internet?",
           blocks: [
             {
-              p: "Use Caddy with a public DNS name and a publicly trusted certificate. Point the name at the proxy, allow inbound TCP 443, and remove `tls internal` from the Caddy site block. Keep the same upstream and allowed host and run the two proxy checks before creating the vault. If Caddy needs DNS validation, configure the ACME DNS challenge with a DNS provider module as described in `packaging/Caddyfile`.",
+              p: "Use Caddy with a public DNS name and a publicly trusted certificate. Point the name at the proxy's public address and allow inbound TCP 443: Caddy then gets its certificate without the DNS challenge. Keep the same upstream and allowed host and run the two proxy checks before creating the vault.",
             },
             {
               p: "This exposes the web UI and API to anyone on the internet. Protected API routes still require a session. Remote unlock requires TOTP so a client must present a valid code or already have a live session to download the encrypted identity. A copy of that identity allows offline guesses of your master password.",
@@ -750,6 +772,9 @@ const selfHosting: DocPage = {
             },
             {
               p: "If you create the vault remotely, read the single-use `installToken` from the server's startup log using the log command above. A restart before creation generates a new token. When you enter the token in the web form, the web UI sends it in `X-Install-Token`. The vault is created, then the page tries to unlock it and reports that you must enable the second factor on the server machine. Nothing is lost. Do not create the vault again. Open Keyfold over direct loopback as described above, unlock with the same master password and enable TOTP in Settings. Then reload the remote page and unlock with your master password and TOTP code. For remote `kf init`, set `KEYFOLD_INSTALL_TOKEN` to the install token, target the HTTPS URL and complete the same TOTP setup before unlocking remotely.",
+            },
+            {
+              p: "To skip the install token and the loopback step, set up email setup: put `KEYFOLD_OWNER_EMAIL` and the `KEYFOLD_SMTP_*` settings in `/etc/keyfold/keyfold.env` (see `packaging/README.md`) and restart the service. The web form then asks for the owner's email, sends a 6 digit code to it, creates the vault and turns TOTP on from the same device.",
             },
           ],
         },
@@ -882,7 +907,7 @@ const selfHosting: DocPage = {
             },
             { code: "KEYFOLD_HOST=vault.example.com docker compose -f packaging/compose.yml up -d" },
             {
-              p: "Ajoutez le certificat racine de Caddy, issu du volume `caddy-data`, aux certificats de confiance de chaque appareil client. Avec systemd, renseignez votre nom d'hôte HTTPS dans `KEYFOLD_ALLOWED_HOSTS` dans l'unité installée. Lancez Caddy sur la même machine avec le bloc de site de `packaging/Caddyfile`, votre nom d'hôte et la cible `127.0.0.1:8717`. Servez HTTPS sur le port 443 pour le réseau privé et ajoutez l'autorité interne de cette instance de Caddy aux certificats de confiance de chaque appareil.",
+              p: "Utilisez un nom dans une zone DNS que vous gérez, qui pointe vers l'adresse privée de la machine, sans proxy DNS. Un serveur Let's Encrypt ne peut pas joindre une adresse privée : Caddy prouve donc le nom avec le défi ACME DNS. Prenez une version de Caddy avec le module de votre fournisseur DNS (par exemple `caddy-dns/cloudflare`) et un token d'API limité aux modifications DNS de cette zone, comme indiqué dans `packaging/README.md`. Chaque appareil reconnaît alors le certificat tel quel. Avec systemd, renseignez votre nom d'hôte HTTPS dans `KEYFOLD_ALLOWED_HOSTS` dans l'unité installée. Lancez Caddy sur la même machine avec le bloc de site de `packaging/Caddyfile`, votre nom d'hôte et la cible `127.0.0.1:8717`. Servez HTTPS sur le port 443 pour le réseau privé seulement.",
             },
             { code: "sudo systemctl enable --now keyfold.service" },
             {
@@ -910,7 +935,7 @@ const selfHosting: DocPage = {
           title: "Puis-je exposer Keyfold sur Internet ?",
           blocks: [
             {
-              p: "Utilisez Caddy avec un nom DNS public et un certificat reconnu publiquement. Faites pointer le nom vers le proxy, autorisez le trafic entrant sur le port TCP 443 et retirez `tls internal` du bloc de site de Caddy. Gardez la même cible et le même nom d'hôte autorisé, puis faites les deux vérifications du proxy avant de créer le coffre. Si Caddy a besoin d'une validation DNS, configurez le défi ACME DNS avec un module pour votre fournisseur DNS comme indiqué dans `packaging/Caddyfile`.",
+              p: "Utilisez Caddy avec un nom DNS public et un certificat reconnu publiquement. Faites pointer le nom vers l'adresse publique du proxy et autorisez le trafic entrant sur le port TCP 443 : Caddy obtient alors son certificat sans le défi DNS. Gardez la même cible et le même nom d'hôte autorisé, puis faites les deux vérifications du proxy avant de créer le coffre.",
             },
             {
               p: "L'interface web et l'API deviennent accessibles à toute personne sur Internet. Les routes protégées de l'API exigent toujours une session. Le déverrouillage à distance exige le TOTP : un client doit présenter un code valide ou avoir déjà une session active pour télécharger l'identité chiffrée. Une copie de cette identité permet de tenter de deviner votre mot de passe principal hors ligne.",
@@ -940,6 +965,9 @@ const selfHosting: DocPage = {
             },
             {
               p: "Si vous créez le coffre à distance, récupérez le jeton à usage unique `installToken` dans le journal de démarrage du serveur avec la commande de lecture des journaux ci-dessus. Un redémarrage avant la création génère un nouveau jeton. Lorsque vous saisissez le jeton dans le formulaire, l'interface web l'envoie dans `X-Install-Token`. Le coffre est créé, puis la page tente de le déverrouiller et vous indique que vous devez activer la double authentification sur la machine serveur. Rien n'est perdu. Ne créez pas le coffre une seconde fois. Ouvrez Keyfold en boucle locale directe comme indiqué ci-dessus, déverrouillez le coffre avec le même mot de passe principal et activez le TOTP dans les Paramètres. Rechargez ensuite la page distante et déverrouillez le coffre avec votre mot de passe principal et votre code TOTP. Pour `kf init` à distance, donnez le jeton d'installation à `KEYFOLD_INSTALL_TOKEN`, utilisez l'URL HTTPS et suivez la même procédure d'activation du TOTP avant de déverrouiller le coffre à distance.",
+            },
+            {
+              p: "Pour vous passer du jeton et de l'étape en boucle locale, activez la configuration par email : placez `KEYFOLD_OWNER_EMAIL` et les réglages `KEYFOLD_SMTP_*` dans `/etc/keyfold/keyfold.env` (voir `packaging/README.md`) puis redémarrez le service. Le formulaire demande alors l'email du propriétaire, y envoie un code à 6 chiffres, crée le coffre et active le TOTP depuis le même appareil.",
             },
           ],
         },

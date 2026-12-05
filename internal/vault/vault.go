@@ -177,6 +177,72 @@ func Check(it Item) error {
 	return nil
 }
 
+// Recipient is the public key of a vault or a deposit key, as recipient.txt
+// stores it.
+type Recipient interface {
+	age.Recipient
+	String() string
+}
+
+// Identity is the private key of a vault or a deposit key: X25519 for keys
+// made before keyfold used post-quantum keys, hybrid ML-KEM-768 + X25519 since.
+type Identity interface {
+	age.Identity
+	String() string
+	Recipient() Recipient
+}
+
+type x25519Identity struct{ *age.X25519Identity }
+
+func (i x25519Identity) Recipient() Recipient { return i.X25519Identity.Recipient() }
+
+type hybridIdentity struct{ *age.HybridIdentity }
+
+func (i hybridIdentity) Recipient() Recipient { return i.HybridIdentity.Recipient() }
+
+// GenerateIdentity makes the key of a new vault or deposit key. It is hybrid:
+// its files stay secret as long as either ML-KEM-768 or X25519 holds.
+func GenerateIdentity() (Identity, error) {
+	id, err := age.GenerateHybridIdentity()
+	if err != nil {
+		return nil, err
+	}
+	return hybridIdentity{id}, nil
+}
+
+// ParseIdentity reads an X25519 (AGE-SECRET-KEY-1) or hybrid
+// (AGE-SECRET-KEY-PQ-1) identity.
+func ParseIdentity(s string) (Identity, error) {
+	if strings.HasPrefix(s, "AGE-SECRET-KEY-PQ-1") {
+		id, err := age.ParseHybridIdentity(s)
+		if err != nil {
+			return nil, err
+		}
+		return hybridIdentity{id}, nil
+	}
+	id, err := age.ParseX25519Identity(s)
+	if err != nil {
+		return nil, err
+	}
+	return x25519Identity{id}, nil
+}
+
+// ParseRecipient reads an X25519 (age1) or hybrid (age1pq1) recipient.
+func ParseRecipient(s string) (Recipient, error) {
+	if strings.HasPrefix(s, "age1pq1") {
+		r, err := age.ParseHybridRecipient(s)
+		if err != nil {
+			return nil, err
+		}
+		return r, nil
+	}
+	r, err := age.ParseX25519Recipient(s)
+	if err != nil {
+		return nil, err
+	}
+	return r, nil
+}
+
 // Encrypt encrypts plaintext to the given recipient.
 func Encrypt(plaintext []byte, r age.Recipient) ([]byte, error) {
 	var buf bytes.Buffer
@@ -203,7 +269,7 @@ func Decrypt(ciphertext []byte, id age.Identity) ([]byte, error) {
 }
 
 // WrapIdentity encrypts the identity string with the master password.
-func WrapIdentity(id *age.X25519Identity, password string) ([]byte, error) {
+func WrapIdentity(id Identity, password string) ([]byte, error) {
 	r, err := age.NewScryptRecipient(password)
 	if err != nil {
 		return nil, err
@@ -214,7 +280,7 @@ func WrapIdentity(id *age.X25519Identity, password string) ([]byte, error) {
 
 // UnwrapIdentity decrypts the identity file with the master password.
 // The error never contains the password or the identity.
-func UnwrapIdentity(data []byte, password string) (*age.X25519Identity, error) {
+func UnwrapIdentity(data []byte, password string) (Identity, error) {
 	sid, err := age.NewScryptIdentity(password)
 	if err != nil {
 		return nil, err
@@ -223,9 +289,9 @@ func UnwrapIdentity(data []byte, password string) (*age.X25519Identity, error) {
 	if err != nil {
 		return nil, fmt.Errorf("wrong master password or damaged identity file")
 	}
-	id, err := age.ParseX25519Identity(string(plain))
+	id, err := ParseIdentity(string(plain))
 	if err != nil {
-		return nil, fmt.Errorf("identity file does not hold an X25519 identity")
+		return nil, fmt.Errorf("identity file does not hold an age identity")
 	}
 	return id, nil
 }

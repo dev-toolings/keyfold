@@ -8,12 +8,15 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -39,8 +42,9 @@ const usage = `usage: kf [-server URL] <command> [args]
 commands:
   version                    print the version
   init                       create the vault (asks the master password twice)
-  unlock [-ttl 1h]           unlock and start the background agent
-  lock                       stop the agent
+  unlock [-ttl 1h]           unlock and start the background agent for
+                             this server (one agent per server URL)
+  lock                       stop the agent for this server
   get <name>                 print a value to stdout (refused on a terminal)
   set <name> [-kind K] [-note N]
                              store a value read from stdin (kinds: login,
@@ -65,11 +69,16 @@ commands:
   rm <name>                  delete an item
   migrate [-apply]           rewrite items in the current format (dry run
                              without -apply)
-  mcp [-code-mode]           serve the MCP tools on stdin/stdout, for AI agents
-                             (list names, generate a secret, import a declared
-                             env file; never a value). -code-mode serves only
-                             search and execute (JavaScript calling the same
-                             operations)
+  rekey                      convert the vault to a hybrid post-quantum key
+                             (ML-KEM-768 + X25519); run it again to resume
+                             after an interruption
+  mcp [-deposit]             serve search and execute on stdin/stdout, for AI
+                             agents: JavaScript calling the operations (list
+                             names, generate a secret, import a declared env
+                             file; never a value). -deposit works without
+                             unlock, with the deposit key in
+                             $KEYFOLD_DEPOSIT_KEY: new items wait for review in
+                             the web UI
 
 The server URL defaults to $KEYFOLD_SERVER, then http://127.0.0.1:8717.
 For remote init, set $KEYFOLD_INSTALL_TOKEN to the install token from the server log.
@@ -106,9 +115,9 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 	case "unlock":
 		err = cmdUnlock(c, rest, stdin, stderr)
 	case "agent":
-		err = cmdAgent(rest, stdin, stdout)
+		err = cmdAgent(c.base, rest, stdin, stdout)
 	case "lock":
-		err = agent.Lock()
+		err = agent.Lock(c.base)
 		if errors.Is(err, agent.ErrNoAgent) {
 			err = nil
 		}
@@ -145,6 +154,8 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 		err = cmdRm(c, rest)
 	case "migrate":
 		err = cmdMigrate(c, rest, stdout, stderr)
+	case "rekey":
+		err = cmdRekey(c, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 	case "mcp":
 		err = cmdMCP(c, rest)
 	default:
@@ -183,7 +194,9 @@ type client struct {
 	base  string
 	ctx   context.Context // bounds the HTTP calls; nil: the client timeout only
 	token string
-	totp  string // sent once with the identity download when the server asks for it
+	// deposit is the token of a deposit key (kf mcp -deposit): it reaches the inbox only.
+	deposit string
+	totp    string // sent once with the identity download when the server asks for it
 	// unreadable holds the ids of the items open could not decrypt: a damaged
 	// file, or a format this kf does not know. They are skipped, not fatal.
 	unreadable []string
@@ -196,8 +209,12 @@ func (c *client) do(method, path string, in, out any) error {
 
 // doWith is do with extra request headers.
 func (c *client) doWith(method, path string, hdr http.Header, in, out any) error {
+	// A []byte in and a *[]byte out travel raw: the attachments.
 	var body io.Reader
-	if in != nil {
+	raw, isRaw := in.([]byte)
+	if isRaw {
+		body = bytes.NewReader(raw)
+	} else if in != nil {
 		b, err := json.Marshal(in)
 		if err != nil {
 			return err
@@ -217,17 +234,48 @@ func (c *client) doWith(method, path string, hdr http.Header, in, out any) error
 	for k, v := range hdr {
 		req.Header[k] = v
 	}
-	if in != nil {
+	if isRaw {
+		req.Header.Set("Content-Type", "application/octet-stream")
+	} else if in != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	if c.deposit != "" {
+		req.Header.Set("Authorization", "Deposit "+c.deposit)
 	}
 	if c.totp != "" {
 		req.Header.Set("X-TOTP-Code", c.totp)
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
+		var certErr *tls.CertificateVerificationError
+		if errors.As(err, &certErr) {
+			var unknownAuthority x509.UnknownAuthorityError
+			if errors.As(certErr.Err, &unknownAuthority) {
+				return fmt.Errorf("the server at %s presents a certificate this machine does not trust (%v)", c.base, certErr.Err)
+			}
+			return fmt.Errorf("certificate verification failed for the server at %s (%v): check the server certificate and hostname", c.base, certErr.Err)
+		}
+
+		// Transport errors can include the request URL or raw response text.
+		var reason string
+		var dnsErr *net.DNSError
+		var errno syscall.Errno
+		switch {
+		case errors.Is(err, context.Canceled):
+			reason = context.Canceled.Error()
+		case errors.Is(err, context.DeadlineExceeded):
+			reason = "request timed out"
+		case errors.As(err, &dnsErr):
+			reason = "DNS lookup failed"
+		case errors.As(err, &errno):
+			reason = errno.Error()
+		}
+		if reason != "" {
+			return fmt.Errorf("server unreachable at %s: %s", c.base, reason)
+		}
 		return fmt.Errorf("server unreachable at %s", c.base)
 	}
 	defer resp.Body.Close()
@@ -237,6 +285,10 @@ func (c *client) doWith(method, path string, hdr http.Header, in, out any) error
 		}
 		json.NewDecoder(resp.Body).Decode(&e)
 		return fmt.Errorf("server: %s %s: %d %s", method, path, resp.StatusCode, e.Error)
+	}
+	if b, ok := out.(*[]byte); ok {
+		*b, err = io.ReadAll(resp.Body)
+		return err
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)
@@ -320,12 +372,12 @@ func newEntry() entry {
 // open logs in with the agent identity and decrypts every item it can. One
 // item that cannot be read must not put every other secret out of reach: its
 // id goes to c.unreadable.
-func (c *client) open() (*age.X25519Identity, []entry, error) {
-	s, err := agent.Identity()
+func (c *client) open() (vault.Identity, []entry, error) {
+	s, err := agent.Identity(c.base)
 	if err != nil {
 		return nil, nil, err
 	}
-	id, err := age.ParseX25519Identity(s)
+	id, err := vault.ParseIdentity(s)
 	if err != nil {
 		return nil, nil, errors.New("agent returned an invalid identity")
 	}
@@ -430,7 +482,7 @@ func cmdInit(c *client, password func(string) (string, error), stderr io.Writer)
 	if pw != again {
 		return errors.New("passwords do not match")
 	}
-	id, err := age.GenerateX25519Identity()
+	id, err := vault.GenerateIdentity()
 	if err != nil {
 		return err
 	}
@@ -490,13 +542,13 @@ func cmdUnlock(c *client, args []string, stdin *os.File, stderr io.Writer) error
 	if id.Recipient().String() != resp.Recipient {
 		return errors.New("identity does not match the stored recipient")
 	}
-	agent.Lock() // replace a previous agent, if any
+	agent.Lock(c.base) // replace a previous agent for this server, if any
 
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(exe, "agent", "-ttl", ttl.String())
+	cmd := exec.Command(exe, "-server", c.base, "agent", "-ttl", ttl.String())
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	in, err := cmd.StdinPipe()
 	if err != nil {
@@ -512,9 +564,12 @@ func cmdUnlock(c *client, args []string, stdin *os.File, stderr io.Writer) error
 	fmt.Fprintln(in, id.String())
 	in.Close()
 	line, err := bufio.NewReader(out).ReadString('\n')
-	if err != nil || strings.TrimSpace(line) != "ready" {
+	if line = strings.TrimSpace(line); err != nil || line != "ready" {
 		cmd.Process.Kill()
 		cmd.Wait()
+		if line != "" {
+			return fmt.Errorf("agent failed to start: %s", line)
+		}
 		return errors.New("agent failed to start")
 	}
 	cmd.Process.Release()
@@ -522,9 +577,9 @@ func cmdUnlock(c *client, args []string, stdin *os.File, stderr io.Writer) error
 	return nil
 }
 
-// cmdAgent is the detached process started by unlock. It reads the identity
-// from stdin, never from argv or the environment.
-func cmdAgent(args []string, stdin, stdout *os.File) error {
+// cmdAgent is the detached process started by unlock, serving the agent for
+// server. It reads the identity from stdin, never from argv or the environment.
+func cmdAgent(server string, args []string, stdin, stdout *os.File) error {
 	fs := flag.NewFlagSet("agent", flag.ContinueOnError)
 	ttl := fs.Duration("ttl", time.Hour, "agent lifetime")
 	if err := fs.Parse(args); err != nil {
@@ -534,12 +589,13 @@ func cmdAgent(args []string, stdin, stdout *os.File) error {
 	if err != nil {
 		return err
 	}
-	id, err := age.ParseX25519Identity(strings.TrimSpace(string(b)))
+	id, err := vault.ParseIdentity(strings.TrimSpace(string(b)))
 	if err != nil {
 		return errors.New("agent: invalid identity on stdin")
 	}
-	l, err := agent.Listen()
+	l, err := agent.Listen(server)
 	if err != nil {
+		fmt.Fprintln(stdout, err) // unlock shows it: the agent has no terminal
 		return err
 	}
 	fmt.Fprintln(stdout, "ready")

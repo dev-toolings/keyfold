@@ -22,8 +22,8 @@
 
 A Go server stores encrypted vault items and attachments, a Go CLI (`kf`) passes
 stored values to scripts, and a React web UI manages logins, API tokens, notes and
-SSH keys. MCP tools for AI agents list items and generate secrets without returning
-their values. All clients share one vault. The server speaks plain HTTP on loopback
+SSH keys. MCP tools for AI agents list items, generate secrets and store local files
+without returning their values. All clients share one vault. The server speaks plain HTTP on loopback
 by default. Other devices connect through a TLS reverse proxy on the same machine.
 
 ## Screenshots
@@ -38,15 +38,17 @@ The screenshots use a demo vault filled with fake items.
 
 ## Features
 
-- **Client-side encryption:** every item is an age file encrypted to an X25519
-  identity, itself wrapped with your master password (scrypt). The server never
+- **Client-side encryption:** every item is an age file encrypted to a hybrid
+  post-quantum identity (ML-KEM-768 + X25519), itself wrapped with your master
+  password (scrypt). The server never
   sees a value, a name or the master password.
 - **CLI for scripts:** `kf read kf://name/field`, `kf run -env VAR=kf://... -- cmd`,
   `kf inject` for config templates, `kf generate`, `kf totp`.
 - **Web UI:** full item sheets (identifier, addresses, live TOTP code, custom
   fields, attachments, history), a generator, a health dashboard.
-- **AI agents:** `kf mcp` lists items, generates secrets and reports vault
-  health, never returning a value.
+- **AI agents:** `kf mcp` lets an agent list items, generate secrets, store local
+  files (logins, notes, identities, SSH keys and passphrases) and report vault health from a script, never returning a value. With a deposit key, `kf mcp -deposit` works
+  without unlocking the vault and cannot read a value at all.
 - **Import:** Bitwarden JSON, 1Password 1pux, CSV. **Export:** Keyfold JSON, Bitwarden JSON.
 - **Second factor:** TOTP is required for encrypted identity downloads from other devices.
   Direct loopback access can use the vault with TOTP off. With TOTP on, downloads
@@ -72,7 +74,10 @@ tools/interop/   Go helper for the Go/browser encryption interop test
 One Go module (`go.mod`) and one Bun workspace (`package.json`, `bun.lock`)
 at the root. `make help` lists every command.
 
-`make deploy-dry-run` and `make deploy-prod` require `deploy/prod`, an operator-local directory excluded from Git.
+`make deploy-site-dry-run` and `make deploy-site` publish the public site and require `deploy/prod`, an
+operator-local directory excluded from Git. `make deploy-prod` updates a host installation of the vault over
+ssh (`packaging/deploy-host.sh`) to the pushed HEAD, and reads `VAULT_HOST` and `VAULT_URL` from
+`deploy/vault.mk`.
 
 ## Server
 
@@ -133,6 +138,19 @@ Vault creation requires `X-Install-Token` if the connection or host is non-loopb
 Direct loopback creation with a loopback host and no forwarding headers needs no token.
 Creating the vault clears the token, and restarting before creation logs a new one.
 
+Email setup replaces the install token when `KEYFOLD_OWNER_EMAIL` is set. The
+server then emails a 6 digit code to that address (`POST /api/v1/setup/email`):
+valid 10 minutes, used once, dropped after 5 wrong tries, one email per minute
+at most. Every request gets the same immediate empty answer: any other address
+gets no email, and a failed send is only logged (`setup email not sent`). A valid code
+(`POST /api/v1/setup/verify`) returns a setup token, sent as `X-Setup-Token`,
+that lets another device create the vault and fetch the encrypted identity to
+turn TOTP on, for 30 minutes or until TOTP is on. The server sends the email
+through `KEYFOLD_SMTP_ADDR` (`host:port`: implicit TLS on 465, STARTTLS
+required on any other port), `KEYFOLD_SMTP_USER`, `KEYFOLD_SMTP_PASSWORD` and
+`KEYFOLD_SMTP_FROM` (default: the user). The server refuses to start when
+`KEYFOLD_OWNER_EMAIL` is set without a valid SMTP address and sender.
+
 ## CLI
 
 ```sh
@@ -151,8 +169,8 @@ the server log.
 |---|---|
 | `kf version` | Prints the build version and commit (if available) without a server or agent. |
 | `kf init` | Asks the master password twice (no echo) and creates the vault. |
-| `kf unlock [-ttl 1h]` | Asks for the master password and a code if TOTP is enabled, decrypts the identity and starts a background agent on `$XDG_RUNTIME_DIR/keyfold/agent.sock` (if unset, `keyfold-<uid>/agent.sock` in the temp directory). |
-| `kf lock` | Stops the agent. |
+| `kf unlock [-ttl 1h]` | Asks for the master password and a code if TOTP is enabled, decrypts the identity and starts a background agent for this server on `$XDG_RUNTIME_DIR/keyfold/agent-<key>.sock` (if unset, `keyfold-<uid>/agent-<key>.sock` in the temp directory), where `<key>` comes from the server URL. Each server has its own agent, so a local and a remote vault can be unlocked at the same time. |
+| `kf lock` | Stops the agent for this server. |
 | `kf get <name>` | Prints the value and a newline to stdout. Refused (exit 1) when stdout is a terminal. |
 | `kf set <name> [-kind K] [-note N]` | Reads the value from stdin (no echo on a terminal; one trailing newline is dropped). Kinds: `login` (default), `token`, `note`, `identity`, `ssh-key`, `ssh-passphrase`. An existing item gets the new value and keeps every field no flag sets; the old value goes to its history (20 values kept). |
 | `kf read kf://<name>/<field>` | Prints one field, refused on a terminal like `get`. Fields: `value` (or `password`), `username`, `note`, `url` (the first), `totp` (the current code), or a custom field name. Without `/<field>`, the value. |
@@ -165,13 +183,14 @@ the server log.
 | `kf list` | Prints name, kind, project and environment in four tab-separated columns. Unset fields leave empty columns. Values are never printed. |
 | `kf rm <name>` | Deletes an item and its attachments. |
 | `kf migrate [-apply]` | Lists the items stored in an older format; `-apply` rewrites them in the current one. |
+| `kf rekey` | Converts a vault made with an X25519 key to a hybrid post-quantum key; run it again to resume after an interruption, then `kf unlock` on every device. |
 
 An item that cannot be decrypted (a damaged file, or a format this `kf` does
 not know) is skipped: a warning on stderr gives its id, and every other item
 can still be read, changed and deleted. `list` and `migrate` then exit with
 code 3, since they worked on a part of the vault only. Its name is unknown, so
 what needs the whole vault is refused until the item can be read again or is
-gone: creating an item (`set` on a new name, `import`, the MCP `generate_item`)
+gone: creating an item (`set` on a new name, `import`, the MCP `kf.generateItem`, `kf.importFile`)
 and `export`. The web UI lists the readable items, gives the ids on its system
 health page and is read-only meanwhile.
 
@@ -206,12 +225,16 @@ A new vault needs a master password of at least 16 characters in the web UI
 and in `kf init`. Anyone with a copy of the encrypted identity can try master
 passwords offline.
 The creation form asks for the install token on a non-loopback host or when
-the server rejects creation because the token is missing or incorrect.
+the server rejects creation because the token is missing or incorrect. With
+email setup on, it asks for the owner's email and the emailed code instead,
+then creates the vault and turns TOTP on from the same device.
 
 The API is versioned: every route lives under `/api/v1`. `GET /api/v1/items`
 returns an `etag` per item; `PUT /api/v1/items/{id}` with `If-Match: <etag>`
 answers 412 when the item changed since, so two clients never overwrite each
-other in silence.
+other in silence. With `If-None-Match: *` it answers 412 when the id is taken:
+the web UI writes an accepted deposit that way, so a second client or a retry
+never overwrites it.
 
 An item sheet holds an identifier, the secret, web addresses, a TOTP secret
 (the current code shows with its countdown), custom fields (hidden or not),
@@ -287,14 +310,29 @@ password.
 
 ## MCP server for AI agents
 
-`kf mcp` serves four tools on stdin/stdout. It uses the local agent, so run
-`kf unlock` first.
+`kf mcp` serves two tools on stdin/stdout, with or without `-deposit`:
+`search` describes the functions of a `kf` object, and `execute` runs
+JavaScript that calls them and returns what the script returns, so one call can
+chain several operations and keep only what the agent needs:
 
-- `list_items`: name, kind, optional project and environment, and creation and
+```js
+const r = kf.importEnv({source: "core-pve"});
+return r.keys.filter(k => k.status !== "unchanged");
+```
+
+The interpreter ([goja](https://github.com/dop251/goja), in process) sees `kf`
+and `console.log` only: no file, network or process access. A script stops
+after 30 seconds, and its result and logs are capped at 64 KiB. An operation
+that fails throws an Error the script can catch.
+
+Without `-deposit`, `kf mcp` uses the local agent, so run `kf unlock` first.
+The functions are:
+
+- `kf.listItems()`: name, kind, optional project and environment, and creation and
   last modification dates.
-- `generate_item`: creates an item holding a random secret generated and
+- `kf.generateItem({name, kind})`: creates an item holding a random secret generated and
   encrypted locally. It refuses a name that already exists.
-- `import_env`: copies variables of a remote env file into token items named
+- `kf.importEnv({source, keys})`: copies variables of a remote env file into token items named
   `<source>.<KEY>`. `source` is an alias you declare in
   `~/.config/keyfold/sources.json` (mode 600), so the model cannot point kf at
   another host or file. Set optional `project` and `environment` fields on the
@@ -311,17 +349,32 @@ password.
   is left alone) or `missing`. Empty `keys` imports the whole file. The file is
   read as dotenv: quoted values may span lines, and an unterminated quote ends
   the parse. A failed ssh names a known reason only, never the remote stderr.
-- `vault_health`: the server facts of `/personal/health` and the dashboard
+- `kf.importFile({path, name, kind, username, urls, fields, project, environment, replace})`: creates one
+  item from a local file (an absolute path or one starting with `~/`, 512 KiB at
+  most). kf reads and encrypts the file itself; the result holds the name and
+  kind only. By kind: `login`, `token` and `ssh-passphrase` store the file as the
+  secret (a final newline dropped), `note` as the note text, `identity` reads
+  `KEY=value` lines (dotenv syntax) as custom fields, and `ssh-key` reads an
+  OpenSSH or PEM private key, encrypted or not, and adds its public key and
+  SHA256 fingerprint. `urls` and `fields` are stored as given, such as the
+  servers an SSH key opens. It refuses a name that already exists; with a
+  deposit key, `replace: true` deposits a new version of it for the owner's review.
+
+  ```js
+  return ["vps2_ops", "vps2_deploy"].map(n => kf.importFile({path: `~/.ssh/${n}`, name: `ssh.${n}`, kind: "ssh-key", urls: ["ssh://ops@203.0.113.7:22"], project: "VPS2"}));
+  ```
+- `kf.vaultHealth()`: the server facts of `/personal/health` and the dashboard
   indicators (stale, reused, short, weak, website without TOTP) as item names.
   `unreadable` lists the ids of the items that could not be decrypted, as
-  `list_items` does.
+  `kf.listItems` does.
   The rules are in `internal/vault/health.go`, the same as the web
   (`packages/vault-core/src/stats.ts`): `internal/vault/testdata/health.json`
   holds cases both test suites check.
 
-No tool returns a value or a note, and none edits or deletes: whatever a tool
-returns enters the model's conversation and its transcripts. A value given to
-a tool would enter them too, which is why `import_env` takes names only.
+No function returns a value or a note, and none edits or deletes: whatever a
+script returns enters the model's conversation and its transcripts. A value
+written in a script would enter them too, which is why `kf.importEnv` and
+`kf.importFile` take names and paths only.
 
 Register it in Claude Code, from this directory, after `make build`:
 
@@ -329,28 +382,62 @@ Register it in Claude Code, from this directory, after `make build`:
 claude mcp add keyfold -- "$PWD/bin/kf" mcp
 ```
 
-Code mode: `kf mcp -code-mode` serves two tools instead of four. `search`
-describes the functions of a `kf` object (`listItems`, `vaultHealth`,
-`generateItem`, `importEnv`, the same operations as the tools); `execute` runs
-JavaScript that calls them and returns what the script returns, so one call can
-chain several operations and keep only what the agent needs:
+### Deposit mode: no unlock, no read
 
-```js
-const r = kf.importEnv({source: "core-pve"});
-return r.keys.filter(k => k.status !== "unchanged");
+`kf mcp -deposit` holds a deposit key instead of the unlocked identity. Create
+one in the web UI (AI page): the browser makes a random token and an age key
+pair, the server keeps the token's SHA-256 and the public key, and the page
+shows once the `KEYFOLD_DEPOSIT_KEY` value with the `claude mcp add` command.
+The value also pins the vault's public key, so a server cannot swap in its own.
+
+`search` and `execute` are the same; the functions change:
+
+- `kf.generateItem`, `kf.importEnv` and `kf.importFile` encrypt the new items locally for the vault's
+  public key and deposit them (`POST /api/v1/inbox`). The deposit key cannot
+  decrypt them, nor any item. A deposit waits outside the vault: `kf get`,
+  `kf run`, `kf inject` and every listing ignore it. A retry, or a second
+  import of the same value, finds the first deposit instead of making a copy.
+- When the owner opens the vault in the web UI, a deposit with a new name
+  becomes an item, one the stored item already holds (same value, and each
+  note, username, project, environment, address, custom field or SSH key it
+  sets already there) or unreadable is dropped, and any other waits on the AI
+  page: replace (its value, the old one kept in the history, and each field it
+  sets; its addresses are added), keep both, or refuse. The page names the
+  key that made each deposit, as the server recorded it.
+- `kf.listItems` reads a catalog the web UI encrypts for the deposit key when the
+  key is created, when the vault opens and after each change made there: names,
+  kinds, projects and environments, never a value, a note or a date.
+  `catalog_updated_at` says when. `kf.vaultHealth` does not exist.
+- A deposit is 64 KiB at most, and a key holds 500 waiting deposits at most.
+  Revoking a key on the AI page deletes its waiting deposits and catalog.
+
+```sh
+claude mcp add keyfold -s user -e KEYFOLD_SERVER=https://vault.example.com \
+  -e KEYFOLD_DEPOSIT_KEY=kfdep1... -- kf mcp -deposit
 ```
 
-The interpreter ([goja](https://github.com/dop251/goja), in process) sees `kf`
-and `console.log` only: no file, network or process access. A script stops
-after 30 seconds, and its result and logs are capped at 64 KiB. No function
-returns a value, so no script can either.
+A leaked deposit key lets its holder deposit items, which only enter the vault
+through the rules above, and read the names of the catalog. It never gives a
+value. Backups hold the deposit keys, the waiting deposits and the catalogs.
 
 ## Security model
 
 - Encryption is client side only, with [age](https://age-encryption.org). The
-  vault identity (X25519) is encrypted with the master password (age scrypt
-  recipient). Each item, name included, is an age file encrypted to that
-  identity. The server never sees the master password, the identity or a value.
+  vault identity is a hybrid post-quantum key (ML-KEM-768 + X25519, recipient
+  `age1pq1...`): a file stays secret as long as either algorithm holds. It is
+  encrypted with the master password (age scrypt recipient). Each item, name
+  included, is an age file encrypted to that identity. Deposit keys are hybrid
+  too. A vault made with an X25519 key still works until `kf rekey` converts
+  it. The server never sees the master password, the identity or a value.
+- `kf rekey` converts an X25519 vault. It stores the new identity, wrapped
+  with the master password, in `rekey.json` first, so an interrupted run
+  resumes where it stopped. It re-encrypts every item and attachment, then the
+  server swaps the key once no file is left on X25519 (it reads each age
+  header) and closes every session. Deposit keys pin the old recipient: the
+  conversion revokes them, and refuses to start while deposits wait for
+  review. During and after the conversion, the server refuses item and
+  attachment files encrypted to X25519, and a master password change waits
+  for the conversion to end.
 - With TOTP off, `GET /api/v1/identity` is available only over a loopback
   connection to a loopback host without forwarding headers. Other requests
   receive HTTP 403, even with a live session. With TOTP on, downloading the
@@ -404,8 +491,8 @@ it gets its name once whole, so a backup that fails or is killed leaves only a
 `-restore` needs a missing or empty directory: it never writes over a vault. It
 refuses an archive cut short, and a failed restore leaves nothing behind.
 
-The archive holds what the data directory holds: items and attachments stay
-encrypted with age and it asks no master password, but `totp.json` is in clear
+The archive holds what the data directory holds: items, attachments, deposits
+and catalogs stay encrypted with age and it asks no master password, but `totp.json` is in clear
 (see [Second factor](#second-factor-totp)). Protect it like the directory itself.
 
 `kf export` is not a backup: it leaves attachments out.

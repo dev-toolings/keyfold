@@ -66,7 +66,7 @@ func ETag(ciphertext []byte) string {
 // written by a newer layout than this code knows. A directory without a
 // version file predates it and is layout 1: Lock writes the file.
 func Open(dir string) (*Store, error) {
-	for _, d := range []string{dir, filepath.Join(dir, itemsDir), filepath.Join(dir, blobsDir)} {
+	for _, d := range []string{dir, filepath.Join(dir, itemsDir), filepath.Join(dir, blobsDir), filepath.Join(dir, depositsDir)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}
@@ -164,8 +164,16 @@ func (s *Store) Init(identity []byte, recipient string) error {
 }
 
 // SetIdentity replaces the encrypted identity, after a master password change.
-// The recipient does not change: it is the same identity, wrapped anew.
+// The recipient does not change: it is the same identity, wrapped anew. It is
+// refused during a key conversion, whose pending identity keeps the old password.
 func (s *Store) SetIdentity(identity []byte) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if k, err := s.PendingRekey(); err != nil {
+		return err
+	} else if k != nil {
+		return ErrRekeyPending
+	}
 	return writeAtomic(filepath.Join(s.dir, identityFile), bytes.NewReader(identity))
 }
 
@@ -264,6 +272,22 @@ func (s *Store) Put(id string, ciphertext []byte, ifMatch string) error {
 	return writeAtomic(s.itemPath(id), bytes.NewReader(ciphertext))
 }
 
+// Create writes an item that must not exist yet, or returns ErrConflict and
+// writes nothing.
+func (s *Store) Create(id string, ciphertext []byte) error {
+	if !ValidID(id) {
+		return errors.New("invalid item id")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := os.Lstat(s.itemPath(id)); err == nil {
+		return ErrConflict
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return writeAtomic(s.itemPath(id), bytes.NewReader(ciphertext))
+}
+
 // Delete removes an item. id must be valid. Deleting a missing item returns
 // an error matching os.ErrNotExist. A non-empty ifMatch must be the ETag of
 // the stored item, or Delete returns ErrConflict and removes nothing.
@@ -301,6 +325,21 @@ func (s *Store) Blob(id string) (*os.File, error) {
 		return nil, errors.New("invalid blob id")
 	}
 	return os.Open(s.blobPath(id))
+}
+
+// BlobIDs lists the stored attachments.
+func (s *Store) BlobIDs() ([]string, error) {
+	files, err := filepath.Glob(filepath.Join(s.dir, blobsDir, "*.age"))
+	if err != nil {
+		return nil, err
+	}
+	ids := []string{}
+	for _, f := range files {
+		if id := strings.TrimSuffix(filepath.Base(f), ".age"); ValidID(id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids, nil
 }
 
 // DeleteBlob removes an attachment. A missing one returns an error matching

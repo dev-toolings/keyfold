@@ -2,6 +2,8 @@
 // call these functions; the crypto and the API live in @keyfold/vault-core.
 import {
   type BlobRef,
+  type DepositChoice,
+  type DepositConflict,
   type Entry,
   type Item,
   type Project,
@@ -69,11 +71,20 @@ const client = new WebVaultClient();
 export const isUnlocked = () => client.isUnlocked();
 export const status = () => client.status();
 export const health = () => client.health();
+export const requestSetupCode = (email: string) => client.requestSetupCode(email);
+export const verifySetupCode = (code: string) => client.verifySetupCode(code);
 export const create = (password: string, installToken?: string) => client.create(password, installToken);
 export const hasDownloadedIdentity = () => client.hasDownloadedIdentity();
 export const unlock = (password: string, code?: string) => client.unlock(password, code);
 export const changePassword = (current: string, next: string, code?: string) =>
   client.changePassword(current, next, code);
+export const depositKeys = () => client.depositKeys();
+export const createDepositKey = (name: string) => client.createDepositKey(name);
+export const revokeDepositKey = (id: string) => client.revokeDepositKey(id);
+export const processDeposits = (entries: Entry[]) => client.processDeposits(entries);
+export const resolveDeposit = (c: DepositConflict, choice: DepositChoice, entries: Entry[]) =>
+  client.resolveDeposit(c, choice, entries);
+export const refreshCatalogs = (entries: Entry[]) => client.refreshCatalogs(entries);
 export const totpSetup = () => client.totpSetup();
 export const totpEnable = (code: string) => client.totpEnable(code);
 export const totpDisable = (code: string) => client.totpDisable(code);
@@ -81,6 +92,7 @@ export const lock = () => client.lock();
 export const listItems = () => client.listItems();
 export const saveItem = (entry: Entry | null, item: Item) => client.saveItem(entry, item);
 export const createProject = (project: Project) => client.createProject(project);
+export const saveProject = (entry: ProjectEntry, project: Project) => client.saveProject(entry, project);
 export const deleteProject = (entry: ProjectEntry) => client.deleteProject(entry);
 export const deleteItem = (entry: Entry, keep?: string[]) => client.deleteItem(entry, keep);
 export const uploadAttachment = (name: string, data: Uint8Array) => client.uploadAttachment(name, data);

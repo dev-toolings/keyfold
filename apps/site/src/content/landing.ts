@@ -93,7 +93,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         id: "crypto",
         title: "Chiffrement côté client",
-        tags: ["age", "X25519", "scrypt"],
+        tags: ["age", "ML-KEM-768", "scrypt"],
         description:
           "Les éléments et les pièces jointes sont stockés chiffrés. Votre mot de passe principal protège l'identité du coffre et reste sur votre appareil.",
         link: { label: "Lire le modèle de sécurité", to: "/securite" },
@@ -131,7 +131,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         question: "Comment mes secrets sont-ils chiffrés ?",
         answer:
-          "Avec age, dans votre navigateur ou dans la CLI kf, avant d'atteindre le serveur. L'identité du coffre est une clé age X25519, elle-même chiffrée par votre mot de passe principal avec le destinataire scrypt de age. Chaque élément, nom compris, est un fichier age distinct chiffré pour cette identité.",
+          "Avec age, dans votre navigateur ou dans la CLI kf, avant d'atteindre le serveur. L'identité du coffre est une clé age hybride post-quantique, basée sur ML-KEM-768, elle-même chiffrée par votre mot de passe principal avec le destinataire scrypt de age. Chaque élément, nom compris, est un fichier age distinct chiffré pour cette identité.",
       },
       {
         question: "Le serveur peut-il lire mes mots de passe ?",
@@ -141,7 +141,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         question: "Un agent IA peut-il l'utiliser sans risque ?",
         answer:
-          "Oui, dans des limites fixées par conception. kf mcp est un serveur MCP à quatre outils (list_items, generate_item, import_env, vault_health) : aucun ne renvoie une valeur ou une note, aucun ne modifie ni ne supprime un élément. Pour donner un secret à un programme, kf run -env VAR=kf://nom/champ -- commande le place dans l'environnement de la commande, jamais dans ses arguments ni sur disque.",
+          "Oui, dans des limites fixées par conception. kf mcp est un serveur MCP à deux outils, search et execute : le JavaScript de l'agent appelle des fonctions dont aucune ne renvoie une valeur ou une note, ni ne modifie ou supprime un élément. Pour donner un secret à un programme, kf run -env VAR=kf://nom/champ -- commande le place dans l'environnement de la commande, jamais dans ses arguments ni sur disque.",
       },
       {
         question: "Comment importer depuis Bitwarden ou 1Password ?",
@@ -210,7 +210,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         id: "crypto",
         title: "Client-side encryption",
-        tags: ["age", "X25519", "scrypt"],
+        tags: ["age", "ML-KEM-768", "scrypt"],
         description:
           "Items and attachments are stored encrypted. Your master password protects the vault identity and stays on your device.",
         link: { label: "Read the security model", to: "/en/security" },
@@ -248,7 +248,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         question: "How are my secrets encrypted?",
         answer:
-          "With age, in your browser or in the kf CLI, before anything reaches the server. The vault identity is an X25519 age key, itself encrypted with your master password through the age scrypt recipient. Each item, its name included, is a separate age file encrypted to that identity.",
+          "With age, in your browser or in the kf CLI, before anything reaches the server. The vault identity is a hybrid post-quantum age key built on ML-KEM-768, itself encrypted with your master password through the age scrypt recipient. Each item, its name included, is a separate age file encrypted to that identity.",
       },
       {
         question: "Can the server read my passwords?",
@@ -258,7 +258,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         question: "Can AI agents use it safely?",
         answer:
-          "Yes, within limits set by design. kf mcp is an MCP server with four tools (list_items, generate_item, import_env, vault_health): none returns a value or a note, and none edits or deletes an item. To hand a secret to a program, kf run -env VAR=kf://name/field -- command puts it in that command's environment, never in its arguments or on disk.",
+          "Yes, within limits set by design. kf mcp is an MCP server with two tools, search and execute: the agent's JavaScript calls functions that never return a value or a note, and never edit or delete an item. To hand a secret to a program, kf run -env VAR=kf://name/field -- command puts it in that command's environment, never in its arguments or on disk.",
       },
       {
         question: "How do I import from Bitwarden or 1Password?",
