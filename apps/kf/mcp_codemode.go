@@ -36,10 +36,14 @@ func (o ops) api() []apiFunction {
 	if o.health != nil {
 		fns = append(fns, apiFunction{"kf.vaultHealth", "kf.vaultHealth(): {server: {api, items, blobs, blob_bytes, free_bytes, max_blob, totp, sessions, uptime_seconds}, vault: {stale, reused, short, weak, no_totp: string[]}, unreadable: string[]}", healthDescription})
 	}
-	return append(fns,
+	fns = append(fns,
 		apiFunction{"kf.generateItem", `kf.generateItem({name: string, kind?: "login" | "token" | "ssh-passphrase"}): {created, kind, pending?: boolean}`, o.generateDescription},
 		apiFunction{"kf.importEnv", "kf.importEnv({source: string, keys?: string[]}): {source, keys: {key, item, status}[]} // project and environment come from the declared source", o.importDescription},
 		apiFunction{"kf.importFile", `kf.importFile({path: string, name: string, kind: "login" | "token" | "note" | "identity" | "ssh-key" | "ssh-passphrase", username?: string, urls?: string[], fields?: {name: string, value: string, hidden?: boolean}[], project?: string, environment?: "prod" | "preprod" | "local", replace?: boolean}): {created, kind, pending?: boolean}`, o.importFileDescription})
+	if o.pushEnv != nil {
+		fns = append(fns, apiFunction{"kf.pushEnv", "kf.pushEnv({target: string, keys: string[], items?: {[key: string]: string}, apply?: boolean, overwrite?: boolean}): {target, applied: boolean, keys: {key, item, status, reason?}[]}", pushDescription})
+	}
+	return fns
 }
 
 type searchInput struct {
@@ -147,6 +151,9 @@ func execute(ctx context.Context, o ops, code string) (executeOutput, error) {
 	kf.Set("generateItem", bind(vm, ctx, func(in generateInput) (any, error) { return o.generate(ctx, in) }))
 	kf.Set("importEnv", bind(vm, ctx, func(in importInput) (any, error) { return o.importEnv(ctx, in) }))
 	kf.Set("importFile", bind(vm, ctx, func(in fileInput) (any, error) { return o.importFile(ctx, in) }))
+	if o.pushEnv != nil {
+		kf.Set("pushEnv", bind(vm, ctx, func(in pushInput) (any, error) { return o.pushEnv(ctx, in) }))
+	}
 	vm.Set("kf", kf)
 
 	v, err := vm.RunString("(async () => {\n" + code + "\n})()")
