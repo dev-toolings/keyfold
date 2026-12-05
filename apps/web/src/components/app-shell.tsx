@@ -17,6 +17,7 @@ import { Collapsible } from "radix-ui";
 import { type Dispatch, type MouseEvent, type SetStateAction, useEffect, useMemo, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { ProjectDialog } from "@/components/project-dialog";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -437,7 +438,8 @@ export function AppShell() {
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-center" />
           <h1 className="min-w-0 truncate text-sm font-medium">{page.title}</h1>
-          <Button variant="outline" size="sm" className="ml-auto" onClick={lock}>
+          <ThemeToggle className="ml-auto" />
+          <Button variant="outline" size="sm" onClick={lock}>
             <LogOut aria-hidden="true" />
             Se déconnecter
           </Button>
