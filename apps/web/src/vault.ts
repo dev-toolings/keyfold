@@ -92,6 +92,7 @@ export const lock = () => client.lock();
 export const listItems = () => client.listItems();
 export const saveItem = (entry: Entry | null, item: Item) => client.saveItem(entry, item);
 export const createProject = (project: Project) => client.createProject(project);
+export const saveProject = (entry: ProjectEntry, project: Project) => client.saveProject(entry, project);
 export const deleteProject = (entry: ProjectEntry) => client.deleteProject(entry);
 export const deleteItem = (entry: Entry, keep?: string[]) => client.deleteItem(entry, keep);
 export const uploadAttachment = (name: string, data: Uint8Array) => client.uploadAttachment(name, data);

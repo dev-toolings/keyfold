@@ -17,6 +17,7 @@ import {
   Copy,
   Layers,
   ListFilter,
+  Pencil,
   Plus,
   Search,
   SearchX,
@@ -43,6 +44,15 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuLabel,
@@ -51,7 +61,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
@@ -66,6 +78,7 @@ import {
   entriesInVaultScope,
   matchesClassification,
   type VaultScope,
+  vaultScopeSearch,
 } from "@/lib/classification";
 import { CLEAR_SECONDS, copySecret } from "@/lib/clipboard";
 import {
@@ -92,8 +105,89 @@ const features = tableFeatures({
 });
 const column = createColumnHelper<typeof features, Row>();
 
+/** Renames the current project and its items; the form keeps its own draft and error. */
+function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newName: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (busy) return;
+        setOpen(next);
+        if (next) {
+          setDraft(name);
+          setError("");
+        }
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button variant="outline" size="sm">
+          <Pencil aria-hidden="true" />
+          Renommer le projet
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="w-[calc(100%-2rem)] sm:max-w-md">
+        <form
+          noValidate
+          aria-busy={busy}
+          className="flex flex-col gap-4"
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (busy) return;
+            if (!draft.trim()) {
+              setError("Saisissez le nom du projet.");
+              return;
+            }
+            setBusy(true);
+            setError("");
+            try {
+              await onRename(draft);
+              setOpen(false);
+            } catch (e) {
+              setError(errorMessage(e));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Renommer « {name} »</DialogTitle>
+            <DialogDescription>
+              Le projet et tous ses éléments, dans tous ses environnements, prennent le nouveau nom.
+            </DialogDescription>
+          </DialogHeader>
+          <fieldset disabled={busy} className="flex flex-col gap-2">
+            <Label htmlFor="project-rename" isRequired>
+              Nouveau nom
+            </Label>
+            <Input
+              id="project-rename"
+              value={draft}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "project-rename-error" : undefined}
+              onChange={(event) => setDraft(event.target.value)}
+            />
+            <FieldError id="project-rename-error" error={error} />
+          </fieldset>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>
+              Annuler
+            </Button>
+            <Button type="submit" disabled={busy}>
+              Renommer
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function VaultPage() {
-  const { entries, projects, removeProject, loading, error, flags, now } = useVault();
+  const { entries, projects, removeProject, renameProject, loading, error, flags, now } = useVault();
   const notify = useToast();
   const [deletingProject, setDeletingProject] = useState(false);
   // After a confirmed deletion the trigger disappears: focus moves to the page title instead.
@@ -279,6 +373,22 @@ export function VaultPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {vaultScope.kind === "project" && (
+            <RenameProjectDialog
+              name={vaultScope.name}
+              onRename={async (newName) => {
+                const entryId = projects.find(
+                  ({ project }) => project.name_key === classificationKey(vaultScope.name),
+                )?.id;
+                await renameProject(vaultScope.name, newName, entryId);
+                navigate(
+                  { pathname: "/personal/vault", search: vaultScopeSearch({ ...vaultScope, name: newName.trim() }) },
+                  { replace: true },
+                );
+                notify("success", "Projet renommé.");
+              }}
+            />
+          )}
           {vaultScope.kind === "project" && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
