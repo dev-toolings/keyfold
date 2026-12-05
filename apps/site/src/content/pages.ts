@@ -536,6 +536,10 @@ const mcp: DocPage = {
                     "Copies variables of a remote env file into items named `<source>.<KEY>`. Declare the source in `~/.config/keyfold/sources.json` and set optional `project` and `environment` fields for new items. Allowed environments are `prod`, `preprod`, and `local`. Items with an environment use encrypted format v5. kf reads the file over ssh, encrypts the values locally, and returns a status per key only. It never overwrites an item. With a deposit key, the items are deposited: a new name enters the vault when you open it in the web UI, a name that holds another value waits for your choice.",
                   ],
                   [
+                    "`kf.importFile({path, name, kind, username, urls, fields, project, environment, replace})`",
+                    "Creates one item from a local file (absolute path or `~/...`, 512 KiB at most): a login, token or SSH passphrase stores the file as the secret, a note as its text, an identity reads `KEY=value` lines as custom fields, an SSH key (OpenSSH or PEM, encrypted or not) gets its public key and SHA256 fingerprint. kf reads and encrypts the file locally and returns the name and kind only. `urls` and `fields` are stored as given, such as the servers an SSH key opens. It refuses a name that already exists. With a deposit key, the item is deposited like the others, and `replace: true` proposes a new version of an existing item.",
+                  ],
+                  [
                     "`kf.vaultHealth()`",
                     "Unlocked vault only. What the server stores (item and attachment counts, sizes, free disk space, TOTP, open sessions) and the dashboard indicators as item names: stale, reused, short, weak, website without TOTP.",
                   ],
@@ -565,7 +569,7 @@ const mcp: DocPage = {
             },
             { code: 'claude mcp add keyfold -- "$PWD/bin/kf" mcp' },
             {
-              p: "Deposit mode: `kf mcp -deposit` serves the same two tools with a deposit key created on the AI page of the web UI instead of the unlocked vault. `kf.generateItem` and `kf.importEnv` encrypt new items for the vault's public key and deposit them; `kf.listItems` reads a catalog of names the web UI writes for the key; `kf.vaultHealth` does not exist. No unlock, and the key cannot read any value. Deposits stay outside the vault until you open it in the web UI: a new name is added, a name that holds another value waits for your choice (replace, keep both, refuse).",
+              p: "Deposit mode: `kf mcp -deposit` serves the same two tools with a deposit key created on the AI page of the web UI instead of the unlocked vault. `kf.generateItem`, `kf.importEnv` and `kf.importFile` encrypt new items for the vault's public key and deposit them; `kf.listItems` reads a catalog of names the web UI writes for the key; `kf.vaultHealth` does not exist. No unlock, and the key cannot read any value. Deposits stay outside the vault until you open it in the web UI: a new name is added, a name whose item does not already hold the deposit waits for your choice (replace, keep both, refuse).",
             },
           ],
         },
@@ -614,6 +618,10 @@ const mcp: DocPage = {
                     "Copie les variables d'un fichier env distant dans des éléments nommés `<source>.<KEY>`. Déclarez la source dans `~/.config/keyfold/sources.json` et renseignez les champs facultatifs `project` et `environment` pour les nouveaux éléments. Les environnements autorisés sont `prod`, `preprod` et `local`. Les éléments avec un environnement utilisent le format chiffré v5. kf lit le fichier par ssh, chiffre les valeurs en local et ne renvoie qu'un statut par clé. Elle n'écrase jamais un élément. Avec une clé de dépôt, les éléments sont déposés : un nouveau nom entre dans le coffre quand vous l'ouvrez dans l'interface web, un nom qui porte une autre valeur attend votre choix.",
                   ],
                   [
+                    "`kf.importFile({path, name, kind, username, urls, fields, project, environment, replace})`",
+                    "Crée un élément à partir d'un fichier local (chemin absolu ou `~/...`, 512 Kio au plus) : un identifiant, un jeton ou une phrase SSH enregistre le fichier comme secret, une note comme son texte, une identité lit des lignes `KEY=value` comme champs personnalisés, une clé SSH (OpenSSH ou PEM, chiffrée ou non) reçoit sa clé publique et son empreinte SHA256. kf lit et chiffre le fichier en local et ne renvoie que le nom et le type. `urls` et `fields` sont enregistrés tels quels, par exemple les serveurs qu'ouvre une clé SSH. Elle refuse un nom déjà pris. Avec une clé de dépôt, l'élément est déposé comme les autres, et `replace: true` propose une nouvelle version d'un élément existant.",
+                  ],
+                  [
                     "`kf.vaultHealth()`",
                     "Coffre déverrouillé seulement. Ce que le serveur stocke (nombre d'éléments et de pièces jointes, tailles, espace disque libre, TOTP, sessions ouvertes) et les indicateurs du tableau de bord, sous forme de noms d'éléments : à renouveler, réutilisé, court, faible, site sans TOTP.",
                   ],
@@ -643,7 +651,7 @@ const mcp: DocPage = {
             },
             { code: 'claude mcp add keyfold -- "$PWD/bin/kf" mcp' },
             {
-              p: "Mode dépôt : `kf mcp -deposit` sert les deux mêmes outils avec une clé de dépôt créée sur la page IA de l'interface web au lieu du coffre déverrouillé. `kf.generateItem` et `kf.importEnv` chiffrent les nouveaux éléments pour la clé publique du coffre et les déposent ; `kf.listItems` lit un catalogue des noms que l'interface web écrit pour la clé ; `kf.vaultHealth` n'existe pas. Pas de déverrouillage, et la clé ne peut lire aucune valeur. Les dépôts restent hors du coffre jusqu'à ce que vous l'ouvriez dans l'interface web : un nouveau nom est ajouté, un nom qui porte une autre valeur attend votre choix (remplacer, garder les deux, refuser).",
+              p: "Mode dépôt : `kf mcp -deposit` sert les deux mêmes outils avec une clé de dépôt créée sur la page IA de l'interface web au lieu du coffre déverrouillé. `kf.generateItem`, `kf.importEnv` et `kf.importFile` chiffrent les nouveaux éléments pour la clé publique du coffre et les déposent ; `kf.listItems` lit un catalogue des noms que l'interface web écrit pour la clé ; `kf.vaultHealth` n'existe pas. Pas de déverrouillage, et la clé ne peut lire aucune valeur. Les dépôts restent hors du coffre jusqu'à ce que vous l'ouvriez dans l'interface web : un nouveau nom est ajouté, un nom dont l'élément ne contient pas déjà le dépôt attend votre choix (remplacer, garder les deux, refuser).",
             },
           ],
         },

@@ -172,10 +172,14 @@ func depositOps(base string, k depositKey) ops {
 			}
 			return out, nil
 		},
-		listDescription:     depositListDescription,
-		generateDescription: depositGenerateDescription,
-		importDescription:   depositImportDescription,
-		requirement:         "Works with a deposit key, without unlocking the vault; nothing deposited reaches the vault before the owner opens it in the web UI.",
+		importFile: func(ctx context.Context, in fileInput) (generateOutput, error) {
+			return k.importFile(ctx, base, in)
+		},
+		listDescription:       depositListDescription,
+		importFileDescription: depositImportFileDescription,
+		generateDescription:   depositGenerateDescription,
+		importDescription:     depositImportDescription,
+		requirement:           "Works with a deposit key, without unlocking the vault; nothing deposited reaches the vault before the owner opens it in the web UI.",
 	}
 }
 

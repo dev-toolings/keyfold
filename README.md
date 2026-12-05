@@ -22,8 +22,8 @@
 
 A Go server stores encrypted vault items and attachments, a Go CLI (`kf`) passes
 stored values to scripts, and a React web UI manages logins, API tokens, notes and
-SSH keys. MCP tools for AI agents list items and generate secrets without returning
-their values. All clients share one vault. The server speaks plain HTTP on loopback
+SSH keys. MCP tools for AI agents list items, generate secrets and store local files
+without returning their values. All clients share one vault. The server speaks plain HTTP on loopback
 by default. Other devices connect through a TLS reverse proxy on the same machine.
 
 ## Screenshots
@@ -46,8 +46,8 @@ The screenshots use a demo vault filled with fake items.
   `kf inject` for config templates, `kf generate`, `kf totp`.
 - **Web UI:** full item sheets (identifier, addresses, live TOTP code, custom
   fields, attachments, history), a generator, a health dashboard.
-- **AI agents:** `kf mcp` lets an agent list items, generate secrets and report
-  vault health from a script, never returning a value. With a deposit key, `kf mcp -deposit` works
+- **AI agents:** `kf mcp` lets an agent list items, generate secrets, store local
+  files (logins, notes, identities, SSH keys and passphrases) and report vault health from a script, never returning a value. With a deposit key, `kf mcp -deposit` works
   without unlocking the vault and cannot read a value at all.
 - **Import:** Bitwarden JSON, 1Password 1pux, CSV. **Export:** Keyfold JSON, Bitwarden JSON.
 - **Second factor:** TOTP is required for encrypted identity downloads from other devices.
@@ -190,7 +190,7 @@ not know) is skipped: a warning on stderr gives its id, and every other item
 can still be read, changed and deleted. `list` and `migrate` then exit with
 code 3, since they worked on a part of the vault only. Its name is unknown, so
 what needs the whole vault is refused until the item can be read again or is
-gone: creating an item (`set` on a new name, `import`, the MCP `kf.generateItem`)
+gone: creating an item (`set` on a new name, `import`, the MCP `kf.generateItem`, `kf.importFile`)
 and `export`. The web UI lists the readable items, gives the ids on its system
 health page and is read-only meanwhile.
 
@@ -349,6 +349,20 @@ The functions are:
   is left alone) or `missing`. Empty `keys` imports the whole file. The file is
   read as dotenv: quoted values may span lines, and an unterminated quote ends
   the parse. A failed ssh names a known reason only, never the remote stderr.
+- `kf.importFile({path, name, kind, username, urls, fields, project, environment, replace})`: creates one
+  item from a local file (an absolute path or one starting with `~/`, 512 KiB at
+  most). kf reads and encrypts the file itself; the result holds the name and
+  kind only. By kind: `login`, `token` and `ssh-passphrase` store the file as the
+  secret (a final newline dropped), `note` as the note text, `identity` reads
+  `KEY=value` lines (dotenv syntax) as custom fields, and `ssh-key` reads an
+  OpenSSH or PEM private key, encrypted or not, and adds its public key and
+  SHA256 fingerprint. `urls` and `fields` are stored as given, such as the
+  servers an SSH key opens. It refuses a name that already exists; with a
+  deposit key, `replace: true` deposits a new version of it for the owner's review.
+
+  ```js
+  return ["vps2_ops", "vps2_deploy"].map(n => kf.importFile({path: `~/.ssh/${n}`, name: `ssh.${n}`, kind: "ssh-key", urls: ["ssh://ops@203.0.113.7:22"], project: "VPS2"}));
+  ```
 - `kf.vaultHealth()`: the server facts of `/personal/health` and the dashboard
   indicators (stale, reused, short, weak, website without TOTP) as item names.
   `unreadable` lists the ids of the items that could not be decrypted, as
@@ -359,8 +373,8 @@ The functions are:
 
 No function returns a value or a note, and none edits or deletes: whatever a
 script returns enters the model's conversation and its transcripts. A value
-written in a script would enter them too, which is why `kf.importEnv` takes
-names only.
+written in a script would enter them too, which is why `kf.importEnv` and
+`kf.importFile` take names and paths only.
 
 Register it in Claude Code, from this directory, after `make build`:
 
@@ -378,15 +392,17 @@ The value also pins the vault's public key, so a server cannot swap in its own.
 
 `search` and `execute` are the same; the functions change:
 
-- `kf.generateItem` and `kf.importEnv` encrypt the new items locally for the vault's
+- `kf.generateItem`, `kf.importEnv` and `kf.importFile` encrypt the new items locally for the vault's
   public key and deposit them (`POST /api/v1/inbox`). The deposit key cannot
   decrypt them, nor any item. A deposit waits outside the vault: `kf get`,
   `kf run`, `kf inject` and every listing ignore it. A retry, or a second
   import of the same value, finds the first deposit instead of making a copy.
 - When the owner opens the vault in the web UI, a deposit with a new name
-  becomes an item, one equal to the stored value or unreadable is dropped, and
-  one whose name holds another value waits on the AI page: replace the value
-  (the old one stays in the history), keep both, or refuse. The page names the
+  becomes an item, one the stored item already holds (same value, and each
+  note, username, project, environment, address, custom field or SSH key it
+  sets already there) or unreadable is dropped, and any other waits on the AI
+  page: replace (its value, the old one kept in the history, and each field it
+  sets; its addresses are added), keep both, or refuse. The page names the
   key that made each deposit, as the server recorded it.
 - `kf.listItems` reads a catalog the web UI encrypts for the deposit key when the
   key is created, when the vault opens and after each change made there: names,
