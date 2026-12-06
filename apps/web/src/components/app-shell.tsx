@@ -48,6 +48,10 @@ import {
   vaultScopeSearch,
 } from "@/lib/classification";
 import { KIND_ICONS, KIND_PLURALS, plural } from "@/lib/labels";
+import {
+  expandedProjects as storedExpandedProjects,
+  setExpandedProjects as storeExpandedProjects,
+} from "@/lib/preferences";
 import type { VaultSearchState } from "@/lib/vault-search";
 import { countByKind, ENVIRONMENTS, KINDS, type Kind } from "@/vault";
 import { useVault } from "@/vault-context";
@@ -101,8 +105,10 @@ export function AppShell() {
       setVaultSearch({ query: null, filters: {} });
     }
   }
-  // Projects start collapsed; opening a project, or one of its environments, expands it.
-  const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(new Set());
+  // Projects start collapsed and keep their state through a reload; opening a project,
+  // or one of its environments, expands it.
+  const [expandedProjects, setExpandedProjects] = useState(storedExpandedProjects);
+  useEffect(() => storeExpandedProjects(expandedProjects), [expandedProjects]);
   function setProjectExpanded(key: string, open: boolean) {
     if (expandedProjects.has(key) === open) return;
     const next = new Set(expandedProjects);
