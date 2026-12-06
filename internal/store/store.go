@@ -76,9 +76,14 @@ CREATE TABLE IF NOT EXISTS catalogs (
 CREATE TABLE IF NOT EXISTS sessions (
 	token_hash TEXT PRIMARY KEY,
 	last_used  INTEGER NOT NULL,
-	expires    INTEGER NOT NULL
+	expires    INTEGER NOT NULL,
+	idle       INTEGER NOT NULL -- 0: no idle limit
 ) STRICT;
 `
+
+// sessionsIdle adds the idle column to a sessions table made before it. The
+// sessions open at that time keep the 15 minute limit they were made with.
+const sessionsIdle = `ALTER TABLE sessions ADD COLUMN idle INTEGER NOT NULL DEFAULT 900000000000`
 
 var idPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
@@ -136,6 +141,15 @@ func Open(dir string) (*Store, error) {
 		return nil, err
 	}
 	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%s: %w", dbFile, err)
+	}
+	var hasIdle bool
+	err = db.QueryRow(`SELECT count(*) > 0 FROM pragma_table_info('sessions') WHERE name = 'idle'`).Scan(&hasIdle)
+	if err == nil && !hasIdle {
+		_, err = db.Exec(sessionsIdle)
+	}
+	if err != nil {
 		db.Close()
 		return nil, fmt.Errorf("%s: %w", dbFile, err)
 	}

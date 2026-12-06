@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
 import { ToastProvider } from "./components/ui/toast";
+import { restoreSession } from "./vault";
 
 // Read by the focus-visible variant in index.css. Typing in a text field and a
 // lone modifier key leave the modality alone; Tab always means keyboard.
@@ -17,8 +18,11 @@ window.addEventListener(
   true,
 );
 
-createRoot(document.getElementById("root") as HTMLElement).render(
-  <ToastProvider>
-    <App />
-  </ToastProvider>,
+// The routes read isUnlocked() as they render: take back a stored session first.
+restoreSession().finally(() =>
+  createRoot(document.getElementById("root") as HTMLElement).render(
+    <ToastProvider>
+      <App />
+    </ToastProvider>,
+  ),
 );

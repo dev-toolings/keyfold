@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, Check, KeyRound, LoaderCircle, Mail, ShieldCheck
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type Location, Navigate, useLocation, useNavigate } from "react-router";
 import { z } from "zod";
+import { TotpCodeInput } from "@/components/totp-code-input";
 import { TotpSetup } from "@/components/totp-setup";
 import { Button } from "@/components/ui/button";
 import { FieldError, focusFirstInvalidField } from "@/components/ui/field-error";
@@ -157,6 +158,7 @@ export function UnlockPage() {
             <PasswordForm
               first={first}
               totp={status.totp}
+              emailLogin={emailSetup}
               showInstallToken={first && requiresServerAccess && useInstallToken}
               showServerGuide={showServerGuide}
               refreshing={refreshing}
@@ -483,6 +485,7 @@ function ServerAccessGuide({
 function PasswordForm({
   first,
   totp,
+  emailLogin,
   showInstallToken,
   showServerGuide,
   refreshing,
@@ -495,6 +498,8 @@ function PasswordForm({
 }: {
   first: boolean;
   totp: boolean;
+  /** The server knows the owner's email: the login asks it, like a classic login. */
+  emailLogin: boolean;
   showInstallToken: boolean;
   showServerGuide: boolean;
   refreshing: boolean;
@@ -505,6 +510,7 @@ function PasswordForm({
   onDone: () => void;
   refreshStatus: () => Promise<vault.Status | null>;
 }) {
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [installToken, setInstallToken] = useState("");
@@ -512,11 +518,20 @@ function PasswordForm({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [showFieldErrors, setShowFieldErrors] = useState(false);
-  const showTotpCode = !first && totp && !vault.hasDownloadedIdentity();
+  // Unlocking goes in two steps: the email and the master password, then the
+  // TOTP code when the server asks one. The code step is skipped once the
+  // identity is downloaded: a retry after a wrong password needs no new code.
+  const [step, setStep] = useState<"credentials" | "code">("credentials");
+  const askEmail = !first && emailLogin;
+  const needsCode = !first && totp && !vault.hasDownloadedIdentity();
+  const showTotpCode = needsCode && step === "code";
   const validate = () =>
     first
       ? createVaultSchema.safeParse({ password, confirm, installToken })
       : unlockVaultSchema.safeParse({ password, code: showTotpCode ? code : undefined });
+  const emailCheck = askEmail && step === "credentials" ? setupEmailSchema.safeParse(email) : undefined;
+  const emailError =
+    showFieldErrors && emailCheck && !emailCheck.success ? emailCheck.error.issues[0]?.message : undefined;
   const validation = showFieldErrors ? validate() : undefined;
   const fieldErrors =
     validation && !validation.success
@@ -532,17 +547,21 @@ function PasswordForm({
     e.preventDefault();
     setError("");
     const result = validation ?? validate();
-    if (!result.success || (showInstallToken && !installToken.trim())) {
+    if (!result.success || (emailCheck && !emailCheck.success) || (showInstallToken && !installToken.trim())) {
       setShowFieldErrors(true);
       focusFirstInvalidField(e.currentTarget);
       return;
     }
     setShowFieldErrors(false);
+    if (needsCode && step === "credentials") {
+      setStep("code");
+      return;
+    }
     setBusy(true);
     try {
       const fields = result.data;
       if ("installToken" in fields) await vault.create(fields.password, fields.installToken);
-      else await vault.unlock(fields.password, fields.code);
+      else await vault.unlock(fields.password, fields.code, askEmail ? email.trim() : undefined);
       onDone();
     } catch (err) {
       const message = errorMessage(err);
@@ -551,6 +570,8 @@ function PasswordForm({
         onInstallTokenRequired();
       }
       setError(needsLocalTotp ? "" : message);
+      // A wrong password or email after the download: back to them, with no new code.
+      if (vault.hasDownloadedIdentity()) setStep("credentials");
       await refreshStatus();
       setBusy(false);
     }
@@ -572,7 +593,15 @@ function PasswordForm({
     <section className="grid gap-5">
       <header className="unlock-heading">
         <h1 tabIndex={-1}>{first ? "Créez votre coffre" : "Déverrouillez le coffre"}</h1>
-        <p>{first ? "Ce mot de passe est irrécupérable." : "Saisissez votre mot de passe principal."}</p>
+        <p>
+          {first
+            ? "Ce mot de passe est irrécupérable."
+            : showTotpCode
+              ? "Saisissez le code de votre application d’authentification."
+              : askEmail
+                ? "Saisissez votre email et votre mot de passe principal."
+                : "Saisissez votre mot de passe principal."}
+        </p>
       </header>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         {showInstallToken && (
@@ -596,7 +625,26 @@ function PasswordForm({
             <FieldError id="install-token" error={installTokenError} />
           </div>
         )}
-        <div className="flex flex-col gap-2">
+        {askEmail && !showTotpCode && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="login-email" isRequired>
+              Email
+            </Label>
+            <Input
+              id="login-email"
+              type="email"
+              name="email"
+              autoComplete="username"
+              aria-required="true"
+              aria-invalid={!!emailError}
+              aria-describedby={emailError ? "login-email-error" : undefined}
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <FieldError id="login-email" error={emailError} />
+          </div>
+        )}
+        <div className={showTotpCode ? "hidden" : "flex flex-col gap-2"}>
           <Label htmlFor="password" isRequired>
             Mot de passe principal
           </Label>
@@ -642,16 +690,12 @@ function PasswordForm({
             <Label htmlFor="code" isRequired>
               Code de double authentification
             </Label>
-            <Input
+            <TotpCodeInput
               id="code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              aria-required="true"
-              aria-invalid={!!codeError}
-              aria-describedby={codeError ? "code-error" : undefined}
+              invalid={!!codeError}
+              describedBy={codeError ? "code-error" : undefined}
               value={code}
-              onChange={(e) => setCode(e.target.value)}
-              className="font-mono tracking-[0.3em]"
+              onChange={setCode}
             />
             <FieldError id="code" error={codeError} />
           </div>
@@ -663,9 +707,32 @@ function PasswordForm({
         )}
         <Button type="submit" size="sm" disabled={busy} className="self-end">
           {busy && <LoaderCircle aria-hidden="true" className="animate-spin" />}
-          {busy ? (first ? "Création du coffre…" : "Déchiffrement…") : first ? "Créer le coffre" : "Déverrouiller"}
+          {busy
+            ? first
+              ? "Création du coffre…"
+              : "Déchiffrement…"
+            : first
+              ? "Créer le coffre"
+              : needsCode && step === "credentials"
+                ? "Continuer"
+                : "Déverrouiller"}
           {!busy && <ArrowRight aria-hidden="true" />}
         </Button>
+        {showTotpCode && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            className="self-start"
+            onClick={() => {
+              setError("");
+              setStep("credentials");
+            }}
+          >
+            <ArrowLeft aria-hidden="true" /> Modifier l’email ou le mot de passe
+          </Button>
+        )}
         {showInstallToken && (
           <Button
             type="button"

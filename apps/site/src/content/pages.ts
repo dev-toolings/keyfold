@@ -120,8 +120,8 @@ const security: DocPage = {
             {
               list: [
                 "Protected API routes require a session token. To obtain one, decrypt a random challenge with the vault identity.",
-                "A challenge expires after 60 seconds. A session expires after 15 minutes of inactivity or 12 hours from creation, whichever comes first. Challenges live in server memory and are lost on restart. Sessions live in the server database, under the SHA-256 of their token, and survive a restart.",
-                "The web UI keeps the identity and token in memory only. It tries to clear a copied secret from the clipboard after 30 seconds.",
+                "A challenge expires after 60 seconds. A web UI session lives 7 days in an HttpOnly cookie; a CLI session expires after 15 minutes of inactivity or 12 hours from creation, whichever comes first. Challenges live in server memory and are lost on restart. Sessions live in the server database, under the SHA-256 of their token, and survive a restart.",
+                "The web UI never sees its session token. It keeps the identity for 7 days, encrypted with a browser key that cannot be read out. It tries to clear a copied secret from the clipboard after 30 seconds.",
                 "The CLI agent receives the identity through a pipe, never argv or the environment, and serves it on a `0600` socket in a `0700` directory. It exits after its TTL or on `kf lock`.",
               ],
             },
@@ -225,8 +225,8 @@ const security: DocPage = {
             {
               list: [
                 "Les routes protégées de l'API exigent un jeton de session. Pour l'obtenir, déchiffrez un défi aléatoire avec l'identité du coffre.",
-                "Un défi expire après 60 secondes. Une session expire après 15 minutes d'inactivité ou 12 heures après sa création, au premier des deux délais. Les défis sont gardés en mémoire et disparaissent au redémarrage du serveur. Les sessions sont gardées dans la base du serveur, sous l'empreinte SHA-256 de leur jeton, et survivent à un redémarrage.",
-                "L'interface web garde l'identité et le jeton en mémoire seulement. Elle tente d'effacer un secret copié du presse-papiers après 30 secondes.",
+                "Un défi expire après 60 secondes. Une session de l'interface web dure 7 jours, dans un cookie HttpOnly ; une session de la CLI expire après 15 minutes d'inactivité ou 12 heures après sa création, au premier des deux délais. Les défis sont gardés en mémoire et disparaissent au redémarrage du serveur. Les sessions sont gardées dans la base du serveur, sous l'empreinte SHA-256 de leur jeton, et survivent à un redémarrage.",
+                "L'interface web ne voit jamais son jeton de session. Elle garde l'identité 7 jours, chiffrée par une clé du navigateur qu'on ne peut pas extraire. Elle tente d'effacer un secret copié du presse-papiers après 30 secondes.",
                 "L'agent de la CLI reçoit l'identité par un tube, jamais par argv ni par l'environnement, et la sert sur un socket `0600` dans un dossier `0700`. Il s'arrête à la fin de sa durée de vie ou sur `kf lock`.",
               ],
             },

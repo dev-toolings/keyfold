@@ -1,8 +1,8 @@
 import { LoaderCircle, QrCode } from "lucide-react";
 import { type FormEvent, useState } from "react";
+import { TotpCodeInput } from "@/components/totp-code-input";
 import { Button } from "@/components/ui/button";
 import { FieldError, focusFirstInvalidField } from "@/components/ui/field-error";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/toast";
 import { totpCodeSchema } from "@/lib/form-validation";
@@ -100,20 +100,16 @@ function ConfirmCode({ setup, onDone, onSkip, onLocked }: TotpSetupProps & { set
         <Label htmlFor="totp-confirm" isRequired>
           Code affiché par l'application
         </Label>
-        <Input
+        <TotpCodeInput
           id="totp-confirm"
-          inputMode="numeric"
-          autoComplete="one-time-code"
-          aria-required="true"
           disabled={busy}
-          aria-invalid={!!error}
-          aria-describedby={error ? "totp-confirm-error" : undefined}
+          invalid={!!error}
+          describedBy={error ? "totp-confirm-error" : undefined}
           value={code}
-          onChange={(e) => {
-            setCode(e.target.value);
+          onChange={(value) => {
+            setCode(value);
             setError("");
           }}
-          className="font-mono tracking-[0.3em]"
         />
         <FieldError id="totp-confirm" error={error} />
       </div>

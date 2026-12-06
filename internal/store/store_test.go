@@ -560,3 +560,27 @@ func TestBackupKeepsDeposits(t *testing.T) {
 		t.Fatalf("restored %d key(s), %d deposit(s), catalog %q (%v)", len(keys), len(deposits), catalog, err)
 	}
 }
+
+// The production database was made before sessions had an idle column: Open
+// adds it, and the session open then keeps working.
+func TestOpenAddsTheIdleColumnToAnOlderSessionsTable(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`DROP TABLE sessions; CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, last_used INTEGER NOT NULL, expires INTEGER NOT NULL) STRICT;
+		INSERT INTO sessions VALUES ('fake-hash', 0, 9000000000000000000)`); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if st, err = Open(dir); err != nil {
+		t.Fatal(err)
+	}
+	if live, err := st.TouchSession("fake-hash", time.Unix(0, 10*int64(time.Minute))); err != nil || !live {
+		t.Errorf("older session 10 minutes after its last use: live = %v, %v", live, err)
+	}
+	if live, err := st.TouchSession("fake-hash", time.Unix(0, 26*int64(time.Minute))); err != nil || live {
+		t.Errorf("older session 16 minutes after its last use: live = %v, %v; want the 15 minute limit", live, err)
+	}
+}

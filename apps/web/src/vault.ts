@@ -12,42 +12,29 @@ import {
   type VaultSession,
 } from "@keyfold/vault-core";
 
+import { clearSession, loadSession, saveSession } from "@/lib/session-store";
+
 export * from "@keyfold/vault-core";
 
-const SESSION_KEY = "keyfold.vault-session";
-
 class WebVaultClient extends VaultClient {
-  constructor() {
-    super();
-    try {
-      const stored = sessionStorage.getItem(SESSION_KEY);
-      if (stored === null) return;
-      const session: Partial<VaultSession> | null = JSON.parse(stored);
-      if (
-        typeof session?.identity === "string" &&
-        session.identity &&
-        typeof session.recipient === "string" &&
-        session.recipient &&
-        typeof session.token === "string" &&
-        session.token
-      ) {
-        super.setSession({ identity: session.identity, recipient: session.recipient, token: session.token });
-        return;
-      }
-    } catch {
-      // The tab may block storage or contain an invalid session.
-    }
-    this.setSession(null);
+  // Same origin: the session token lives in an HttpOnly cookie for 7 days.
+  protected override useCookie = true;
+  // Writes and deletes of the stored session run in order: a lock right after
+  // an unlock must not be overtaken by the save.
+  private persisting: Promise<void> = Promise.resolve();
+
+  /** Takes back the session a previous tab or browser run left, if still valid. */
+  async restore(): Promise<void> {
+    const stored = await loadSession().catch(() => null);
+    if (stored && !this.isUnlocked()) super.setSession(stored);
   }
 
   protected override setSession(session: VaultSession | null): void {
     super.setSession(session);
-    try {
-      if (session) sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
-      else sessionStorage.removeItem(SESSION_KEY);
-    } catch {
-      // The vault still works in memory if the browser blocks storage.
-    }
+    // The vault still works in this tab if the browser refuses storage.
+    this.persisting = this.persisting
+      .then(() => (session ? saveSession(session.identity, session.recipient) : clearSession()))
+      .catch(() => {});
   }
 
   protected override async unwrapIdentityForUnlock(wrappedIdentity: string, password: string): Promise<string | null> {
@@ -68,6 +55,7 @@ class WebVaultClient extends VaultClient {
 
 const client = new WebVaultClient();
 
+export const restoreSession = () => client.restore();
 export const isUnlocked = () => client.isUnlocked();
 export const status = () => client.status();
 export const health = () => client.health();
@@ -75,7 +63,7 @@ export const requestSetupCode = (email: string) => client.requestSetupCode(email
 export const verifySetupCode = (code: string) => client.verifySetupCode(code);
 export const create = (password: string, installToken?: string) => client.create(password, installToken);
 export const hasDownloadedIdentity = () => client.hasDownloadedIdentity();
-export const unlock = (password: string, code?: string) => client.unlock(password, code);
+export const unlock = (password: string, code?: string, email?: string) => client.unlock(password, code, email);
 export const changePassword = (current: string, next: string, code?: string) =>
   client.changePassword(current, next, code);
 export const depositKeys = () => client.depositKeys();

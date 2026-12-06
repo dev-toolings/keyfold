@@ -149,7 +149,7 @@ func TestEmailSetupFromAnotherDevice(t *testing.T) {
 
 	// Turn TOTP on: the setup token stops working and setup closes.
 	session := randomHex(32)
-	if err := s.store.AddSession(tokenHash(session), *now, now.Add(time.Hour)); err != nil {
+	if err := s.store.AddSession(tokenHash(session), *now, now.Add(time.Hour), sessionIdle); err != nil {
 		t.Fatal(err)
 	}
 	var totpSetup struct{ Secret string }

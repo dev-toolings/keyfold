@@ -1,4 +1,5 @@
 // Talks to the vault server. By default the decrypted identity and token live only in memory.
+// A client with useCookie leaves the token to an HttpOnly cookie it never sees.
 import { generateHybridIdentity, identityToRecipient } from "age-encryption";
 import {
   decrypt,
@@ -23,7 +24,7 @@ import {
   upgrade,
 } from "./item";
 
-/** Thrown when the session is gone (lock, idle expiry, server restart). */
+/** Thrown when the session is gone (lock, expiry). */
 export class LockedError extends Error {}
 
 /** Thrown when an item changed since it was read (HTTP 412), or an unseen item holds the requested name. */
@@ -139,12 +140,15 @@ export async function decryptEntries(raw: StoredItem[], identity: string): Promi
   return { entries, projects, unreadable: unreadable.sort() };
 }
 
-export type VaultSession = { identity: string; recipient: string; token: string };
+/** token: absent when the session lives in a cookie. */
+export type VaultSession = { identity: string; recipient: string; token?: string };
 
 export class VaultClient {
   private identity: string | null = null;
   private recipient: string | null = null;
   private token: string | null = null;
+  /** Asks the server for a 7 day session in an HttpOnly cookie instead of a token (same origin only). */
+  protected useCookie = false;
   // Granted by a valid email code: lets this device create the vault and turn TOTP on.
   private setupToken: string | null = null;
   // The encrypted identity, kept after a download that cost a TOTP code: the
@@ -157,13 +161,16 @@ export class VaultClient {
 
   /** Sends a request with the session token and turns error statuses into errors. */
   private async send(method: string, path: string, body?: BodyInit, extra?: Record<string, string>): Promise<Response> {
-    const headers: Record<string, string> = { ...extra };
+    // The server asks a cookie session for this header on each request that
+    // changes something: a page of another site cannot send it.
+    const headers: Record<string, string> = { ...extra, "X-Keyfold-CSRF": "1" };
     const token = this.token;
+    const identity = this.identity;
     if (token) headers.Authorization = `Bearer ${token}`;
     if (this.setupToken) headers["X-Setup-Token"] = this.setupToken;
     const res = await fetch(this.baseURL + path, { method, headers, body });
-    if (res.status === 401 && token) {
-      if (this.token === token) this.setSession(null);
+    if (res.status === 401 && identity !== null) {
+      if (this.identity === identity) this.setSession(null);
       throw new LockedError("session expirée");
     }
     if (res.status === 404 && path === "/api/v1/status") {
@@ -196,6 +203,9 @@ export class VaultClient {
         this.setupToken = null;
         throw new InstallTokenError("La vérification par email a expiré : demandez un nouveau code.");
       }
+      if (res.status === 403 && e.error === "wrong owner email") {
+        throw new Error("Email incorrect.");
+      }
       if (res.status === 403 && e.error?.includes("TOTP")) {
         throw new Error(
           e.error === "TOTP code required" ? "Code de double authentification requis." : "Code incorrect.",
@@ -220,7 +230,7 @@ export class VaultClient {
   }
 
   isUnlocked(): boolean {
-    return this.token !== null;
+    return this.identity !== null;
   }
 
   status(): Promise<Status> {
@@ -271,8 +281,11 @@ export class VaultClient {
     }
   }
 
-  /** Decrypts the identity with the master password and opens a session. code: the TOTP code, when it is on. */
-  async unlock(password: string, code?: string): Promise<void> {
+  /**
+   * Decrypts the identity with the master password and opens a session. code: the TOTP code, when it is on.
+   * email: the owner's email, which a server with email setup checks on a cookie session.
+   */
+  async unlock(password: string, code?: string, email?: string): Promise<void> {
     this.downloaded ??= await this.api<Wrapped>(
       "GET",
       "/api/v1/identity",
@@ -289,7 +302,12 @@ export class VaultClient {
     }
     const ch = await this.api<{ id: string; ciphertext: string }>("POST", "/api/v1/challenge");
     const answer = await decrypt(fromBase64(ch.ciphertext), id);
-    const s = await this.api<{ token: string }>("POST", "/api/v1/session", { id: ch.id, answer: toBase64(answer) });
+    const s = await this.api<{ token?: string }>("POST", "/api/v1/session", {
+      id: ch.id,
+      answer: toBase64(answer),
+      ...(this.useCookie && { cookie: true }),
+      ...(email && { email }),
+    });
     this.setSession({ identity: id, recipient: r.recipient, token: s.token });
     this.downloaded = null;
   }
@@ -331,7 +349,7 @@ export class VaultClient {
   }
 
   async lock(): Promise<void> {
-    const revoke = this.token ? this.api("POST", "/api/v1/lock").catch(() => {}) : undefined;
+    const revoke = this.identity !== null ? this.api("POST", "/api/v1/lock").catch(() => {}) : undefined;
     this.setSession(null);
     await revoke;
   }
