@@ -23,8 +23,8 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 trap 'exit 130' INT TERM
 ldflags="-X keyfold/internal/version.Version=$version -X keyfold/internal/version.Commit=$commit"
-CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -ldflags "$ldflags" -o "$out/kf" ./apps/kf
-CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -ldflags "$ldflags" -o "$out/keyfold-server" ./apps/keyfold-server
+CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -ldflags "$ldflags" -o "$out/kf" ./apps/cli
+CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -ldflags "$ldflags" -o "$out/keyfold-server" ./apps/server
 (cd apps/web && bunx tsc --noEmit && bunx vite build --outDir "$out/web" --emptyOutDir --logLevel warn)
 
 # Everything is staged next to its target first (.new), then switched by

@@ -58,7 +58,7 @@ The screenshots use a demo vault filled with fake items.
 ## Layout
 
 ```text
-apps/keyfold-server/ vault HTTP server
+apps/server/     vault HTTP server
 apps/kf/        CLI and MCP server
 apps/web/        React web UI
 apps/site/       public product site (Next.js static export, French and English)
@@ -93,8 +93,8 @@ Caddy setup, the systemd service and the backup timer. See the
 These commands start the server for direct local use.
 
 ```sh
-go run ./apps/keyfold-server                      # listens on 127.0.0.1:8717, data in ./data
-go run ./apps/keyfold-server -listen 127.0.0.1:8717 -data ./data -web ./apps/web/dist
+go run ./apps/server                      # listens on 127.0.0.1:8717, data in ./data
+go run ./apps/server -listen 127.0.0.1:8717 -data ./data -web ./apps/web/dist
 ```
 
 `-web` serves the built UI as static files when the directory exists.

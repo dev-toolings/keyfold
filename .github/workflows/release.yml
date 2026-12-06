@@ -132,7 +132,7 @@ jobs:
               cp LICENSE README.md CHANGELOG.md "$staging/"
               # The server store is Unix-only, and we only test the server on Linux.
               if [[ "$os" == linux ]]; then
-                GOOS="$os" GOARCH="$arch" go build -ldflags "$ldflags" -o "$staging/keyfold-server" ./apps/keyfold-server
+                GOOS="$os" GOARCH="$arch" go build -ldflags "$ldflags" -o "$staging/keyfold-server" ./apps/server
                 cp -R apps/web/dist "$staging/web"
                 if [[ -d packaging ]]; then
                   cp -R packaging "$staging/"

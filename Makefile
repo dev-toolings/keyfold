@@ -51,14 +51,14 @@ reset: ## Empty the local vault after confirmation (DATA; offers to stop a runni
 # ─── Run ──────────────────────────────────────────────────────────────────────
 
 dev: ## Start the vault server and the web UI dev server together (Ctrl-C stops both)
-	@go build -o bin/keyfold-server ./apps/keyfold-server
+	@go build -o bin/keyfold-server ./apps/server
 	@printf "$(C_OK)[make] vault server on http://$(LISTEN), web UI on the URL printed below$(C_RESET)\n"
 	@KEYFOLD_ENV=development ./bin/keyfold-server -listen $(LISTEN) -data $(DATA) & pid=$$!; \
 		trap 'kill $$pid 2>/dev/null' EXIT INT TERM; \
 		cd apps/web && bun run dev
 
 server: ## Start the vault server (LISTEN, DATA), serving apps/web/dist if built
-	@go run ./apps/keyfold-server -listen $(LISTEN) -data $(DATA) -web apps/web/dist
+	@go run ./apps/server -listen $(LISTEN) -data $(DATA) -web apps/web/dist
 
 web-dev: ## Start the web UI dev server (proxies /api to the vault server)
 	@cd apps/web && bun run dev
@@ -94,7 +94,7 @@ ifeq ($(version_valid),yes)
 build: ## Build the kf and keyfold-server binaries into bin/
 	@ldflags="-X keyfold/internal/version.Version=$(VERSION) -X keyfold/internal/version.Commit=$(COMMIT)"; \
 		go build -ldflags "$$ldflags" -o bin/kf ./apps/kf && \
-		go build -ldflags "$$ldflags" -o bin/keyfold-server ./apps/keyfold-server
+		go build -ldflags "$$ldflags" -o bin/keyfold-server ./apps/server
 	@printf "$(C_OK)[make] built bin/kf and bin/keyfold-server$(C_RESET)\n"
 
 image: ## Build the vault container image tagged keyfold:$(VERSION)
