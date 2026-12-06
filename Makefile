@@ -3,6 +3,11 @@ SHELL := /bin/sh
 
 LISTEN ?= 127.0.0.1:8717
 DATA   ?= ./data
+# Owner email of the local server: the web login asks it. No email leaves the
+# machine: the SMTP address is the local Mailpit.
+DEV_EMAIL ?= demo@example.test
+DEV_SERVER_ENV := KEYFOLD_ENV=development KEYFOLD_OWNER_EMAIL="$(DEV_EMAIL)" \
+	KEYFOLD_SMTP_ADDR=127.0.0.1:1025 KEYFOLD_SMTP_FROM=keyfold@example.test
 
 PROD_DIR := deploy/prod
 
@@ -19,7 +24,7 @@ C_WARN    := \033[33m
 C_ERR     := \033[31m
 C_RESET   := \033[0m
 
-.PHONY: help install seed reset dev server web-dev site-dev build image web-build site-build fmt vet test typecheck lint ts-test check deploy-prod deploy-site-dry-run deploy-site clean
+.PHONY: help install seed reset reseed dev server web-dev site-dev build image web-build site-build fmt vet test typecheck lint ts-test check deploy-prod deploy-site-dry-run deploy-site clean
 
 # ─── Install / Setup ──────────────────────────────────────────────────────────
 
@@ -39,26 +44,32 @@ install: ## Check the toolchain, then install and verify the locked Go modules a
 	@bun install --frozen-lockfile
 	@printf "$(C_OK)[make] dependencies installed and verified$(C_RESET)\n"
 
-seed reset: export KEYFOLD_DEV_DATA = $(DATA)
+seed reset reseed: export KEYFOLD_DEV_DATA = $(DATA)
+seed reseed: export KEYFOLD_DEV_EMAIL = $(DEV_EMAIL)
 
-seed: ## Create a local demo vault with fake entries (DATA; offers to stop a running make dev)
+seed: ## Create a local demo vault with fake entries and print its login (DATA, DEV_EMAIL; offers to stop a running make dev)
 	@go run ./tools/dev-vault seed
 	@printf "$(C_OK)[make] demo vault ready$(C_RESET)\n"
 
 reset: ## Empty the local vault after confirmation (DATA; offers to stop a running make dev)
 	@go run ./tools/dev-vault reset
 
+reseed: ## Replace the local vault with the demo vault after confirmation and print its login (DATA, DEV_EMAIL)
+	@go run ./tools/dev-vault reset
+	@go run ./tools/dev-vault seed
+	@printf "$(C_OK)[make] log in at the URL make dev prints with the email and password above$(C_RESET)\n"
+
 # ─── Run ──────────────────────────────────────────────────────────────────────
 
-dev: ## Start the vault server and the web UI dev server together (Ctrl-C stops both)
+dev: ## Start the local vault server and the web UI on it (Ctrl-C stops both; login: make seed)
 	@go build -o bin/keyfold-server ./apps/server
 	@printf "$(C_OK)[make] vault server on http://$(LISTEN), web UI on the URL printed below$(C_RESET)\n"
-	@KEYFOLD_ENV=development ./bin/keyfold-server -listen $(LISTEN) -data $(DATA) & pid=$$!; \
+	@$(DEV_SERVER_ENV) ./bin/keyfold-server -listen $(LISTEN) -data $(DATA) & pid=$$!; \
 		trap 'kill $$pid 2>/dev/null' EXIT INT TERM; \
-		cd apps/web && bun run dev
+		cd apps/web && KEYFOLD_SERVER=http://$(LISTEN) bun run dev
 
 server: ## Start the vault server (LISTEN, DATA), serving apps/web/dist if built
-	@go run ./apps/server -listen $(LISTEN) -data $(DATA) -web apps/web/dist
+	@$(DEV_SERVER_ENV) go run ./apps/server -listen $(LISTEN) -data $(DATA) -web apps/web/dist
 
 web-dev: ## Start the web UI dev server (proxies /api to the vault server)
 	@cd apps/web && bun run dev

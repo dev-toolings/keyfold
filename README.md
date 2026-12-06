@@ -125,8 +125,12 @@ check or a local watchdog.
 serves. For UI
 development, `apps/web/vite.config.ts` proxies `/api` to `127.0.0.1:8717`.
 
-`make dev` starts the server and the UI dev server together. `make` alone
-lists every target.
+`make dev` starts the local server and the UI dev server on it, whatever
+`KEYFOLD_SERVER` says (`make web-dev` alone follows it). The local server's
+owner email is `DEV_EMAIL` (`demo@example.test` by default), so the web login
+asks it. `make seed` fills an empty `DATA` directory with a demo vault and
+prints its login: that email and the demo password. `make` alone lists every
+target.
 
 Access logs go to stdout in JSON by default. Each access line includes the method,
 path, status, duration, client IP, request ID (`requestId`, also returned as
