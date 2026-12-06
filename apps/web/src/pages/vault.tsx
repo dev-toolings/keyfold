@@ -450,6 +450,35 @@ export function VaultPage() {
         </div>
       </div>
 
+      {vaultScope.kind === "all" && (!kind || kind === "login") && (
+        <details className="min-w-0 rounded-lg border px-3 text-sm">
+          <summary className="cursor-pointer rounded-sm py-3 font-medium focus-visible:outline-2">
+            Comment importer mes mots de passe Google ?
+          </summary>
+          <ol className="mb-4 max-w-prose list-decimal space-y-3 pl-5">
+            <li>
+              Sur ordinateur, ouvrez le profil Chrome qui contient vos comptes. Saisissez{" "}
+              <code className="wrap-anywhere">chrome://password-manager/settings</code> dans la barre d’adresse. Sous{" "}
+              <strong>Exporter les mots de passe</strong>, cliquez sur <strong>Télécharger le fichier</strong>.
+              Choisissez un dossier local non partagé, car le fichier CSV contient vos mots de passe en clair.
+            </li>
+            <li>
+              Dans le terminal, utilisez la commande Keyfold (<code>kf</code>) configurée pour ce coffre. Remplacez le
+              chemin par celui du fichier téléchargé et gardez les guillemets.
+              <pre className="mt-2 rounded-md bg-muted p-2 whitespace-pre-wrap wrap-anywhere">
+                <code>{'kf import -format csv "/chemin/vers/Chrome Passwords.csv"'}</code>
+              </pre>
+            </li>
+            <li>
+              Le terminal indique combien de comptes ont été importés ou étaient déjà présents. Actualisez le coffre et
+              recherchez un site importé. Sa fiche reprend le site, le mot de passe, la note éventuelle et votre adresse
+              e-mail ou nom d’utilisateur dans le champ <strong>Identifiant</strong>.
+            </li>
+            <li>Après avoir vérifié vos comptes, supprimez le fichier CSV et videz la corbeille.</li>
+          </ol>
+        </details>
+      )}
+
       {project && (project.specialty || project.languages?.length || project.tags?.length) ? (
         <dl className="flex flex-wrap gap-x-6 gap-y-2 rounded-lg border px-3 py-2 text-sm">
           {CLASSIFICATION_FILTER_FIELDS.map((field) => {
