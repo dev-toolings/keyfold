@@ -2,12 +2,12 @@ import { LoaderCircle, ShieldCheck, ShieldOff } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { z } from "zod";
 import { Badge } from "@/components/reui/badge";
+import { TotpCodeInput } from "@/components/totp-code-input";
 import { TotpSetup } from "@/components/totp-setup";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FieldError, focusFirstInvalidField } from "@/components/ui/field-error";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -81,17 +81,13 @@ function CodeField({
       <Label htmlFor={id} isRequired>
         Code de double authentification
       </Label>
-      <Input
+      <TotpCodeInput
         id={id}
-        inputMode="numeric"
-        autoComplete="one-time-code"
-        aria-required="true"
         disabled={disabled}
-        aria-invalid={!!error}
-        aria-describedby={error ? `${id}-error` : undefined}
+        invalid={!!error}
+        describedBy={error ? `${id}-error` : undefined}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
-        className="max-w-40 font-mono tracking-[0.3em]"
+        onChange={onChange}
       />
       <FieldError id={id} error={error} />
     </div>

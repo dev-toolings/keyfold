@@ -111,7 +111,7 @@ export const CONTENT: Record<Lang, Content> = {
       },
       {
         title: "Garder une session",
-        text: "Les sessions sont gardées dans la base du serveur, sous l'empreinte de leur jeton. Elles expirent après 15 minutes d'inactivité ou 12 heures après leur création, et survivent à un redémarrage.",
+        text: "Les sessions sont gardées dans la base du serveur, sous l'empreinte de leur jeton. Celle de l'interface web dure 7 jours dans un cookie HttpOnly, celle de la CLI expire après 15 minutes d'inactivité ou 12 heures. Elles survivent à un redémarrage.",
       },
     ],
     definition:
@@ -228,7 +228,7 @@ export const CONTENT: Record<Lang, Content> = {
       },
       {
         title: "Keep a session",
-        text: "Sessions live in the server database, under the hash of their token. They expire after 15 minutes of inactivity or 12 hours from creation, and survive a restart.",
+        text: "Sessions live in the server database, under the hash of their token. The web UI's lasts 7 days in an HttpOnly cookie, the CLI's expires after 15 minutes of inactivity or 12 hours. They survive a restart.",
       },
     ],
     definition:

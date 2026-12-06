@@ -99,7 +99,11 @@ func run() error {
 	if err := seed(st); err != nil {
 		return err
 	}
-	fmt.Printf("[make] demo vault created at %s\n[make] demo unlock password: %s\n", dir, demoPassword)
+	fmt.Printf("[make] demo vault created at %s\n", dir)
+	if email := os.Getenv("KEYFOLD_DEV_EMAIL"); email != "" {
+		fmt.Printf("[make] demo login: %s\n", email)
+	}
+	fmt.Printf("[make] demo unlock password: %s\n", demoPassword)
 	return nil
 }
 

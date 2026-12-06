@@ -219,7 +219,7 @@ test("an empty encrypted project can be listed and deleted with its ETag", async
     expect(fetchMock).toHaveBeenCalledWith("/api/v1/items/0a", {
       method: "DELETE",
       body: undefined,
-      headers: { "If-Match": "0a-etag" },
+      headers: { "If-Match": "0a-etag", "X-Keyfold-CSRF": "1" },
     });
   } finally {
     fetchMock.mockRestore();

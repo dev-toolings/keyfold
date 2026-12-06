@@ -125,8 +125,12 @@ check or a local watchdog.
 serves. For UI
 development, `apps/web/vite.config.ts` proxies `/api` to `127.0.0.1:8717`.
 
-`make dev` starts the server and the UI dev server together. `make` alone
-lists every target.
+`make dev` starts the local server and the UI dev server on it, whatever
+`KEYFOLD_SERVER` says (`make web-dev` alone follows it). The local server's
+owner email is `DEV_EMAIL` (`demo@example.test` by default), so the web login
+asks it. `make seed` fills an empty `DATA` directory with a demo vault and
+prints its login: that email and the demo password. `make` alone lists every
+target.
 
 Access logs go to stdout in JSON by default. Each access line includes the method,
 path, status, duration, client IP, request ID (`requestId`, also returned as
@@ -479,10 +483,14 @@ value. Backups hold the deposit keys, the waiting deposits and the catalogs.
   valid code.
 - To access protected API routes, decrypt a random challenge with the vault
   identity to obtain a session token. A challenge expires after 60 seconds.
-  Sessions expire after 15 minutes of inactivity or 12 hours from creation,
-  whichever comes first. The server keeps challenges in memory and loses them
-  on restart. It keeps sessions in its database, by the SHA-256 of their token,
-  so a restart (a deployment) leaves unlocked clients unlocked.
+  The web UI's session lives 7 days with no idle limit, in an `HttpOnly`,
+  `SameSite=Strict` cookie (`Secure` except over direct loopback); a request
+  that changes something and comes with this cookie must also carry
+  `X-Keyfold-CSRF: 1`. Other clients (`kf`) get a bearer token that expires
+  after 15 minutes of inactivity or 12 hours from creation, whichever comes
+  first. The server keeps challenges in memory and loses them on restart. It
+  keeps sessions in its database, by the SHA-256 of their token, so a restart
+  (a deployment) leaves unlocked clients unlocked.
 - Responses that pass the host check carry a Content-Security-Policy (files from
   the server only, the breach check API as the sole external connection, inline
   styles allowed, inline scripts blocked), `X-Frame-Options: DENY`,
@@ -492,11 +500,12 @@ value. Backups hold the deposit keys, the waiting deposits and the catalogs.
 - The CLI agent receives the identity through a pipe, never argv or env, and
   serves it on a `0600` socket in a `0700` directory. It exits after its TTL or
   on `kf lock`.
-- The web UI keeps the decrypted identity and token in the tab's
-  `sessionStorage` so a reload can resume the session. Locking the vault or
-  receiving a session-expired response clears this data. Browser session
-  restoration can bring back the tab's storage. Scripts running on the vault
-  origin can read it.
+- The web UI never sees its session token. It keeps the decrypted identity
+  for 7 days in IndexedDB, encrypted with an AES-GCM key the browser made non
+  extractable, so other tabs and later browser runs stay unlocked. Locking the
+  vault, a session-expired response or the end of the 7 days deletes both.
+  The browser profile holds no identity in clear, but a script running on the
+  vault origin can still use the key to decrypt it.
 
 ## Not done
 
@@ -626,3 +635,6 @@ Electronic Frontier Foundation (<https://www.eff.org/dice>), under CC BY 3.0 US
 go test ./...
 cd packages/vault-core && bun test   # statistics, generator, TOTP, breach check, Go <-> TypeScript age interop
 ```
+
+The web UI has no browser test suite: it is checked by hand in a browser driven
+with Ghostchrome, against a local server on a throwaway data directory.

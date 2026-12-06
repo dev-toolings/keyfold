@@ -31,6 +31,18 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
   their token, so a restart or a deployment no longer logs the web UI out. The
   first start imports a layout 1 directory in one transaction, and `-restore`
   still takes a layout 1 archive. A layout 1 server refuses the upgraded directory.
+- The web UI stays unlocked for 7 days, across tabs and browser restarts: its
+  session lives in an `HttpOnly`, `SameSite=Strict` cookie, state-changing
+  requests carry `X-Keyfold-CSRF`, and the identity is kept in IndexedDB,
+  encrypted with a non-extractable browser key. `kf` keeps its bearer token
+  (15 minutes idle, 12 hours at most).
+- The web login asks the owner's email (on a server with email setup) and the
+  master password, then the TOTP code on a second screen.
+- TOTP codes are typed in six boxes (shadcn InputOTP); a pasted or suggested
+  code fills them all.
+- `make reseed` replaces the local vault with the demo vault and prints its
+  login; `make dev` gives the local server an owner email and keeps the UI on
+  it even when `KEYFOLD_SERVER` points elsewhere.
 - The server source moved from `apps/keyfold-server` to `apps/server`, and the
   CLI from `apps/kf` to `apps/cli`; the binaries keep their names,
   `keyfold-server` and `kf`. The API client of the Go clients is in

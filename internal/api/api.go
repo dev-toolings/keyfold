@@ -42,9 +42,17 @@ const (
 	challengeTTL = 60 * time.Second
 	// maxChallenges bounds the memory held by unanswered challenges, which
 	// anyone can request: past it, the oldest is dropped.
-	maxChallenges     = 100
-	sessionIdle       = 15 * time.Minute
-	sessionMaxAge     = 12 * time.Hour
+	maxChallenges = 100
+	sessionIdle   = 15 * time.Minute
+	sessionMaxAge = 12 * time.Hour
+	// The web UI's session lives in a cookie for 7 days, with no idle limit:
+	// its page keeps the identity, encrypted, for as long.
+	cookieMaxAge = 7 * 24 * time.Hour
+	cookieName   = "keyfold_session"
+	// csrfHeader must come with every state-changing request a cookie
+	// authenticates: a cross-site form cannot set it, and a cross-site script
+	// cannot send it without a CORS preflight this server never allows.
+	csrfHeader        = "X-Keyfold-CSRF"
 	maxClients        = 1024
 	maxCallsPerMinute = 60
 
@@ -614,6 +622,8 @@ func (s *server) session(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ID     string `json:"id"`
 		Answer []byte `json:"answer"`
+		Cookie bool   `json:"cookie"` // the web UI: the token goes in a cookie, out of the page's reach
+		Email  string `json:"email"`  // the web UI's login, checked when the server knows the owner's email
 	}
 	if !decode(w, r, &req) {
 		return
@@ -627,24 +637,62 @@ func (s *server) session(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, "challenge failed")
 		return
 	}
+	// The web UI logs in with the owner's email, like a classic login. It is
+	// no secret: the challenge answer is what proves the identity.
+	if req.Cookie && s.ownerEmail != "" && !strings.EqualFold(strings.TrimSpace(req.Email), s.ownerEmail) {
+		fail(w, http.StatusForbidden, "wrong owner email")
+		return
+	}
 	token := randomHex(32)
-	if err := s.store.AddSession(tokenHash(token), now, now.Add(sessionMaxAge)); err != nil {
+	if !req.Cookie {
+		if err := s.store.AddSession(tokenHash(token), now, now.Add(sessionMaxAge), sessionIdle); err != nil {
+			internalError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"token": token})
+		return
+	}
+	if err := s.store.AddSession(tokenHash(token), now, now.Add(cookieMaxAge), 0); err != nil {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"token": token})
+	setSessionCookie(w, r, token, int(cookieMaxAge.Seconds()))
+	writeJSON(w, http.StatusOK, map[string]bool{"cookie": true})
 }
 
-// liveSession reports whether r carries a live bearer token, and refreshes its idle timer.
+// setSessionCookie sets the session cookie, or removes it with a negative
+// maxAge. It is Secure unless the request came straight over loopback, where
+// the browser talks plain http to the server.
+func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: cookieName, Value: token, Path: "/api/", MaxAge: maxAge,
+		HttpOnly: true, Secure: !hosts.Local(r), SameSite: http.SameSiteStrictMode,
+	})
+}
+
+// sessionToken returns the session token of r: its bearer token, else its
+// session cookie. fromCookie tells which.
+func sessionToken(r *http.Request) (token string, fromCookie bool) {
+	if t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		return t, false
+	}
+	if c, err := r.Cookie(cookieName); err == nil {
+		return c.Value, true
+	}
+	return "", false
+}
+
+// liveSession reports whether r carries a live session token, and refreshes its idle timer.
 func (s *server) liveSession(r *http.Request) (bool, error) {
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || token == "" {
+	token, _ := sessionToken(r)
+	if token == "" {
 		return false, nil
 	}
-	return s.store.TouchSession(tokenHash(token), s.now(), sessionIdle)
+	return s.store.TouchSession(tokenHash(token), s.now())
 }
 
-// auth rejects requests without a live bearer token.
+// auth rejects requests without a live session token, and a state-changing
+// request a cookie authenticates without the CSRF header.
 func (s *server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if live, err := s.liveSession(r); err != nil {
@@ -652,6 +700,10 @@ func (s *server) auth(next http.HandlerFunc) http.HandlerFunc {
 			return
 		} else if !live {
 			fail(w, http.StatusUnauthorized, "unauthorized")
+			return
+		}
+		if _, fromCookie := sessionToken(r); fromCookie && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get(csrfHeader) != "1" {
+			fail(w, http.StatusForbidden, csrfHeader+" header required")
 			return
 		}
 		next(w, r)
@@ -902,10 +954,13 @@ func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) lock(w http.ResponseWriter, r *http.Request) {
-	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	token, fromCookie := sessionToken(r)
 	if err := s.store.DeleteSession(tokenHash(token)); err != nil {
 		internalError(w, err)
 		return
+	}
+	if fromCookie {
+		setSessionCookie(w, r, "", -1)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
