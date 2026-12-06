@@ -101,14 +101,14 @@ export function AppShell() {
       setVaultSearch({ query: null, filters: {} });
     }
   }
-  // Projects start expanded; opening a project, or one of its environments, expands it again.
-  const [collapsedProjects, setCollapsedProjects] = useState<ReadonlySet<string>>(new Set());
+  // Projects start collapsed; opening a project, or one of its environments, expands it.
+  const [expandedProjects, setExpandedProjects] = useState<ReadonlySet<string>>(new Set());
   function setProjectExpanded(key: string, open: boolean) {
-    if (collapsedProjects.has(key) !== open) return;
-    const next = new Set(collapsedProjects);
-    if (open) next.delete(key);
-    else next.add(key);
-    setCollapsedProjects(next);
+    if (expandedProjects.has(key) === open) return;
+    const next = new Set(expandedProjects);
+    if (open) next.add(key);
+    else next.delete(key);
+    setExpandedProjects(next);
   }
   // The whole vault lists every kind as a branch (empty ones greyed), the view a kind link opens.
   const [vaultExpanded, setVaultExpanded] = useState(true);
@@ -300,7 +300,7 @@ export function AppShell() {
                       : undefined;
                   const active = projectScope !== undefined && !projectScope.environment;
                   const availableEnvironments = ENVIRONMENTS.filter((environment) => environments[environment]);
-                  const expanded = availableEnvironments.length > 0 && !collapsedProjects.has(key);
+                  const expanded = availableEnvironments.length > 0 && expandedProjects.has(key);
                   return (
                     <Collapsible.Root
                       key={key}
