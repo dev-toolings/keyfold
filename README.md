@@ -58,14 +58,16 @@ The screenshots use a demo vault filled with fake items.
 ## Layout
 
 ```text
-apps/keyfold-server/ vault HTTP server
-apps/kf/        CLI and MCP server
+apps/server/     vault HTTP server
+apps/cli/        kf CLI (commands)
 apps/web/        React web UI
 apps/site/       public product site (Next.js static export, French and English)
 packages/vault-core/  TypeScript crypto, API client, statistics, generator,
                       TOTP and breach check, shared by the TypeScript clients
 internal/        shared Go packages: vault, store, api, logger, agent,
-                 transfer (import and export formats), wordlist
+                 client (the Go clients' API client), mcp (the kf mcp
+                 server), transfer (import and export formats), wordlist,
+                 kftest (test helpers)
 internal/hosts/  host validation helpers, local requests and client addresses
 internal/version/ build version and commit
 packaging/       container, Compose example with Caddy, systemd units and backup timer
@@ -93,8 +95,8 @@ Caddy setup, the systemd service and the backup timer. See the
 These commands start the server for direct local use.
 
 ```sh
-go run ./apps/keyfold-server                      # listens on 127.0.0.1:8717, data in ./data
-go run ./apps/keyfold-server -listen 127.0.0.1:8717 -data ./data -web ./apps/web/dist
+go run ./apps/server                      # listens on 127.0.0.1:8717, data in ./data
+go run ./apps/server -listen 127.0.0.1:8717 -data ./data -web ./apps/web/dist
 ```
 
 `-web` serves the built UI as static files when the directory exists.
@@ -155,7 +157,7 @@ required on any other port), `KEYFOLD_SMTP_USER`, `KEYFOLD_SMTP_PASSWORD` and
 ## CLI
 
 ```sh
-go build -o bin/kf ./apps/kf
+go build -o bin/kf ./apps/cli
 ```
 
 The server URL comes from `-server`, then `KEYFOLD_SERVER`, then
@@ -268,9 +270,15 @@ store names and classification in separate encrypted v4 records, and each item
 can be left unassigned. Native Keyfold exports include projects. Use a project-
 capable client or CLI for a vault that contains them.
 
-The data directory holds its layout version in `version` (1 today, written by
+The data directory holds a SQLite database, `keyfold.db` (identity, recipient,
+TOTP, items, deposit keys, deposits, catalogs and sessions), and one file per
+attachment in `blobs/`. Its layout version is in `version` (2 today, written by
 the first server that serves it): a server refuses a directory written by a
-newer layout. One server serves a directory at
+newer layout. Layout 1 kept one file per record (`identity.age`, `items/`,
+`deposits/`...): the first start of a layout 2 server imports them into the
+database in one transaction and leaves the files in place, unread. A layout 1
+server then refuses the directory, so going back means restoring a layout 1
+backup. One server serves a directory at
 a time: a second one on the same directory exits, and a starting server removes
 the temp files a killed one left behind.
 
@@ -301,7 +309,7 @@ master password can also be changed. TOTP is optional for direct local access.
   failures expire 15 minutes after the last counted failure. The server tracks
   up to 1,024 remote clients and returns HTTP 429 with `Retry-After` to new
   remote clients while all slots have active limits.
-- The secret is stored in clear in `data/totp.json` (0600): the server must read
+- The secret is stored in clear in the database, `data/keyfold.db` (0600): the server must read
   it alone. TOTP does not protect a stolen disk.
 - Phone lost: on the server machine, `keyfold-server -disable-totp -data ./data`.
 
@@ -453,9 +461,9 @@ value. Backups hold the deposit keys, the waiting deposits and the catalogs.
   too. A vault made with an X25519 key still works until `kf rekey` converts
   it. The server never sees the master password, the identity or a value.
 - `kf rekey` converts an X25519 vault. It stores the new identity, wrapped
-  with the master password, in `rekey.json` first, so an interrupted run
+  with the master password, on the server first, so an interrupted run
   resumes where it stopped. It re-encrypts every item and attachment, then the
-  server swaps the key once no file is left on X25519 (it reads each age
+  server swaps the key once no item or attachment is left on X25519 (it reads each age
   header) and closes every session. Deposit keys pin the old recipient: the
   conversion revokes them, and refuses to start while deposits wait for
   review. During and after the conversion, the server refuses item and
@@ -472,8 +480,9 @@ value. Backups hold the deposit keys, the waiting deposits and the catalogs.
 - To access protected API routes, decrypt a random challenge with the vault
   identity to obtain a session token. A challenge expires after 60 seconds.
   Sessions expire after 15 minutes of inactivity or 12 hours from creation,
-  whichever comes first. The server keeps challenges and sessions in memory
-  and loses them on restart.
+  whichever comes first. The server keeps challenges in memory and loses them
+  on restart. It keeps sessions in its database, by the SHA-256 of their token,
+  so a restart (a deployment) leaves unlocked clients unlocked.
 - Responses that pass the host check carry a Content-Security-Policy (files from
   the server only, the breach check API as the sole external connection, inline
   styles allowed, inline scripts blocked), `X-Frame-Options: DENY`,
@@ -503,19 +512,22 @@ keyfold-server -data ./data -backup vault.tar     # every file of the vault, att
 keyfold-server -data ./new -restore vault.tar     # recreates the directory
 ```
 
-`-backup` works while the server runs: a file is replaced by a rename, never
-written in place, so each archived file is whole. It is not a snapshot of one
-instant: an attachment removed while it runs can be missing from the archive,
-although the archived item still names it. Stop the server for a backup of one
+`-backup` works while the server runs and needs only read access to the data
+directory: SQLite copies the database in one read transaction, and an
+attachment file is replaced by a rename, never written in place, so each
+archived file is whole. It is not a snapshot of one instant: an attachment
+removed while it runs can be missing from the archive, although the archived
+item still names it. Stop the server for a backup of one
 instant. The archive is a new `0600` file, never written over an existing one;
 it gets its name once whole, so a backup that fails or is killed leaves only a
 `.partial` file at worst, and can be run again.
 
 `-restore` needs a missing or empty directory: it never writes over a vault. It
-refuses an archive cut short, and a failed restore leaves nothing behind.
+refuses an archive cut short, and a failed restore leaves nothing behind. It
+also takes a layout 1 archive, which the next server start imports.
 
 The archive holds what the data directory holds: items, attachments, deposits
-and catalogs stay encrypted with age and it asks no master password, but `totp.json` is in clear
+and catalogs stay encrypted with age and it asks no master password, but the TOTP secret in `keyfold.db` is in clear
 (see [Second factor](#second-factor-totp)). Protect it like the directory itself.
 
 `kf export` is not a backup: it leaves attachments out.
@@ -529,7 +541,7 @@ new archive and up to 13 of the newest previous archives. See the
 ### Restore drill
 
 Use a machine with `keyfold-server`, `kf`, and the built web UI installed. The
-archive contains encrypted items and attachments, and `totp.json` is in clear
+archive contains encrypted items and attachments, and the TOTP secret in clear
 when present. Unlock with the same master password and, if TOTP was enabled,
 the same authenticator.
 

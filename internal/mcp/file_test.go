@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"crypto/ed25519"
@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"keyfold/internal/kftest"
 	"keyfold/internal/vault"
 )
 
@@ -41,7 +42,7 @@ func fakeSSHKey(t *testing.T, dir, name, passphrase string) (string, string) {
 // importFile stores each kind from a local file, returns no content and
 // refuses a name already taken.
 func TestMCPImportFile(t *testing.T) {
-	url, st, id := setupVault(t)
+	url, st, id := kftest.SetupVault(t)
 	dir := t.TempDir()
 	write := func(name, content string) string {
 		path := filepath.Join(dir, name)

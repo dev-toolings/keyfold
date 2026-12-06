@@ -1,4 +1,4 @@
-package main
+package client
 
 import (
 	"errors"
@@ -13,10 +13,10 @@ import (
 // what follows the last "/"; without one, the reference is the item's value.
 // Fields: value (or password), username, note, url (the first one), totp (the
 // current code), or the name of a custom field.
-const refScheme = "kf://"
+const RefScheme = "kf://"
 
-func parseRef(ref string) (name, field string, err error) {
-	rest, ok := strings.CutPrefix(ref, refScheme)
+func ParseRef(ref string) (name, field string, err error) {
+	rest, ok := strings.CutPrefix(ref, RefScheme)
 	if !ok || rest == "" {
 		return "", "", fmt.Errorf("%q is not a kf://name/field reference", ref)
 	}
@@ -26,17 +26,17 @@ func parseRef(ref string) (name, field string, err error) {
 	return rest, "value", nil
 }
 
-// resolve returns the value a reference points to.
-func resolve(entries []entry, ref string, now time.Time) (string, error) {
-	name, field, err := parseRef(ref)
+// Resolve returns the value a reference points to.
+func Resolve(entries []Entry, ref string, now time.Time) (string, error) {
+	name, field, err := ParseRef(ref)
 	if err != nil {
 		return "", err
 	}
-	e, ok := find(entries, name)
+	e, ok := Find(entries, name)
 	if !ok {
 		return "", fmt.Errorf("%s: no item named %q", ref, name)
 	}
-	it := e.item
+	it := e.Item
 	switch field {
 	case "value", "password":
 		return it.Value, nil

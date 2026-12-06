@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"context"
@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"keyfold/internal/api"
+	"keyfold/internal/client"
+	"keyfold/internal/kftest"
 	"keyfold/internal/store"
 	"keyfold/internal/vault"
 )
@@ -20,7 +22,7 @@ import (
 // the store, the vault identity and the deposit key.
 func depositVault(t *testing.T) (string, *store.Store, vault.Identity, depositKey, string) {
 	t.Helper()
-	runtimeDir(t) // an empty runtime dir: no agent answers
+	kftest.RuntimeDir(t) // an empty runtime dir: no agent answers
 	st, err := store.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -36,14 +38,14 @@ func depositVault(t *testing.T) (string, *store.Store, vault.Identity, depositKe
 	ts := httptest.NewServer(api.New(st, api.Options{}))
 	t.Cleanup(ts.Close)
 
-	owner := &client{base: ts.URL}
-	if err := owner.login(id); err != nil {
+	owner := &client.Client{Base: ts.URL}
+	if err := owner.Login(id); err != nil {
 		t.Fatal(err)
 	}
 	agentID, _ := vault.GenerateIdentity()
 	token := hex.EncodeToString([]byte(strings.Repeat("k", 32)))
 	var created struct{ ID string }
-	if err := owner.do("POST", "/api/v1/deposit-keys", map[string]string{"name": "agent", "token": token, "recipient": agentID.Recipient().String()}, &created); err != nil {
+	if err := owner.Do("POST", "/api/v1/deposit-keys", map[string]string{"name": "agent", "token": token, "recipient": agentID.Recipient().String()}, &created); err != nil {
 		t.Fatal(err)
 	}
 	k, err := parseDepositKey(strings.Join([]string{depositKeyPrefix, token, agentID.String(), id.Recipient().String()}, "."))

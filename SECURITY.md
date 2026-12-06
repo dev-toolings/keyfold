@@ -32,6 +32,6 @@ password is in scope.
 - An already compromised machine or an attacker with access to an unlocked
   session.
 - TOTP's lack of protection for a stolen disk or a copy of the data directory.
-  The server stores the TOTP secret in cleartext in `data/totp.json` by design.
+  The server stores the TOTP secret in cleartext in `data/keyfold.db` by design.
 - Offline guessing of a weak master password against a stolen identity file.
 - Content on the public product site.

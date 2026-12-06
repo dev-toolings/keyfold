@@ -1,7 +1,6 @@
-package main
+package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -13,22 +12,23 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"keyfold/internal/agent"
 	"keyfold/internal/api"
+	"keyfold/internal/kftest"
 	"keyfold/internal/store"
 	"keyfold/internal/vault"
 )
 
 // mcpSession connects a client to the MCP server of o.
-func mcpSession(t *testing.T, o ops) *mcp.ClientSession {
+func mcpSession(t *testing.T, o ops) *sdk.ClientSession {
 	t.Helper()
-	serverSide, clientSide := mcp.NewInMemoryTransports()
+	serverSide, clientSide := sdk.NewInMemoryTransports()
 	if _, err := newMCPServer(o).Connect(context.Background(), serverSide, nil); err != nil {
 		t.Fatal(err)
 	}
-	session, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "0"}, nil).Connect(context.Background(), clientSide, nil)
+	session, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "0"}, nil).Connect(context.Background(), clientSide, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,9 +38,9 @@ func mcpSession(t *testing.T, o ops) *mcp.ClientSession {
 
 // callTool returns the whole tool result as JSON (text and structured
 // content) and whether it is an error.
-func callTool(t *testing.T, session *mcp.ClientSession, name string, arguments any) (string, bool) {
+func callTool(t *testing.T, session *sdk.ClientSession, name string, arguments any) (string, bool) {
 	t.Helper()
-	res, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: name, Arguments: arguments})
+	res, err := session.CallTool(context.Background(), &sdk.CallToolParams{Name: name, Arguments: arguments})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
 	}
@@ -52,7 +52,7 @@ func callTool(t *testing.T, session *mcp.ClientSession, name string, arguments a
 }
 
 // callOp runs the operation kf.<fn>(arg) through execute.
-func callOp(t *testing.T, session *mcp.ClientSession, fn string, arg any) (string, bool) {
+func callOp(t *testing.T, session *sdk.ClientSession, fn string, arg any) (string, bool) {
 	t.Helper()
 	raw, err := json.Marshal(arg)
 	if err != nil {
@@ -78,7 +78,7 @@ func TestMCPToolsNeverReturnValues(t *testing.T) {
 	ts := httptest.NewServer(api.New(st, api.Options{}))
 	defer ts.Close()
 
-	runtimeDir(t)
+	kftest.RuntimeDir(t)
 	l, err := agent.Listen(ts.URL)
 	if err != nil {
 		t.Fatal(err)
@@ -87,11 +87,7 @@ func TestMCPToolsNeverReturnValues(t *testing.T) {
 	go func() { agent.Serve(l, id.String(), time.Minute); close(done) }()
 	defer func() { agent.Lock(ts.URL); <-done }()
 
-	var stderr bytes.Buffer
-	args := []string{"-server", ts.URL, "set", "fake-key", "-note", "fake-note-xyz"}
-	if code := run(args, fileWith(t, "fake-passphrase-123\n"), fileWith(t, ""), &stderr); code != 0 {
-		t.Fatalf("set: exit %d: %s", code, stderr.String())
-	}
+	kftest.StoreItem(t, ts.URL, vault.Item{Name: "fake-key", Kind: "login", Value: "fake-passphrase-123", Note: "fake-note-xyz"})
 
 	session := mcpSession(t, unlockedOps(ts.URL))
 	created, isErr := callOp(t, session, "generateItem", map[string]any{"name": "fake-generated", "kind": "token"})
@@ -111,14 +107,8 @@ func TestMCPToolsNeverReturnValues(t *testing.T) {
 		t.Fatalf("vaultHealth = %s", health)
 	}
 
-	// The generated value, read back through the CLI, must not be in any tool result.
-	out := fileWith(t, "")
-	if code := run([]string{"-server", ts.URL, "get", "fake-generated"}, fileWith(t, ""), out, &stderr); code != 0 {
-		t.Fatalf("get: exit %d: %s", code, stderr.String())
-	}
-	buf := make([]byte, 256)
-	n, _ := out.ReadAt(buf, 0)
-	generated := strings.TrimSpace(string(buf[:n]))
+	// The generated value, read back from the vault, must not be in any tool result.
+	generated := kftest.Value(t, ts.URL, "fake-generated")
 	if len(generated) < 20 {
 		t.Fatalf("generated value is too short: %d characters", len(generated))
 	}
@@ -132,7 +122,7 @@ func TestMCPToolsNeverReturnValues(t *testing.T) {
 // importEnv reads only a declared source, stores each key once, never
 // overwrites, and returns no value.
 func TestMCPImportEnv(t *testing.T) {
-	url, _, _ := setupVault(t)
+	url, _, _ := kftest.SetupVault(t)
 	dir := t.TempDir()
 	envFile := filepath.Join(dir, "remote.env")
 	writeEnv := func(content string) {
@@ -211,13 +201,8 @@ func TestMCPImportEnv(t *testing.T) {
 	for name, value := range map[string]string{"core-pve.API_KEY": "fake-api-value-1", "core-pve.DB_PASSWORD": "fake-db-value-2", "core-pve.OTHER": "fake-other-3",
 		"core-pve.QUOTED": "fake-quoted-4", "core-pve.PEM": "-----BEGIN-----\nMIIBfakepem5AAJB=\n-----END-----", "core-pve.ESC": "fake-a\"b\nc",
 		"core-pve.SQ": "it's\nFRAGMENT=fake-frag-7"} {
-		var stderr bytes.Buffer
-		stdout := fileWith(t, "")
-		if code := run([]string{"-server", url, "get", name}, fileWith(t, ""), stdout, &stderr); code != 0 {
-			t.Fatalf("get %s: exit %d: %s", name, code, stderr.String())
-		}
-		got, _ := os.ReadFile(stdout.Name())
-		if strings.TrimSpace(string(got)) != value {
+		got := kftest.Value(t, url, name)
+		if got != value {
 			t.Errorf("%s holds %d characters, not the file's value", name, len(got))
 		}
 	}
@@ -263,11 +248,8 @@ func TestMCPImportEnv(t *testing.T) {
 // A script chains the operations,
 // sees no host API, stops on time, and never gets a value.
 func TestMCPCodeMode(t *testing.T) {
-	url, _, id := setupVault(t)
-	var stderr bytes.Buffer
-	if code := run([]string{"-server", url, "set", "fake-key"}, fileWith(t, "fake-passphrase-123\n"), fileWith(t, ""), &stderr); code != 0 {
-		t.Fatalf("set: exit %d: %s", code, stderr.String())
-	}
+	url, _, id := kftest.SetupVault(t)
+	kftest.StoreItem(t, url, vault.Item{Name: "fake-key", Kind: "login", Value: "fake-passphrase-123"})
 	ctx := context.Background()
 	session := mcpSession(t, unlockedOps(url))
 	var results string
@@ -338,15 +320,45 @@ func TestMCPCodeMode(t *testing.T) {
 		t.Errorf("a hung operation: error %v after %s", err, time.Since(start))
 	}
 
-	// The generated value, read back through the CLI, must not be in any result.
-	out := fileWith(t, "")
-	if code := run([]string{"-server", url, "get", "fake-gen"}, fileWith(t, ""), out, &stderr); code != 0 {
-		t.Fatalf("get: exit %d: %s", code, stderr.String())
-	}
-	generated, _ := os.ReadFile(out.Name())
-	for _, secret := range []string{"fake-passphrase-123", strings.TrimSpace(string(generated))} {
+	// The generated value, read back from the vault, must not be in any result.
+	for _, secret := range []string{"fake-passphrase-123", kftest.Value(t, url, "fake-gen")} {
 		if len(secret) < 10 || strings.Contains(results, secret) {
 			t.Errorf("a result contains a secret, or the secret is too short (%d characters)", len(secret))
 		}
+	}
+}
+
+// The MCP operations say what they leave out, and refuse to create.
+func TestMCPReportsUnreadableItems(t *testing.T) {
+	url, st, _ := kftest.SetupVault(t)
+	kftest.StoreItem(t, url, vault.Item{Name: "fake-db", Kind: "login", Value: "fake-pw-123"})
+	const damaged = "000000000000000000000000000000dd"
+	if err := st.Put(damaged, []byte("not an age file"), ""); err != nil {
+		t.Fatal(err)
+	}
+	count := func() int {
+		items, err := st.Items()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(items)
+	}
+	before := count()
+	session := mcpSession(t, unlockedOps(url))
+	for fn, c := range map[string]struct {
+		argument map[string]any
+		isError  bool
+		want     string
+	}{
+		"listItems":    {nil, false, `"unreadable":["` + damaged + `"]`},
+		"vaultHealth":  {nil, false, `"unreadable":["` + damaged + `"]`},
+		"generateItem": {map[string]any{"name": "fake-generated"}, true, "cannot be read (" + damaged + ")"},
+	} {
+		if raw, isErr := callOp(t, session, fn, c.argument); isErr != c.isError || !strings.Contains(raw, c.want) {
+			t.Errorf("%s: error = %v, result %s", fn, isErr, raw)
+		}
+	}
+	if after := count(); after != before {
+		t.Errorf("items in the store: %d, want %d: generateItem created one", after, before)
 	}
 }

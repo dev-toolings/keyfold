@@ -8,32 +8,18 @@ import (
 	"strings"
 	"testing"
 
+	"keyfold/internal/kftest"
 	"keyfold/internal/vault"
 )
 
-// storeItem stores it straight in the vault, with the agent identity's recipient.
-func storeItem(t *testing.T, url string, it vault.Item) {
-	t.Helper()
-	c := &client{base: url}
-	id, _, err := c.open()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.logout()
-	it.V = vault.ItemVersion
-	if err := c.put(newEntry(), it, id.Recipient()); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestReadRunInject(t *testing.T) {
-	url, _, _ := setupVault(t)
-	storeItem(t, url, vault.Item{Name: "fake-db", Kind: "login", Value: "fake-pw-123", Username: "fake-user",
+	url, _, _ := kftest.SetupVault(t)
+	kftest.StoreItem(t, url, vault.Item{Name: "fake-db", Kind: "login", Value: "fake-pw-123", Username: "fake-user",
 		Fields: []vault.Field{{Name: "host", Value: "fake-host"}}})
 	var stderr bytes.Buffer
 
-	out := fileWith(t, "")
-	if code := run([]string{"-server", url, "read", "kf://fake-db/host"}, fileWith(t, ""), out, &stderr); code != 0 {
+	out := kftest.FileWith(t, "")
+	if code := run([]string{"-server", url, "read", "kf://fake-db/host"}, kftest.FileWith(t, ""), out, &stderr); code != 0 {
 		t.Fatalf("read: exit %d: %s", code, stderr.String())
 	}
 	if got, _ := os.ReadFile(out.Name()); string(got) != "fake-host\n" {
@@ -41,9 +27,9 @@ func TestReadRunInject(t *testing.T) {
 	}
 
 	// run: the secret reaches the child through its environment only.
-	out = fileWith(t, "")
+	out = kftest.FileWith(t, "")
 	args := []string{"-server", url, "run", "-env", "FAKE_PW=kf://fake-db/password", "--", "sh", "-c", `printf %s "$FAKE_PW"; exit 3`}
-	if code := run(args, fileWith(t, ""), out, &stderr); code != 3 {
+	if code := run(args, kftest.FileWith(t, ""), out, &stderr); code != 3 {
 		t.Fatalf("run: exit %d, want the child's 3: %s", code, stderr.String())
 	}
 	if got, _ := os.ReadFile(out.Name()); string(got) != "fake-pw-123" {
@@ -53,10 +39,10 @@ func TestReadRunInject(t *testing.T) {
 	// inject: placeholders replaced, output private.
 	dir := t.TempDir()
 	tpl := filepath.Join(dir, "tpl")
-	storeItem(t, url, vault.Item{Name: "fake site (2)", Kind: "token", Value: "fake-tok"})
+	kftest.StoreItem(t, url, vault.Item{Name: "fake site (2)", Kind: "token", Value: "fake-tok"})
 	os.WriteFile(tpl, []byte("user={{ kf://fake-db/username }} pw={{kf://fake-db}} tok={{ kf://fake site (2)/value }}\n"), 0o644)
 	dst := filepath.Join(dir, "out.env")
-	if code := run([]string{"-server", url, "inject", "-i", tpl, "-o", dst}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+	if code := run([]string{"-server", url, "inject", "-i", tpl, "-o", dst}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("inject: exit %d: %s", code, stderr.String())
 	}
 	got, _ := os.ReadFile(dst)
@@ -68,7 +54,7 @@ func TestReadRunInject(t *testing.T) {
 	// An unknown reference writes nothing.
 	os.WriteFile(tpl, []byte("{{ kf://fake-missing }}"), 0o644)
 	bad := filepath.Join(dir, "bad")
-	if code := run([]string{"-server", url, "inject", "-i", tpl, "-o", bad}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 1 {
+	if code := run([]string{"-server", url, "inject", "-i", tpl, "-o", bad}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 1 {
 		t.Fatalf("inject with a missing item: exit %d", code)
 	}
 	if _, err := os.Stat(bad); !os.IsNotExist(err) {
@@ -77,20 +63,20 @@ func TestReadRunInject(t *testing.T) {
 }
 
 func TestExportImport(t *testing.T) {
-	url, st, id := setupVault(t)
-	storeItem(t, url, vault.Item{Name: "fake-site", Kind: "login", Value: "fake-pw-123", Environment: "prod"})
+	url, st, id := kftest.SetupVault(t)
+	kftest.StoreItem(t, url, vault.Item{Name: "fake-site", Kind: "login", Value: "fake-pw-123", Environment: "prod"})
 	var stderr bytes.Buffer
 
 	// Neither -encrypt nor -plaintext: refused before anything is read.
-	if code := run([]string{"-server", url, "export"}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 1 {
+	if code := run([]string{"-server", url, "export"}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 1 {
 		t.Fatalf("export without a mode: exit %d", code)
 	}
-	if tty := openPTY(t); run([]string{"-server", url, "export", "-plaintext"}, fileWith(t, ""), tty, &stderr) != 1 {
+	if tty := openPTY(t); run([]string{"-server", url, "export", "-plaintext"}, kftest.FileWith(t, ""), tty, &stderr) != 1 {
 		t.Fatal("plaintext export to a terminal was not refused")
 	}
 
 	file := filepath.Join(t.TempDir(), "export.json")
-	if code := run([]string{"-server", url, "export", "-format", "bitwarden-json", "-plaintext", "-o", file}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+	if code := run([]string{"-server", url, "export", "-format", "bitwarden-json", "-plaintext", "-o", file}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("export: exit %d: %s", code, stderr.String())
 	}
 	if info, _ := os.Stat(file); info.Mode().Perm() != 0o600 {
@@ -98,13 +84,13 @@ func TestExportImport(t *testing.T) {
 	}
 
 	// Importing the vault's own export adds nothing; a changed value comes in renamed.
-	if code := run([]string{"-server", url, "import", "-format", "bitwarden-json", file}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+	if code := run([]string{"-server", url, "import", "-format", "bitwarden-json", file}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("import: exit %d: %s", code, stderr.String())
 	}
 	data, _ := os.ReadFile(file)
 	os.WriteFile(file, bytes.Replace(data, []byte("fake-pw-123"), []byte("fake-pw-456"), 1), 0o600)
 	stderr.Reset()
-	if code := run([]string{"-server", url, "import", "-format", "bitwarden-json", file}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+	if code := run([]string{"-server", url, "import", "-format", "bitwarden-json", file}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("second import: exit %d: %s", code, stderr.String())
 	}
 	if !strings.Contains(stderr.String(), "1 item(s) imported") {
@@ -121,7 +107,7 @@ func TestExportImport(t *testing.T) {
 	if err := os.WriteFile(file, bytes.Replace(data, []byte(`"prod"`), []byte(`"local"`), 1), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code := run([]string{"-server", url, "import", "-format", "bitwarden-json", file}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+	if code := run([]string{"-server", url, "import", "-format", "bitwarden-json", file}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("import with a different environment: exit %d: %s", code, stderr.String())
 	}
 	if _, it := item(t, st, id, "fake-site (3)"); it.Value != "fake-pw-123" || it.Environment != "local" {
@@ -130,16 +116,16 @@ func TestExportImport(t *testing.T) {
 }
 
 func TestNativeExportImportKeepsEnvironment(t *testing.T) {
-	url, _, _ := setupVault(t)
-	storeItem(t, url, vault.Item{Name: "fake-token", Kind: "token", Value: "fake-value", Environment: "preprod"})
+	url, _, _ := kftest.SetupVault(t)
+	kftest.StoreItem(t, url, vault.Item{Name: "fake-token", Kind: "token", Value: "fake-value", Environment: "preprod"})
 	var stderr bytes.Buffer
 	file := filepath.Join(t.TempDir(), "export.json")
-	if code := run([]string{"-server", url, "export", "-format", "keyfold", "-plaintext", "-o", file}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+	if code := run([]string{"-server", url, "export", "-format", "keyfold", "-plaintext", "-o", file}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("export: exit %d: %s", code, stderr.String())
 	}
 
-	url, st, id := setupVault(t)
-	if code := run([]string{"-server", url, "import", "-format", "keyfold", file}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+	url, st, id := kftest.SetupVault(t)
+	if code := run([]string{"-server", url, "import", "-format", "keyfold", file}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("import: exit %d: %s", code, stderr.String())
 	}
 	if _, it := item(t, st, id, "fake-token"); it.Value != "fake-value" || it.Environment != "preprod" || it.V != 5 {
@@ -148,8 +134,8 @@ func TestNativeExportImportKeepsEnvironment(t *testing.T) {
 }
 
 func TestImportKeepsDifferentClassification(t *testing.T) {
-	url, st, id := setupVault(t)
-	storeItem(t, url, vault.Item{Name: "fake-site", Kind: "login", Value: "fake-value"})
+	url, st, id := kftest.SetupVault(t)
+	kftest.StoreItem(t, url, vault.Item{Name: "fake-site", Kind: "login", Value: "fake-value"})
 	file := filepath.Join(t.TempDir(), "export.json")
 	if err := os.WriteFile(file, []byte(`[
 		{"v":3,"name":"fake-site","kind":"login","value":"fake-value","project":"fake-project","specialty":"Backend","languages":["Go"],"tags":["fake-tag"]},
@@ -160,7 +146,7 @@ func TestImportKeepsDifferentClassification(t *testing.T) {
 	args := []string{"-server", url, "import", "-format", "keyfold", file}
 	for range 2 {
 		var stderr bytes.Buffer
-		if code := run(args, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+		if code := run(args, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 			t.Fatalf("import: exit %d: %s", code, stderr.String())
 		}
 	}
@@ -178,7 +164,7 @@ func TestImportKeepsDifferentClassification(t *testing.T) {
 }
 
 func TestNativeProjectImportExportSeparatesProjectsFromItems(t *testing.T) {
-	url, st, _ := setupVault(t)
+	url, st, _ := kftest.SetupVault(t)
 	stamp := "2026-01-01T00:00:00Z"
 	project := vault.Item{V: vault.ProjectVersion, Kind: vault.ProjectKind, Name: "fake-project", NameKey: "fake-project",
 		Specialty: "Backend", Languages: []string{"Go"}, Tags: []string{"fake-tag"}, CreatedAt: stamp, UpdatedAt: stamp}
@@ -193,23 +179,23 @@ func TestNativeProjectImportExportSeparatesProjectsFromItems(t *testing.T) {
 	var stderr bytes.Buffer
 	args := []string{"-server", url, "import", "-format", "keyfold", file}
 	for range 2 {
-		if code := run(args, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+		if code := run(args, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 			t.Fatalf("import: exit %d: %s", code, stderr.String())
 		}
 	}
 	if records, err := st.Items(); err != nil || len(records) != 1 {
 		t.Fatalf("records after reimport: %d, %v", len(records), err)
 	}
-	list := fileWith(t, "")
-	if code := run([]string{"-server", url, "list"}, fileWith(t, ""), list, &stderr); code != 0 {
+	list := kftest.FileWith(t, "")
+	if code := run([]string{"-server", url, "list"}, kftest.FileWith(t, ""), list, &stderr); code != 0 {
 		t.Fatalf("list: exit %d: %s", code, stderr.String())
 	}
 	if data, err := os.ReadFile(list.Name()); err != nil || len(data) != 0 {
 		t.Fatal("a project appeared in the item list")
 	}
-	storeItem(t, url, vault.Item{Name: project.Name, Kind: "login", Value: "fake-value"})
+	kftest.StoreItem(t, url, vault.Item{Name: project.Name, Kind: "login", Value: "fake-value"})
 	output := filepath.Join(t.TempDir(), "vault.json")
-	if code := run([]string{"-server", url, "export", "-plaintext", "-o", output}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+	if code := run([]string{"-server", url, "export", "-plaintext", "-o", output}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("export: exit %d: %s", code, stderr.String())
 	}
 	data, err = os.ReadFile(output)
@@ -234,9 +220,9 @@ func TestProjectImportRecognizesEquivalentAccents(t *testing.T) {
 }
 
 func TestUnreadableItemDoesNotHideTheOthers(t *testing.T) {
-	url, st, _ := setupVault(t)
-	storeItem(t, url, vault.Item{Name: "fake-db", Kind: "login", Value: "fake-pw-123"})
-	storeItem(t, url, vault.Item{Name: "fake-token", Kind: "token", Project: "fake-project", Environment: "preprod"})
+	url, st, _ := kftest.SetupVault(t)
+	kftest.StoreItem(t, url, vault.Item{Name: "fake-db", Kind: "login", Value: "fake-pw-123"})
+	kftest.StoreItem(t, url, vault.Item{Name: "fake-token", Kind: "token", Project: "fake-project", Environment: "preprod"})
 	const damaged = "000000000000000000000000000000dd"
 	if err := st.Put(damaged, []byte("not an age file"), ""); err != nil {
 		t.Fatal(err)
@@ -244,8 +230,8 @@ func TestUnreadableItemDoesNotHideTheOthers(t *testing.T) {
 	kf := func(args ...string) (int, string, string) {
 		t.Helper()
 		var stderr bytes.Buffer
-		out := fileWith(t, "")
-		code := run(append([]string{"-server", url}, args...), fileWith(t, ""), out, &stderr)
+		out := kftest.FileWith(t, "")
+		code := run(append([]string{"-server", url}, args...), kftest.FileWith(t, ""), out, &stderr)
 		buf := make([]byte, 256)
 		n, _ := out.ReadAt(buf, 0)
 		return code, string(buf[:n]), stderr.String()
@@ -298,7 +284,7 @@ func TestUnreadableItemDoesNotHideTheOthers(t *testing.T) {
 	}
 	set := func(name string) int {
 		var stderr bytes.Buffer
-		return run([]string{"-server", url, "set", name}, fileWith(t, "fake-pw-789\n"), fileWith(t, ""), &stderr)
+		return run([]string{"-server", url, "set", name}, kftest.FileWith(t, "fake-pw-789\n"), kftest.FileWith(t, ""), &stderr)
 	}
 	if code := set("fake-other"); code != 1 {
 		t.Errorf("set on a new name: exit %d, want 1", code)
@@ -312,25 +298,6 @@ func TestUnreadableItemDoesNotHideTheOthers(t *testing.T) {
 	}
 	if code, stdout, _ := kf("read", "kf://fake-db/value"); code != 0 || stdout != "fake-pw-789\n" {
 		t.Errorf("read after set: exit %d, stdout %q", code, stdout)
-	}
-
-	// The MCP operations say what they leave out, and refuse to create.
-	session := mcpSession(t, unlockedOps(url))
-	for fn, c := range map[string]struct {
-		argument map[string]any
-		isError  bool
-		want     string
-	}{
-		"listItems":    {nil, false, `"unreadable":["` + damaged + `"]`},
-		"vaultHealth":  {nil, false, `"unreadable":["` + damaged + `"]`},
-		"generateItem": {map[string]any{"name": "fake-generated"}, true, "cannot be read (" + damaged + ")"},
-	} {
-		if raw, isErr := callOp(t, session, fn, c.argument); isErr != c.isError || !strings.Contains(raw, c.want) {
-			t.Errorf("%s: error = %v, result %s", fn, isErr, raw)
-		}
-	}
-	if after := count(); after != before {
-		t.Errorf("items in the store: %d, want %d: generateItem created one", after, before)
 	}
 
 	// Without the damaged item, no warning and the usual exit code.

@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,8 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 )
-
-const rekeyFile = "rekey.json"
 
 // HeaderSize bounds the age header PostQuantum reads: one hybrid stanza takes
 // about 1.6 KiB.
@@ -24,13 +23,13 @@ var (
 	// they are encrypted to the old key.
 	ErrDepositsWaiting = errors.New("deposits wait for review: accept or reject them before converting the vault key")
 	// ErrNotConverted refuses to finish a conversion that left files on the old key.
-	ErrNotConverted = errors.New("item or attachment files still use the old key: run kf rekey again")
+	ErrNotConverted = errors.New("items or attachments still use the old key: run kf rekey again")
 	// ErrNoRekey means there is no conversion to finish.
 	ErrNoRekey = errors.New("no key conversion in progress")
 )
 
 // Rekey is a key conversion in progress: the new identity, wrapped with the
-// master password, and its recipient. It stays on disk until FinishRekey has
+// master password, and its recipient. It stays stored until FinishRekey has
 // replaced the vault key, so the new key is never lost halfway.
 type Rekey struct {
 	Identity  []byte `json:"identity"`
@@ -39,8 +38,12 @@ type Rekey struct {
 
 // PendingRekey returns the key conversion in progress, or nil.
 func (s *Store) PendingRekey() (*Rekey, error) {
-	data, err := os.ReadFile(filepath.Join(s.dir, rekeyFile))
-	if errors.Is(err, os.ErrNotExist) {
+	return pendingRekey(s.db)
+}
+
+func pendingRekey(q querier) (*Rekey, error) {
+	data, err := setting(q, settingRekey)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
@@ -48,22 +51,20 @@ func (s *Store) PendingRekey() (*Rekey, error) {
 	}
 	var k Rekey
 	if err := json.Unmarshal(data, &k); err != nil {
-		return nil, fmt.Errorf("%s: %w", rekeyFile, err)
+		return nil, fmt.Errorf("pending key conversion: %w", err)
 	}
 	return &k, nil
 }
 
-// PostQuantumOnly reports whether item and attachment files must be
-// encrypted to a hybrid key: the vault has one, or is converting to one.
+// PostQuantumOnly reports whether items and attachments must be encrypted to
+// a hybrid key: the vault has one, or is converting to one.
 func (s *Store) PostQuantumOnly() (bool, error) {
-	if _, err := os.Stat(filepath.Join(s.dir, rekeyFile)); err == nil {
-		return true, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return false, err
+	if k, err := s.PendingRekey(); err != nil || k != nil {
+		return k != nil, err
 	}
-	rcpt, err := os.ReadFile(filepath.Join(s.dir, recipientFile))
+	rcpt, err := setting(s.db, settingRecipient)
 	if err != nil {
-		return false, err
+		return false, notExist(err)
 	}
 	return strings.HasPrefix(string(rcpt), "age1pq1"), nil
 }
@@ -72,61 +73,73 @@ func (s *Store) PostQuantumOnly() (bool, error) {
 // one pins the old recipient. Starting again with the same key does nothing.
 // It returns how many deposit keys it revoked.
 func (s *Store) StartRekey(k Rekey) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if cur, err := s.PendingRekey(); err != nil {
-		return 0, err
-	} else if cur != nil {
-		if cur.Recipient == k.Recipient && bytes.Equal(cur.Identity, k.Identity) {
-			return 0, nil
-		}
-		return 0, ErrRekeyPending
-	}
-	files, err := filepath.Glob(s.depositPath("*.*.age"))
-	if err != nil {
-		return 0, err
-	}
-	if len(files) > countCatalog(files) {
-		return 0, ErrDepositsWaiting
-	}
-	keys, err := s.depositKeys()
-	if err != nil {
-		return 0, err
-	}
-	if len(keys) > 0 {
-		if err := s.writeDepositKeys([]DepositKey{}); err != nil {
-			return 0, err
-		}
-		for _, f := range files { // only catalogs are left
-			if err := remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return 0, err
+	revoked := 0
+	err := s.write(func(tx *sql.Tx) error {
+		if cur, err := pendingRekey(tx); err != nil {
+			return err
+		} else if cur != nil {
+			if cur.Recipient == k.Recipient && bytes.Equal(cur.Identity, k.Identity) {
+				return nil
 			}
+			return ErrRekeyPending
 		}
-	}
-	data, err := json.Marshal(k)
-	if err != nil {
-		return 0, err
-	}
-	return len(keys), writeAtomic(filepath.Join(s.dir, rekeyFile), bytes.NewReader(data))
+		var waiting int
+		if err := tx.QueryRow(`SELECT count(*) FROM deposits`).Scan(&waiting); err != nil {
+			return err
+		}
+		if waiting > 0 {
+			return ErrDepositsWaiting
+		}
+		res, err := tx.Exec(`DELETE FROM deposit_keys`) // their catalogs go with them
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return err
+		}
+		data, err := json.Marshal(k)
+		if err != nil {
+			return err
+		}
+		revoked = int(n)
+		return putSetting(tx, settingRekey, data)
+	})
+	return revoked, err
 }
 
 // FinishRekey makes the pending key the vault key once no item or attachment
-// is left on the old one. The recipient goes first: after a crash between the
-// two writes, a client holding the pending identity still answers the
-// challenge, and a retry finishes. The pending file goes last.
+// is left on the old one, and closes every session: a client that unlocked
+// with the old identity must unlock again. All of it is one transaction.
 func (s *Store) FinishRekey() error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	k, err := s.PendingRekey()
-	if err != nil {
-		return err
-	}
-	if k == nil {
-		return ErrNoRekey
-	}
-	left := 0
-	for _, sub := range []string{itemsDir, blobsDir} {
-		files, err := filepath.Glob(filepath.Join(s.dir, sub, "*.age"))
+	return s.write(func(tx *sql.Tx) error {
+		k, err := pendingRekey(tx)
+		if err != nil {
+			return err
+		}
+		if k == nil {
+			return ErrNoRekey
+		}
+		left := 0
+		rows, err := tx.Query(`SELECT ciphertext FROM items`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var c []byte
+			if err := rows.Scan(&c); err != nil {
+				rows.Close()
+				return err
+			}
+			if !PostQuantum(c[:min(len(c), HeaderSize)]) {
+				left++
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		files, err := filepath.Glob(filepath.Join(s.dir, blobsDir, "*.age"))
 		if err != nil {
 			return err
 		}
@@ -142,17 +155,21 @@ func (s *Store) FinishRekey() error {
 				left++
 			}
 		}
-	}
-	if left > 0 {
-		return fmt.Errorf("%d %w", left, ErrNotConverted)
-	}
-	if err := writeAtomic(filepath.Join(s.dir, recipientFile), strings.NewReader(k.Recipient+"\n")); err != nil {
+		if left > 0 {
+			return fmt.Errorf("%d %w", left, ErrNotConverted)
+		}
+		if err := putSetting(tx, settingRecipient, []byte(k.Recipient)); err != nil {
+			return err
+		}
+		if err := putSetting(tx, settingIdentity, k.Identity); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`DELETE FROM settings WHERE name = ?`, settingRekey); err != nil {
+			return err
+		}
+		_, err = tx.Exec(`DELETE FROM sessions`)
 		return err
-	}
-	if err := writeAtomic(filepath.Join(s.dir, identityFile), bytes.NewReader(k.Identity)); err != nil {
-		return err
-	}
-	return remove(filepath.Join(s.dir, rekeyFile))
+	})
 }
 
 func fileIsPostQuantum(path string) (bool, error) {

@@ -1,7 +1,6 @@
-package main
+package mcp
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"os"
@@ -9,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"keyfold/internal/client"
+	"keyfold/internal/kftest"
 	"keyfold/internal/vault"
 )
 
@@ -69,29 +70,26 @@ func pushTarget(t *testing.T, content string, mode os.FileMode) (envFile, argsFi
 }
 
 func TestMCPPushEnv(t *testing.T) {
-	url, _, id := setupVault(t)
-	set := func(name, value string, args ...string) {
+	url, _, id := kftest.SetupVault(t)
+	set := func(name, value string, kind ...string) {
 		t.Helper()
-		var stderr bytes.Buffer
-		if code := run(append([]string{"-server", url, "set", name}, args...), fileWith(t, value+"\n"), fileWith(t, ""), &stderr); code != 0 {
-			t.Fatalf("set %s: %s", name, stderr.String())
-		}
+		kftest.Set(t, url, name, value, strings.Join(kind, ""))
 	}
-	set("fake-prod.APP_SECRET", "fake-old-app-1", "-kind", "token")
+	set("fake-prod.APP_SECRET", "fake-old-app-1", "token")
 	set("fake-prod.APP_SECRET", "fake-new-app-2")
 	set("fake-prod.OPENAI_API_KEY", "fake-vault-openai")
 	set("fake-prod.EMPTY_ONE", "fake-filled-3")
 	set("fake-prod.NEW_ONE", "fake a #b")
 	set("fake-prod.UNCHANGED", "fake-same-4")
 	set("fake-prod.ML", "fake-l1\nfake-l2")
-	set("fake-prod.NOTE", "fake-note-5", "-kind", "note")
+	set("fake-prod.NOTE", "fake-note-5", "note")
 	// An item classified preprod, as the web UI stores it.
-	c := &client{base: url, ctx: context.Background()}
-	if err := c.login(id); err != nil {
+	c := &client.Client{Base: url, Ctx: context.Background()}
+	if err := c.Login(id); err != nil {
 		t.Fatal(err)
 	}
 	pre := vault.Item{V: vault.ItemVersion, Name: "fake-stripe.preprod", Kind: "token", Value: "fake-preprod-6", Environment: "preprod", CreatedAt: "2026-12-05T00:00:00Z", UpdatedAt: "2026-12-05T00:00:00Z"}
-	if err := c.put(newEntry(), pre, id.Recipient()); err != nil {
+	if err := c.Put(client.NewEntry(), pre, id.Recipient()); err != nil {
 		t.Fatal(err)
 	}
 
@@ -160,12 +158,12 @@ func TestMCPPushEnv(t *testing.T) {
 	if !strings.Contains(read(), "  OPENAI_API_KEY=fake-vault-openai\r\n") {
 		t.Fatalf("overwritten line: %q", read())
 	}
-	_, entries, err := c.open()
+	_, entries, err := c.Open()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if e, _ := find(entries, "fake-prod.OPENAI_API_KEY"); len(e.item.History) == 0 || e.item.History[0].Value != "fake-hand-changed" || e.item.Value != "fake-vault-openai" {
-		t.Fatalf("history after overwrite: %+v", e.item.History)
+	if e, _ := client.Find(entries, "fake-prod.OPENAI_API_KEY"); len(e.Item.History) == 0 || e.Item.History[0].Value != "fake-hand-changed" || e.Item.Value != "fake-vault-openai" {
+		t.Fatalf("history after overwrite: %+v", e.Item.History)
 	}
 	again, _ := push(map[string]any{"target": "fake-prod", "keys": []string{"OPENAI_API_KEY", "APP_SECRET"}})
 	if statuses(again) != "OPENAI_API_KEY=unchanged APP_SECRET=unchanged" {

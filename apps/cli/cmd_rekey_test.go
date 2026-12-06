@@ -12,6 +12,8 @@ import (
 	"filippo.io/age"
 
 	"keyfold/internal/api"
+	"keyfold/internal/client"
+	"keyfold/internal/kftest"
 	"keyfold/internal/store"
 	"keyfold/internal/vault"
 )
@@ -31,9 +33,9 @@ var (
 
 // x25519Vault serves a vault made before hybrid keys: two items, one
 // attachment and one deposit key, all on an X25519 identity.
-func x25519Vault(t *testing.T) (*client, *store.Store) {
+func x25519Vault(t *testing.T) (*client.Client, *store.Store) {
 	t.Helper()
-	runtimeDir(t)
+	kftest.RuntimeDir(t)
 	dir := filepath.Join(t.TempDir(), "data")
 	st, err := store.Open(dir)
 	if err != nil {
@@ -66,10 +68,10 @@ func x25519Vault(t *testing.T) (*client, *store.Store) {
 	}
 	ts := httptest.NewServer(api.New(st, api.Options{}))
 	t.Cleanup(ts.Close)
-	return &client{base: ts.URL}, st
+	return &client.Client{Base: ts.URL}, st
 }
 
-func rekey(t *testing.T, c *client) string {
+func rekey(t *testing.T, c *client.Client) string {
 	t.Helper()
 	var stderr bytes.Buffer
 	if err := cmdRekey(c, func(string) (string, error) { return rekeyPassword, nil }, &stderr); err != nil {

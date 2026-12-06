@@ -23,6 +23,18 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
   server metadata and `GET /api/v1/health`.
 - Container image, Compose example with Caddy and a systemd unit.
 - Tag-triggered release workflow for binary archives, checksums and container images.
+
+### Changed
+
+- The server stores the vault in a SQLite database, `keyfold.db` (data layout 2);
+  attachments stay one file each. Sessions live in it, keyed by the SHA-256 of
+  their token, so a restart or a deployment no longer logs the web UI out. The
+  first start imports a layout 1 directory in one transaction, and `-restore`
+  still takes a layout 1 archive. A layout 1 server refuses the upgraded directory.
+- The server source moved from `apps/keyfold-server` to `apps/server`, and the
+  CLI from `apps/kf` to `apps/cli`; the binaries keep their names,
+  `keyfold-server` and `kf`. The API client of the Go clients is in
+  `internal/client`, the MCP server `kf mcp` runs in `internal/mcp`.
 - Daily systemd backup timer with local rotation, keeping up to 14 archives by default.
 
 ### Security
