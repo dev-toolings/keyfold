@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"keyfold/internal/client"
 	"keyfold/internal/vault"
 )
 
@@ -155,19 +156,19 @@ func importFile(ctx context.Context, base string, in fileInput) (generateOutput,
 	if err != nil {
 		return generateOutput{}, err
 	}
-	c := &client{base: base, ctx: ctx}
-	id, entries, err := c.open()
+	c := &client.Client{Base: base, Ctx: ctx}
+	id, entries, err := c.Open()
 	if err != nil {
 		return generateOutput{}, err
 	}
-	defer c.logout()
-	if _, ok := find(entries, it.Name); ok {
+	defer c.Logout()
+	if _, ok := client.Find(entries, it.Name); ok {
 		return generateOutput{}, fmt.Errorf("an item named %q already exists", it.Name)
 	}
-	if err := c.whole(); err != nil { // the name may be the one of an item that cannot be read
+	if err := c.Whole(); err != nil { // the name may be the one of an item that cannot be read
 		return generateOutput{}, err
 	}
-	if err := c.put(newEntry(), it, id.Recipient()); err != nil {
+	if err := c.Put(client.NewEntry(), it, id.Recipient()); err != nil {
 		return generateOutput{}, err
 	}
 	return generateOutput{Created: it.Name, Kind: it.Kind}, nil

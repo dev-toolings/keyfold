@@ -286,7 +286,7 @@ const cli: DocPage = {
           title: "How do I install kf and reach the server?",
           blocks: [
             { p: "`kf` builds for Linux and macOS. Build the binary from the repository:" },
-            { code: "go build -o bin/kf ./apps/kf" },
+            { code: "go build -o bin/kf ./apps/cli" },
             {
               p: "The server URL comes from the `-server` flag, then the `KEYFOLD_SERVER` environment variable, then `http://127.0.0.1:8717`. A URL that is not a loopback address must start with `https://`.",
             },
@@ -398,7 +398,7 @@ const cli: DocPage = {
           title: "Comment installer kf et joindre le serveur ?",
           blocks: [
             { p: "`kf` se compile pour Linux et macOS. Compilez le binaire depuis le dépôt :" },
-            { code: "go build -o bin/kf ./apps/kf" },
+            { code: "go build -o bin/kf ./apps/cli" },
             {
               p: "L'adresse du serveur vient de l'option `-server`, puis de la variable d'environnement `KEYFOLD_SERVER`, puis de `http://127.0.0.1:8717`. Une adresse qui n'est pas en boucle locale doit commencer par `https://`.",
             },

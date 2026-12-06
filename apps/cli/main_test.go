@@ -2,9 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,37 +9,21 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"filippo.io/age"
 
-	"keyfold/internal/agent"
-	"keyfold/internal/api"
+	"keyfold/internal/client"
+	"keyfold/internal/kftest"
 	"keyfold/internal/store"
 	"keyfold/internal/vault"
 	"keyfold/internal/version"
 )
 
-func init() { vault.ScryptWorkFactor = 10 }
-
-// fileWith returns an open file holding content, for use as stdin or stdout.
-func fileWith(t *testing.T, content string) *os.File {
-	t.Helper()
-	f, err := os.CreateTemp(t.TempDir(), "io")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.WriteString(content)
-	f.Seek(0, 0)
-	t.Cleanup(func() { f.Close() })
-	return f
-}
-
 func TestVersion(t *testing.T) {
-	runtimeDir(t)
+	kftest.RuntimeDir(t)
 	var stderr bytes.Buffer
-	out := fileWith(t, "")
-	if code := run([]string{"-server", "http://127.0.0.1:1", "version"}, fileWith(t, ""), out, &stderr); code != 0 || stderr.Len() != 0 {
+	out := kftest.FileWith(t, "")
+	if code := run([]string{"-server", "http://127.0.0.1:1", "version"}, kftest.FileWith(t, ""), out, &stderr); code != 0 || stderr.Len() != 0 {
 		t.Fatalf("kf version: exit %d, stderr %q", code, stderr.String())
 	}
 	got, err := os.ReadFile(out.Name())
@@ -58,7 +39,7 @@ func TestGetRefusesTerminal(t *testing.T) {
 	tty := openPTY(t)
 	// No server and no agent: the refusal must come first.
 	var stderr bytes.Buffer
-	code := run([]string{"-server", "http://127.0.0.1:1", "get", "fake-name"}, fileWith(t, ""), tty, &stderr)
+	code := run([]string{"-server", "http://127.0.0.1:1", "get", "fake-name"}, kftest.FileWith(t, ""), tty, &stderr)
 	if code != 1 {
 		t.Fatalf("exit code %d, want 1", code)
 	}
@@ -96,7 +77,7 @@ func TestInitInstallTokenHeader(t *testing.T) {
 			defer ts.Close()
 
 			var stderr bytes.Buffer
-			err := cmdInit(&client{base: ts.URL}, func(string) (string, error) { return "fake-install-master-password", nil }, &stderr)
+			err := cmdInit(&client.Client{Base: ts.URL}, func(string) (string, error) { return "fake-install-master-password", nil }, &stderr)
 			if tc.token == "" {
 				if err == nil || !strings.Contains(err.Error(), "server log") {
 					t.Fatal("a missing token must point the user to the server log")
@@ -110,84 +91,15 @@ func TestInitInstallTokenHeader(t *testing.T) {
 	}
 }
 
-func TestClientReportsUntrustedCertificate(t *testing.T) {
-	ts := httptest.NewTLSServer(http.NotFoundHandler())
-	t.Cleanup(ts.Close)
-
-	original := httpClient
-	httpClient = &http.Client{Transport: &http.Transport{
-		TLSClientConfig: &tls.Config{RootCAs: x509.NewCertPool()},
-	}}
-	t.Cleanup(func() { httpClient = original })
-
-	c := &client{base: ts.URL}
-	err := c.do(http.MethodGet, "/api/v1/status", nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "does not trust") || !strings.Contains(err.Error(), "certificate signed by unknown authority") {
-		t.Fatalf("got %v, want the untrusted certificate cause", err)
-	}
-}
-
-func TestClientReportsCancellationWithoutRequestDetails(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	c := &client{base: "http://127.0.0.1:1", ctx: ctx, token: "fake-session-token"}
-	err := c.do(http.MethodPost, "/api/v1/session?proof=fake-query-secret", "fake-request-body", nil)
-	const want = "server unreachable at http://127.0.0.1:1: context canceled"
-	if err == nil || err.Error() != want {
-		t.Fatalf("got %v, want %q", err, want)
-	}
-}
-
-// runtimeDir points XDG_RUNTIME_DIR at a new directory only this user can
-// write to, as the real one is: the agent refuses any other.
-func runtimeDir(t *testing.T) {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("XDG_RUNTIME_DIR", dir)
-}
-
-// setupVault starts a server on a new vault and an agent holding its identity.
-func setupVault(t *testing.T) (string, *store.Store, vault.Identity) {
-	t.Helper()
-	dir := t.TempDir()
-	st, err := store.Open(filepath.Join(dir, "data"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	id, _ := vault.GenerateIdentity()
-	wrapped, err := vault.WrapIdentity(id, "fake-master-123")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Init(wrapped, id.Recipient().String()); err != nil {
-		t.Fatal(err)
-	}
-	ts := httptest.NewServer(api.New(st, api.Options{}))
-	t.Cleanup(ts.Close)
-
-	runtimeDir(t)
-	l, err := agent.Listen(ts.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	done := make(chan struct{})
-	go func() { agent.Serve(l, id.String(), time.Minute); close(done) }()
-	t.Cleanup(func() { agent.Lock(ts.URL); <-done })
-	return ts.URL, st, id
-}
-
 func TestSetThenGet(t *testing.T) {
-	url, _, _ := setupVault(t)
+	url, _, _ := kftest.SetupVault(t)
 	var stderr bytes.Buffer
-	stdin := fileWith(t, "fake-passphrase-123\n")
-	if code := run([]string{"-server", url, "set", "fake-key", "-kind", "ssh-passphrase"}, stdin, fileWith(t, ""), &stderr); code != 0 {
+	stdin := kftest.FileWith(t, "fake-passphrase-123\n")
+	if code := run([]string{"-server", url, "set", "fake-key", "-kind", "ssh-passphrase"}, stdin, kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("set: exit %d: %s", code, stderr.String())
 	}
-	out := fileWith(t, "")
-	if code := run([]string{"-server", url, "get", "fake-key"}, fileWith(t, ""), out, &stderr); code != 0 {
+	out := kftest.FileWith(t, "")
+	if code := run([]string{"-server", url, "get", "fake-key"}, kftest.FileWith(t, ""), out, &stderr); code != 0 {
 		t.Fatalf("get: exit %d: %s", code, stderr.String())
 	}
 	got, _ := os.ReadFile(out.Name())
@@ -217,7 +129,7 @@ func item(t *testing.T, st *store.Store, id age.Identity, name string) (string, 
 }
 
 func TestMigrateThenSetKeepsFields(t *testing.T) {
-	url, st, id := setupVault(t)
+	url, st, id := kftest.SetupVault(t)
 	// A v1 item, as written before the v2 format.
 	ct, err := vault.Encrypt([]byte(`{"name":"fake-old","kind":"password","value":"fake-value-123","note":"fake-note"}`), id.Recipient())
 	if err != nil {
@@ -227,8 +139,8 @@ func TestMigrateThenSetKeepsFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer
-	out := fileWith(t, "")
-	if code := run([]string{"-server", url, "migrate"}, fileWith(t, ""), out, &stderr); code != 0 {
+	out := kftest.FileWith(t, "")
+	if code := run([]string{"-server", url, "migrate"}, kftest.FileWith(t, ""), out, &stderr); code != 0 {
 		t.Fatalf("migrate: exit %d: %s", code, stderr.String())
 	}
 	if got, _ := os.ReadFile(out.Name()); string(got) != "fake-old\tv1 password -> v2 login\n" {
@@ -237,7 +149,7 @@ func TestMigrateThenSetKeepsFields(t *testing.T) {
 	if etag, _ := item(t, st, id, "fake-old"); etag != store.ETag(ct) {
 		t.Fatal("the dry run wrote the item")
 	}
-	if code := run([]string{"-server", url, "migrate", "-apply"}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+	if code := run([]string{"-server", url, "migrate", "-apply"}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("migrate -apply: exit %d: %s", code, stderr.String())
 	}
 	_, it := item(t, st, id, "fake-old")
@@ -259,7 +171,7 @@ func TestMigrateThenSetKeepsFields(t *testing.T) {
 	if err := st.Put("00000000000000000000000000000001", ct2, etag); err != nil {
 		t.Fatal(err)
 	}
-	if code := run([]string{"-server", url, "set", "fake-old"}, fileWith(t, "fake-value-456\n"), fileWith(t, ""), &stderr); code != 0 {
+	if code := run([]string{"-server", url, "set", "fake-old"}, kftest.FileWith(t, "fake-value-456\n"), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("set: exit %d: %s", code, stderr.String())
 	}
 	_, it = item(t, st, id, "fake-old")
@@ -273,7 +185,7 @@ func TestMigrateThenSetKeepsFields(t *testing.T) {
 
 	// Flags do change what they name, and only that.
 	args := []string{"-server", url, "set", "fake-old", "-note", "", "-kind", "token"}
-	if code := run(args, fileWith(t, "fake-value-789\n"), fileWith(t, ""), &stderr); code != 0 {
+	if code := run(args, kftest.FileWith(t, "fake-value-789\n"), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("set with flags: exit %d: %s", code, stderr.String())
 	}
 	_, it = item(t, st, id, "fake-old")
@@ -283,10 +195,10 @@ func TestMigrateThenSetKeepsFields(t *testing.T) {
 }
 
 func TestSetKeepsEnvironment(t *testing.T) {
-	url, st, id := setupVault(t)
-	storeItem(t, url, vault.Item{Name: "fake-token", Kind: "token", Value: "fake-before", Environment: "prod"})
+	url, st, id := kftest.SetupVault(t)
+	kftest.StoreItem(t, url, vault.Item{Name: "fake-token", Kind: "token", Value: "fake-before", Environment: "prod"})
 	var stderr bytes.Buffer
-	if code := run([]string{"-server", url, "set", "fake-token"}, fileWith(t, "fake-after\n"), fileWith(t, ""), &stderr); code != 0 {
+	if code := run([]string{"-server", url, "set", "fake-token"}, kftest.FileWith(t, "fake-after\n"), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Fatalf("set: exit %d: %s", code, stderr.String())
 	}
 	if _, it := item(t, st, id, "fake-token"); it.Value != "fake-after" || it.Environment != "prod" || it.V != 5 {
@@ -294,52 +206,12 @@ func TestSetKeepsEnvironment(t *testing.T) {
 	}
 }
 
-func TestPlainHTTPIsOnlyAcceptedForLoopback(t *testing.T) {
-	// Refused before any network call; the accepted ones fail later, on a closed port.
-	for server, refused := range map[string]bool{
-		"http://192.0.2.10:8717": true,
-		"http://vault.example":   true,
-		"ftp://127.0.0.1":        true,
-		"http://127.0.0.1:1":     false,
-		"http://localhost:1":     false,
-		"http://[::1]:1":         false,
-		"https://127.0.0.1:1":    false,
-	} {
-		err := (&client{base: server}).do("GET", "/api/v1/status", nil, nil)
-		if got := err != nil && strings.Contains(err.Error(), "plain http"); got != refused {
-			t.Errorf("%s: refused = %v, want %v (error: %v)", server, got, refused, err)
-		}
-	}
-}
-
 func TestLocalCommandsIgnoreTheServerURL(t *testing.T) {
-	runtimeDir(t)
+	kftest.RuntimeDir(t)
 	t.Setenv("KEYFOLD_SERVER", "http://192.0.2.10:8717")
 	var stderr bytes.Buffer
-	if code := run([]string{"lock"}, fileWith(t, ""), fileWith(t, ""), &stderr); code != 0 {
+	if code := run([]string{"lock"}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
 		t.Errorf("kf lock: exit %d, stderr %q", code, stderr.String())
-	}
-}
-
-func TestRedirectIsNotFollowed(t *testing.T) {
-	var leaked string
-	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		leaked = r.Header.Get("Authorization") + r.Header.Get("X-TOTP-Code")
-	}))
-	t.Cleanup(elsewhere.Close)
-	hits := 0
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits++
-		http.Redirect(w, r, elsewhere.URL, http.StatusTemporaryRedirect)
-	}))
-	t.Cleanup(ts.Close)
-
-	c := &client{base: ts.URL, token: "fake-token", totp: "123456"}
-	if err := c.do("GET", "/api/v1/items", nil, nil); err == nil {
-		t.Error("a redirect answer was taken for a success")
-	}
-	if hits != 1 || leaked != "" {
-		t.Errorf("hits = %d, headers that reached the redirect target = %q", hits, leaked)
 	}
 }
 
@@ -352,8 +224,8 @@ func TestAgentStartErrorIsReported(t *testing.T) {
 	}
 	t.Setenv("XDG_RUNTIME_DIR", long) // past the Unix socket path limit
 	id, _ := vault.GenerateIdentity()
-	out := fileWith(t, "")
-	err := cmdAgent("https://vault.example.test", nil, fileWith(t, id.String()+"\n"), out)
+	out := kftest.FileWith(t, "")
+	err := cmdAgent("https://vault.example.test", nil, kftest.FileWith(t, id.String()+"\n"), out)
 	if err == nil {
 		t.Fatal("the agent started on a socket path past the limit")
 	}

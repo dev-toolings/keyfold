@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/dop251/goja"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // The MCP serves two tools: search describes the operations, execute runs
@@ -67,16 +67,16 @@ const executeDescription = "Run JavaScript in an isolated interpreter and return
 	"Globals: kf, whose functions search describes (they are synchronous; await works too), and console. An operation that fails throws an Error the script can catch. " +
 	"No file, network or process access, no require. A script stops after 30 seconds; the result and the logs are capped at 64 KiB. No function returns a secret value. "
 
-func addCodeModeTools(s *mcp.Server, o ops) {
-	mcp.AddTool(s, &mcp.Tool{
+func addCodeModeTools(s *sdk.Server, o ops) {
+	sdk.AddTool(s, &sdk.Tool{
 		Name:        "search",
 		Description: "Describe the functions an execute script can call on the kf object: name, TypeScript-like signature, description. Search first, then execute.",
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
-	}, func(_ context.Context, _ *mcp.CallToolRequest, in searchInput) (*mcp.CallToolResult, searchOutput, error) {
+		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
+	}, func(_ context.Context, _ *sdk.CallToolRequest, in searchInput) (*sdk.CallToolResult, searchOutput, error) {
 		return nil, searchOutput{Functions: searchAPI(o, in.Query)}, nil
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "execute", Description: executeDescription + o.requirement},
-		func(ctx context.Context, _ *mcp.CallToolRequest, in executeInput) (*mcp.CallToolResult, executeOutput, error) {
+	sdk.AddTool(s, &sdk.Tool{Name: "execute", Description: executeDescription + o.requirement},
+		func(ctx context.Context, _ *sdk.CallToolRequest, in executeInput) (*sdk.CallToolResult, executeOutput, error) {
 			out, err := execute(ctx, o, in.Code)
 			return nil, out, err
 		})

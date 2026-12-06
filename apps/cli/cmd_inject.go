@@ -4,6 +4,7 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"keyfold/internal/client"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -18,7 +19,7 @@ var placeholder = regexp.MustCompile(`\{\{\s*(kf://[^}]+?)\s*\}\}`)
 
 // cmdInject fills a template's placeholders. The output file is created 0600;
 // without -o the result goes to stdout, refused on a terminal.
-func cmdInject(c *client, args []string, stdout *os.File, stderr io.Writer) error {
+func cmdInject(c *client.Client, args []string, stdout *os.File, stderr io.Writer) error {
 	fs := flag.NewFlagSet("inject", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	in := fs.String("i", "", "template file")
@@ -36,15 +37,15 @@ func cmdInject(c *client, args []string, stdout *os.File, stderr io.Writer) erro
 	if err != nil {
 		return err
 	}
-	_, entries, err := c.open()
+	_, entries, err := c.Open()
 	if err != nil {
 		return err
 	}
-	defer c.logout()
+	defer c.Logout()
 	now := time.Now()
 	var firstErr error
 	result := placeholder.ReplaceAllFunc(tpl, func(m []byte) []byte {
-		v, err := resolve(entries, string(placeholder.FindSubmatch(m)[1]), now)
+		v, err := client.Resolve(entries, string(placeholder.FindSubmatch(m)[1]), now)
 		if err != nil && firstErr == nil {
 			firstErr = err
 		}

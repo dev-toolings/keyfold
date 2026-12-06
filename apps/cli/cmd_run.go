@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"keyfold/internal/client"
 	"os"
 	"os/exec"
 	"strings"
@@ -19,7 +20,7 @@ func (e *envFlags) Set(v string) error { *e = append(*e, v); return nil }
 
 // cmdRun starts a command with secrets in its environment. They never appear
 // in an argument list nor on disk. It returns the command's exit code.
-func cmdRun(c *client, args []string, stdin *os.File, stdout, stderr io.Writer) (int, error) {
+func cmdRun(c *client.Client, args []string, stdin *os.File, stdout, stderr io.Writer) (int, error) {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var envs envFlags
@@ -36,26 +37,26 @@ func cmdRun(c *client, args []string, stdin *os.File, stdout, stderr io.Writer) 
 		if !ok || k == "" {
 			return 0, fmt.Errorf("-env %q: want VAR=kf://name/field", e)
 		}
-		if _, _, err := parseRef(ref); err != nil {
+		if _, _, err := client.ParseRef(ref); err != nil {
 			return 0, err
 		}
 		refs[k] = ref
 	}
-	_, entries, err := c.open()
+	_, entries, err := c.Open()
 	if err != nil {
 		return 0, err
 	}
 	env := os.Environ()
 	now := time.Now()
 	for k, ref := range refs {
-		v, err := resolve(entries, ref, now)
+		v, err := client.Resolve(entries, ref, now)
 		if err != nil {
-			c.logout()
+			c.Logout()
 			return 0, err
 		}
 		env = append(env, k+"="+v)
 	}
-	c.logout() // the session is not needed while the command runs
+	c.Logout() // the session is not needed while the command runs
 
 	cmd := exec.Command(fs.Arg(0), fs.Args()[1:]...)
 	cmd.Env, cmd.Stdin, cmd.Stdout, cmd.Stderr = env, stdin, stdout, stderr

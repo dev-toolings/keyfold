@@ -14,6 +14,7 @@ import (
 	"filippo.io/age"
 	"golang.org/x/term"
 
+	"keyfold/internal/client"
 	"keyfold/internal/transfer"
 	"keyfold/internal/vault"
 )
@@ -23,7 +24,7 @@ const ageMagic = "age-encryption.org/v1\n"
 // cmdExport writes every item, decrypted, in a format another manager reads.
 // It must be told -encrypt (age with a passphrase) or -plaintext, and never
 // writes to a terminal.
-func cmdExport(c *client, args []string, stdin, stdout *os.File, stderr io.Writer) error {
+func cmdExport(c *client.Client, args []string, stdin, stdout *os.File, stderr io.Writer) error {
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	format := fs.String("format", "keyfold", "keyfold or bitwarden-json")
@@ -58,25 +59,25 @@ func cmdExport(c *client, args []string, stdin, stdout *os.File, stderr io.Write
 		sr.SetWorkFactor(vault.ScryptWorkFactor)
 		r = sr
 	}
-	_, entries, err := c.open()
+	_, entries, err := c.Open()
 	if err != nil {
 		return err
 	}
-	defer c.logout()
-	if err := c.whole(); err != nil { // never a file that passes for the whole vault
+	defer c.Logout()
+	if err := c.Whole(); err != nil { // never a file that passes for the whole vault
 		return err
 	}
 	items := make([]vault.Item, 0, len(entries))
 	attached := 0
 	for _, e := range entries {
-		it, _ := vault.Upgrade(e.item)
+		it, _ := vault.Upgrade(e.Item)
 		items = append(items, it)
 		attached += len(it.Attachments)
 	}
 	if *format == "keyfold" {
-		items = append(items, c.projects...)
-	} else if len(c.projects) > 0 {
-		fmt.Fprintf(stderr, "warning: %d project(s) require the Keyfold export format\n", len(c.projects))
+		items = append(items, c.Projects...)
+	} else if len(c.Projects) > 0 {
+		fmt.Fprintf(stderr, "warning: %d project(s) require the Keyfold export format\n", len(c.Projects))
 	}
 	if attached > 0 {
 		fmt.Fprintf(stderr, "warning: %d attachment(s) are not exported; download them from the web UI\n", attached)
@@ -105,7 +106,7 @@ func cmdExport(c *client, args []string, stdin, stdout *os.File, stderr io.Write
 // cmdImport adds the items of an export file. An identical import is skipped;
 // another name clash gets a " (2)" suffix.
 // An age file (from `export -encrypt`) asks for its passphrase.
-func cmdImport(c *client, args []string, stdout, stderr io.Writer) error {
+func cmdImport(c *client.Client, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("import", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	format := fs.String("format", "", strings.Join(transfer.Formats, ", "))
@@ -134,27 +135,27 @@ func cmdImport(c *client, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	id, entries, err := c.open()
+	id, entries, err := c.Open()
 	if err != nil {
 		return err
 	}
-	defer c.logout()
-	if err := c.whole(); err != nil { // an imported item may be one that cannot be read
+	defer c.Logout()
+	if err := c.Whole(); err != nil { // an imported item may be one that cannot be read
 		return err
 	}
-	items, projectDuplicates, err := prepareProjectImports(items, c.projects)
+	items, projectDuplicates, err := prepareProjectImports(items, c.Projects)
 	if err != nil {
 		return err
 	}
 	byName := make(map[string]vault.Item, len(entries)+len(items))
 	for _, e := range entries {
-		byName[e.item.Name] = e.item
+		byName[e.Item.Name] = e.Item
 	}
 	compareClassification := *format == "keyfold"
 	added, dups := 0, projectDuplicates
 	for _, it := range items {
 		if it.Kind == vault.ProjectKind {
-			if err := c.put(newEntry(), it, id.Recipient()); err != nil {
+			if err := c.Put(client.NewEntry(), it, id.Recipient()); err != nil {
 				return fmt.Errorf("%s: %w (%d item(s) imported before)", it.Name, err, added)
 			}
 			added++
@@ -178,7 +179,7 @@ func cmdImport(c *client, args []string, stdout, stderr io.Writer) error {
 			continue
 		}
 		it.Name = name
-		if err := c.put(newEntry(), it, id.Recipient()); err != nil {
+		if err := c.Put(client.NewEntry(), it, id.Recipient()); err != nil {
 			return fmt.Errorf("%s: %w (%d item(s) imported before)", it.Name, err, added)
 		}
 		byName[it.Name] = it

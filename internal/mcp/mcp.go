@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"cmp"
@@ -11,8 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"keyfold/internal/client"
 	"keyfold/internal/vault"
 	"keyfold/internal/version"
 )
@@ -94,15 +95,15 @@ const (
 )
 
 func listItems(ctx context.Context, base string) (listOutput, error) {
-	c := &client{base: base, ctx: ctx}
-	_, entries, err := c.open()
+	c := &client.Client{Base: base, Ctx: ctx}
+	_, entries, err := c.Open()
 	if err != nil {
 		return listOutput{}, err
 	}
-	defer c.logout()
-	out := listOutput{Items: []listedItem{}, Unreadable: append([]string{}, c.unreadable...)}
+	defer c.Logout()
+	out := listOutput{Items: []listedItem{}, Unreadable: append([]string{}, c.Unreadable...)}
 	for _, e := range entries {
-		it, _ := vault.Upgrade(e.item) // the kinds generateItem accepts
+		it, _ := vault.Upgrade(e.Item) // the kinds generateItem accepts
 		out.Items = append(out.Items, listedItem{
 			Name: it.Name, Kind: it.Kind, Project: it.Project, Environment: it.Environment,
 			CreatedAt: cmp.Or(it.CreatedAt, it.UpdatedAt), UpdatedAt: it.UpdatedAt,
@@ -113,23 +114,23 @@ func listItems(ctx context.Context, base string) (listOutput, error) {
 }
 
 func vaultHealth(ctx context.Context, base string) (healthOutput, error) {
-	c := &client{base: base, ctx: ctx}
-	_, entries, err := c.open()
+	c := &client.Client{Base: base, Ctx: ctx}
+	_, entries, err := c.Open()
 	if err != nil {
 		return healthOutput{}, err
 	}
-	defer c.logout()
+	defer c.Logout()
 	var out healthOutput
-	if err := c.do("GET", "/api/v1/health", nil, &out.Server); err != nil {
+	if err := c.Do("GET", "/api/v1/health", nil, &out.Server); err != nil {
 		return healthOutput{}, err
 	}
 	items := make([]vault.Item, 0, len(entries))
 	for _, e := range entries {
-		it, _ := vault.Upgrade(e.item)
+		it, _ := vault.Upgrade(e.Item)
 		items = append(items, it)
 	}
 	out.Vault = vault.ComputeHealth(items, time.Now())
-	out.Unreadable = append([]string{}, c.unreadable...)
+	out.Unreadable = append([]string{}, c.Unreadable...)
 	return out, nil
 }
 
@@ -151,21 +152,21 @@ func generateItem(ctx context.Context, base string, in generateInput) (generateO
 	if err != nil {
 		return generateOutput{}, err
 	}
-	c := &client{base: base, ctx: ctx}
-	id, entries, err := c.open()
+	c := &client.Client{Base: base, Ctx: ctx}
+	id, entries, err := c.Open()
 	if err != nil {
 		return generateOutput{}, err
 	}
-	defer c.logout()
-	if _, ok := find(entries, name); ok {
+	defer c.Logout()
+	if _, ok := client.Find(entries, name); ok {
 		return generateOutput{}, fmt.Errorf("an item named %q already exists", name)
 	}
-	if err := c.whole(); err != nil { // the name may be the one of an item that cannot be read
+	if err := c.Whole(); err != nil { // the name may be the one of an item that cannot be read
 		return generateOutput{}, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	it := vault.Item{V: vault.ItemVersion, Name: name, Kind: kind, Value: rand.Text(), CreatedAt: now, UpdatedAt: now}
-	if err := c.put(newEntry(), it, id.Recipient()); err != nil {
+	if err := c.Put(client.NewEntry(), it, id.Recipient()); err != nil {
 		return generateOutput{}, err
 	}
 	return generateOutput{Created: name, Kind: kind}, nil
@@ -205,14 +206,14 @@ func unlockedOps(base string) ops {
 
 // newMCPServer serves search and execute: a script reaches the operations of
 // o, whichever identity holds them.
-func newMCPServer(o ops) *mcp.Server {
-	s := mcp.NewServer(&mcp.Implementation{Name: "keyfold", Version: version.Version}, nil)
+func newMCPServer(o ops) *sdk.Server {
+	s := sdk.NewServer(&sdk.Implementation{Name: "keyfold", Version: version.Version}, nil)
 	addCodeModeTools(s, o)
 	return s
 }
 
-// cmdMCP serves search and execute over stdin and stdout until the client disconnects.
-func cmdMCP(c *client, args []string) error {
+// Run serves search and execute over stdin and stdout until the client disconnects.
+func Run(c *client.Client, args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	deposit := fs.Bool("deposit", false, "use the deposit key in $KEYFOLD_DEPOSIT_KEY: no unlock, new items wait for the owner's review, no value is ever read")
 	if err := fs.Parse(args); err != nil {
@@ -221,13 +222,13 @@ func cmdMCP(c *client, args []string) error {
 	if fs.NArg() != 0 {
 		return errors.New("usage: kf mcp [-deposit]")
 	}
-	o := unlockedOps(c.base)
+	o := unlockedOps(c.Base)
 	if *deposit {
 		k, err := depositKeyFromEnv()
 		if err != nil {
 			return err
 		}
-		o = depositOps(c.base, k)
+		o = depositOps(c.Base, k)
 	}
-	return newMCPServer(o).Run(context.Background(), &mcp.StdioTransport{})
+	return newMCPServer(o).Run(context.Background(), &sdk.StdioTransport{})
 }

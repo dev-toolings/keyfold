@@ -128,7 +128,7 @@ jobs:
               name="keyfold_${RELEASE_TAG}_${os}_${arch}"
               staging="$RUNNER_TEMP/$name"
               mkdir -p "$staging"
-              GOOS="$os" GOARCH="$arch" go build -ldflags "$ldflags" -o "$staging/kf" ./apps/kf
+              GOOS="$os" GOARCH="$arch" go build -ldflags "$ldflags" -o "$staging/kf" ./apps/cli
               cp LICENSE README.md CHANGELOG.md "$staging/"
               # The server store is Unix-only, and we only test the server on Linux.
               if [[ "$os" == linux ]]; then

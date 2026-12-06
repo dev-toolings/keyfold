@@ -59,13 +59,15 @@ The screenshots use a demo vault filled with fake items.
 
 ```text
 apps/server/     vault HTTP server
-apps/kf/        CLI and MCP server
+apps/cli/        kf CLI (commands)
 apps/web/        React web UI
 apps/site/       public product site (Next.js static export, French and English)
 packages/vault-core/  TypeScript crypto, API client, statistics, generator,
                       TOTP and breach check, shared by the TypeScript clients
 internal/        shared Go packages: vault, store, api, logger, agent,
-                 transfer (import and export formats), wordlist
+                 client (the Go clients' API client), mcp (the kf mcp
+                 server), transfer (import and export formats), wordlist,
+                 kftest (test helpers)
 internal/hosts/  host validation helpers, local requests and client addresses
 internal/version/ build version and commit
 packaging/       container, Compose example with Caddy, systemd units and backup timer
@@ -155,7 +157,7 @@ required on any other port), `KEYFOLD_SMTP_USER`, `KEYFOLD_SMTP_PASSWORD` and
 ## CLI
 
 ```sh
-go build -o bin/kf ./apps/kf
+go build -o bin/kf ./apps/cli
 ```
 
 The server URL comes from `-server`, then `KEYFOLD_SERVER`, then

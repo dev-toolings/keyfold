@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"keyfold/internal/client"
 	"keyfold/internal/vault"
 )
 
@@ -270,13 +271,13 @@ func importEnv(ctx context.Context, base string, in importInput) (importOutput, 
 		return importOutput{}, err
 	}
 
-	c := &client{base: base, ctx: ctx}
-	id, entries, err := c.open()
+	c := &client.Client{Base: base, Ctx: ctx}
+	id, entries, err := c.Open()
 	if err != nil {
 		return importOutput{}, err
 	}
-	defer c.logout()
-	if err := c.whole(); err != nil { // a name may be the one of an item that cannot be read
+	defer c.Logout()
+	if err := c.Whole(); err != nil { // a name may be the one of an item that cannot be read
 		return importOutput{}, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -285,18 +286,18 @@ func importEnv(ctx context.Context, base string, in importInput) (importOutput, 
 	for _, key := range env.keys {
 		r := importedKey{Key: key, Item: in.Source + "." + key}
 		value := env.values[key]
-		existing, exists := find(entries, r.Item)
+		existing, exists := client.Find(entries, r.Item)
 		switch {
 		case value == "":
 			r.Status = "missing"
-		case exists && existing.item.Value == value:
+		case exists && existing.Item.Value == value:
 			r.Status = "unchanged"
 		case exists:
 			r.Status = "conflict"
 		default:
-			e := newEntry()
-			e.item = env.item(r.Item, value, now)
-			if err := c.put(e, e.item, id.Recipient()); err != nil {
+			e := client.NewEntry()
+			e.Item = env.item(r.Item, value, now)
+			if err := c.Put(e, e.Item, id.Recipient()); err != nil {
 				return importOutput{}, fmt.Errorf("%s: %w (%d item(s) imported before)", r.Item, err, added)
 			}
 			entries = append(entries, e) // a key asked twice is then unchanged

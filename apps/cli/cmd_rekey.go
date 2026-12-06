@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"keyfold/internal/agent"
+	"keyfold/internal/client"
 	"keyfold/internal/store"
 	"keyfold/internal/vault"
 )
@@ -16,11 +17,11 @@ import (
 // cmdRekey converts the vault to a hybrid post-quantum key (ML-KEM-768 +
 // X25519). The server keeps the new identity, wrapped with the master
 // password, from the first step: an interrupted run resumes where it stopped.
-func cmdRekey(c *client, password func(string) (string, error), stderr io.Writer) error {
+func cmdRekey(c *client.Client, password func(string) (string, error), stderr io.Writer) error {
 	var st struct {
 		TOTP bool `json:"totp"`
 	}
-	if err := c.do("GET", "/api/v1/status", nil, &st); err != nil {
+	if err := c.Do("GET", "/api/v1/status", nil, &st); err != nil {
 		return err
 	}
 	pw, err := password("Master password: ")
@@ -28,7 +29,7 @@ func cmdRekey(c *client, password func(string) (string, error), stderr io.Writer
 		return err
 	}
 	if st.TOTP {
-		if c.totp, err = password("TOTP code: "); err != nil {
+		if c.TOTP, err = password("TOTP code: "); err != nil {
 			return err
 		}
 	}
@@ -37,8 +38,8 @@ func cmdRekey(c *client, password func(string) (string, error), stderr io.Writer
 		Recipient string       `json:"recipient"`
 		Rekey     *store.Rekey `json:"rekey"`
 	}
-	err = c.do("GET", "/api/v1/identity", nil, &resp)
-	c.totp = "" // single use
+	err = c.Do("GET", "/api/v1/identity", nil, &resp)
+	c.TOTP = "" // single use
 	if err != nil {
 		return err
 	}
@@ -74,17 +75,17 @@ func cmdRekey(c *client, password func(string) (string, error), stderr io.Writer
 	// On a layout 1 server, a crash inside the final swap leaves the challenge
 	// encrypted to the new recipient while identity.age still holds the old
 	// identity. A layout 2 server swaps both in one transaction.
-	if err := c.login(old); err != nil {
-		if err := c.login(next); err != nil {
+	if err := c.Login(old); err != nil {
+		if err := c.Login(next); err != nil {
 			return err
 		}
 	}
-	defer c.logout()
+	defer c.Logout()
 	if wrapped != nil {
 		var r struct {
 			Revoked int `json:"revokedDepositKeys"`
 		}
-		if err := c.do("POST", "/api/v1/rekey", store.Rekey{Identity: wrapped, Recipient: next.Recipient().String()}, &r); err != nil {
+		if err := c.Do("POST", "/api/v1/rekey", store.Rekey{Identity: wrapped, Recipient: next.Recipient().String()}, &r); err != nil {
 			return err
 		}
 		if r.Revoked > 0 {
@@ -95,19 +96,19 @@ func cmdRekey(c *client, password func(string) (string, error), stderr io.Writer
 	if err != nil {
 		return err
 	}
-	if err := c.do("POST", "/api/v1/rekey/finish", nil, nil); err != nil {
+	if err := c.Do("POST", "/api/v1/rekey/finish", nil, nil); err != nil {
 		return err
 	}
-	agent.Lock(c.base) // it serves the old identity
+	agent.Lock(c.Base) // it serves the old identity
 	fmt.Fprintf(stderr, "vault converted to a hybrid post-quantum key (%d item(s), %d attachment(s) re-encrypted); run kf unlock again on every device\n", items, blobs)
 	return nil
 }
 
 // reencryptAll moves every item and attachment the old identity still reads
 // to the new key. Files already on the new key are skipped.
-func reencryptAll(c *client, old, next vault.Identity) (items, blobs int, err error) {
+func reencryptAll(c *client.Client, old, next vault.Identity) (items, blobs int, err error) {
 	var entries []store.Entry
-	if err := c.do("GET", "/api/v1/items", nil, &entries); err != nil {
+	if err := c.Do("GET", "/api/v1/items", nil, &entries); err != nil {
 		return 0, 0, err
 	}
 	for _, e := range entries {
@@ -118,18 +119,18 @@ func reencryptAll(c *client, old, next vault.Identity) (items, blobs int, err er
 		if ct == nil {
 			continue
 		}
-		if err := c.doWith("PUT", "/api/v1/items/"+e.ID, http.Header{"If-Match": {e.ETag}}, map[string]any{"ciphertext": ct}, nil); err != nil {
+		if err := c.DoWith("PUT", "/api/v1/items/"+e.ID, http.Header{"If-Match": {e.ETag}}, map[string]any{"ciphertext": ct}, nil); err != nil {
 			return items, blobs, err
 		}
 		items++
 	}
 	var ids []string
-	if err := c.do("GET", "/api/v1/blobs", nil, &ids); err != nil {
+	if err := c.Do("GET", "/api/v1/blobs", nil, &ids); err != nil {
 		return items, blobs, err
 	}
 	for _, id := range ids {
 		var data []byte
-		if err := c.do("GET", "/api/v1/blobs/"+id, nil, &data); err != nil {
+		if err := c.Do("GET", "/api/v1/blobs/"+id, nil, &data); err != nil {
 			return items, blobs, err
 		}
 		ct, err := reencrypt(data, old, next)
@@ -139,7 +140,7 @@ func reencryptAll(c *client, old, next vault.Identity) (items, blobs int, err er
 		if ct == nil {
 			continue
 		}
-		if err := c.do("PUT", "/api/v1/blobs/"+id, ct, nil); err != nil {
+		if err := c.Do("PUT", "/api/v1/blobs/"+id, ct, nil); err != nil {
 			return items, blobs, err
 		}
 		blobs++

@@ -7,6 +7,7 @@ import (
 	"io"
 	"time"
 
+	"keyfold/internal/client"
 	"keyfold/internal/vault"
 )
 
@@ -39,16 +40,16 @@ func cmdGenerate(args []string, stdout, stderr io.Writer) error {
 }
 
 // cmdTOTP prints the current TOTP code of an item.
-func cmdTOTP(c *client, args []string, stdout io.Writer) error {
+func cmdTOTP(c *client.Client, args []string, stdout io.Writer) error {
 	if len(args) != 1 {
 		return errors.New("usage: kf totp <name>")
 	}
-	_, entries, err := c.open()
+	_, entries, err := c.Open()
 	if err != nil {
 		return err
 	}
-	defer c.logout()
-	code, err := resolve(entries, refScheme+args[0]+"/totp", time.Now())
+	defer c.Logout()
+	code, err := client.Resolve(entries, client.RefScheme+args[0]+"/totp", time.Now())
 	if err != nil {
 		return err
 	}

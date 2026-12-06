@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"keyfold/internal/client"
 	"keyfold/internal/vault"
 )
 
@@ -183,12 +184,12 @@ func pushEnv(ctx context.Context, base string, in pushInput) (pushOutput, error)
 	if len(in.Keys) == 0 {
 		return pushOutput{}, errors.New("keys is empty")
 	}
-	c := &client{base: base, ctx: ctx}
-	id, entries, err := c.open()
+	c := &client.Client{Base: base, Ctx: ctx}
+	id, entries, err := c.Open()
 	if err != nil {
 		return pushOutput{}, err
 	}
-	defer c.logout()
+	defer c.Logout()
 
 	data, err := runOnSource(ctx, src, "sh -c "+shellQuote(pushReadScript)+" sh "+shellQuote(src.Path), nil)
 	if err != nil {
@@ -210,22 +211,22 @@ func pushEnv(ctx context.Context, base string, in pushInput) (pushOutput, error)
 		}
 		out.Keys = append(out.Keys, r)
 		res := &out.Keys[len(out.Keys)-1]
-		e, ok := find(entries, r.Item)
+		e, ok := client.Find(entries, r.Item)
 		switch {
 		case !envName.MatchString(key):
 			res.Status, res.Reason = "refused", "key"
 			continue
-		case !ok || e.item.Value == "":
+		case !ok || e.Item.Value == "":
 			res.Status = "missing"
 			continue
-		case !slices.Contains(pushKinds, e.item.Kind):
+		case !slices.Contains(pushKinds, e.Item.Kind):
 			res.Status, res.Reason = "refused", "kind"
 			continue
-		case e.item.Environment != "" && src.Environment != "" && e.item.Environment != src.Environment:
+		case e.Item.Environment != "" && src.Environment != "" && e.Item.Environment != src.Environment:
 			res.Status, res.Reason = "refused", "environment"
 			continue
 		}
-		encoded, reason := encodeEnvValue(e.item.Value)
+		encoded, reason := encodeEnvValue(e.Item.Value)
 		if reason != "" {
 			res.Status, res.Reason = "refused", reason
 			continue
@@ -234,10 +235,10 @@ func pushEnv(ctx context.Context, base string, in pushInput) (pushOutput, error)
 		switch {
 		case !found:
 			res.Status = "added"
-		case current == e.item.Value:
+		case current == e.Item.Value:
 			res.Status = "unchanged"
 			continue
-		case slices.ContainsFunc(e.item.History, func(h vault.Revision) bool { return h.Value == current }):
+		case slices.ContainsFunc(e.Item.History, func(h vault.Revision) bool { return h.Value == current }):
 			res.Status = "updated"
 		default:
 			res.Status = "conflict"
@@ -256,14 +257,14 @@ func pushEnv(ctx context.Context, base string, in pushInput) (pushOutput, error)
 	// The values about to be replaced go to the vault first: if the write
 	// fails, a rerun finds them in the history and reports updated.
 	for name, value := range archive {
-		e, _ := find(entries, name)
-		it, _ := vault.Upgrade(e.item)
+		e, _ := client.Find(entries, name)
+		it, _ := vault.Upgrade(e.Item)
 		it.History = append([]vault.Revision{{Value: value, ChangedAt: now}}, it.History...)
 		if len(it.History) > vault.MaxHistory {
 			it.History = it.History[:vault.MaxHistory]
 		}
 		it.UpdatedAt = now
-		if err := c.put(e, it, id.Recipient()); err != nil {
+		if err := c.Put(e, it, id.Recipient()); err != nil {
 			return pushOutput{}, fmt.Errorf("%s: keeping the file value in its history: %w", name, err)
 		}
 	}

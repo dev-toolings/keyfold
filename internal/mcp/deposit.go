@@ -1,4 +1,4 @@
-package main
+package mcp
 
 import (
 	"context"
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"keyfold/internal/client"
 	"keyfold/internal/vault"
 )
 
@@ -59,13 +60,13 @@ func (k depositKey) depositID(name, value string) string {
 	return hex.EncodeToString(mac.Sum(nil)[:16])
 }
 
-func (k depositKey) client(ctx context.Context, base string) *client {
-	return &client{base: base, ctx: ctx, deposit: k.token}
+func (k depositKey) client(ctx context.Context, base string) *client.Client {
+	return &client.Client{Base: base, Ctx: ctx, Deposit: k.token}
 }
 
 // deposit encrypts it for the vault and deposits it under id. It reports
 // false when that deposit was already made.
-func (k depositKey) deposit(c *client, id string, it vault.Item) (bool, error) {
+func (k depositKey) deposit(c *client.Client, id string, it vault.Item) (bool, error) {
 	ct, err := vault.EncryptItem(it, k.recipient)
 	if err != nil {
 		return false, err
@@ -73,19 +74,19 @@ func (k depositKey) deposit(c *client, id string, it vault.Item) (bool, error) {
 	var out struct {
 		Status string `json:"status"`
 	}
-	if err := c.do("POST", "/api/v1/inbox", map[string]any{"id": id, "ciphertext": ct}, &out); err != nil {
+	if err := c.Do("POST", "/api/v1/inbox", map[string]any{"id": id, "ciphertext": ct}, &out); err != nil {
 		return false, err
 	}
 	return out.Status == "deposited", nil
 }
 
 // catalog returns the item names the web UI left for this key, and when.
-func (k depositKey) catalog(c *client) ([]listedItem, string, error) {
+func (k depositKey) catalog(c *client.Client) ([]listedItem, string, error) {
 	var r struct {
 		Ciphertext []byte    `json:"ciphertext"`
 		Updated    time.Time `json:"updated"`
 	}
-	if err := c.do("GET", "/api/v1/inbox/catalog", nil, &r); err != nil {
+	if err := c.Do("GET", "/api/v1/inbox/catalog", nil, &r); err != nil {
 		return nil, "", err
 	}
 	plain, err := vault.Decrypt(r.Ciphertext, k.identity)
@@ -138,7 +139,7 @@ func depositOps(base string, k depositKey) ops {
 			}
 			now := time.Now().UTC().Format(time.RFC3339)
 			it := vault.Item{V: vault.ItemVersion, Name: name, Kind: kind, Value: rand.Text(), CreatedAt: now, UpdatedAt: now}
-			if _, err := k.deposit(c, newEntry().id, it); err != nil {
+			if _, err := k.deposit(c, client.NewEntry().ID, it); err != nil {
 				return generateOutput{}, err
 			}
 			return generateOutput{Created: name, Kind: kind, Pending: true}, nil
