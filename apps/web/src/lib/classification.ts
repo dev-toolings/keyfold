@@ -1,4 +1,12 @@
-import { classificationKey, ENVIRONMENTS, type Entry, type Environment, type Item, type ProjectEntry } from "@/vault";
+import {
+  classificationKey,
+  ENVIRONMENTS,
+  type Entry,
+  type Environment,
+  type Item,
+  type Kind,
+  type ProjectEntry,
+} from "@/vault";
 
 export { classificationKey } from "@/vault";
 
@@ -72,6 +80,13 @@ export function matchesClassification(filters: ClassificationFilters) {
     );
 }
 
+// SSH keys and notes have their own views: "Sans projet" leaves them out.
+const UNASSIGNED_HIDDEN_KINDS: readonly Kind[] = ["ssh-key", "note"];
+
+function isUnassigned(item: Item) {
+  return !item.project?.trim() && !UNASSIGNED_HIDDEN_KINDS.includes(item.kind);
+}
+
 export function groupVaultProjects(entries: Entry[], projects: ProjectEntry[]) {
   const groups = new Map<string, { name: string; count: number; environments: Partial<Record<Environment, number>> }>();
   for (const { project } of projects) {
@@ -82,7 +97,7 @@ export function groupVaultProjects(entries: Entry[], projects: ProjectEntry[]) {
   for (const { item } of entries) {
     const name = item.project?.trim() ?? "";
     if (!name) {
-      unassigned++;
+      if (isUnassigned(item)) unassigned++;
       continue;
     }
     const key = classificationKey(name);
@@ -98,9 +113,10 @@ export function groupVaultProjects(entries: Entry[], projects: ProjectEntry[]) {
 
 export function entriesInVaultScope(entries: Entry[], scope: VaultScope) {
   if (scope.kind === "all") return entries;
-  const key = scope.kind === "project" ? classificationKey(scope.name) : "";
-  const environment = scope.kind === "project" ? scope.environment : undefined;
+  if (scope.kind !== "project") return entries.filter(({ item }) => isUnassigned(item));
+  const key = classificationKey(scope.name);
   return entries.filter(
-    ({ item }) => classificationKey(item.project ?? "") === key && (!environment || item.environment === environment),
+    ({ item }) =>
+      classificationKey(item.project ?? "") === key && (!scope.environment || item.environment === scope.environment),
   );
 }
