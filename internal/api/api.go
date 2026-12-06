@@ -79,11 +79,6 @@ type challenge struct {
 	expires time.Time
 }
 
-type sessionState struct {
-	lastUsed time.Time
-	expires  time.Time
-}
-
 type clientState struct {
 	windowEnd    time.Time
 	calls        int
@@ -105,8 +100,7 @@ type server struct {
 	initStore    func(identity []byte, recipient string) error // replaced by tests
 
 	mu          sync.Mutex
-	challenges  map[string]challenge
-	sessions    map[string]sessionState
+	challenges  map[string]challenge    // sessions live in the store: they outlive a restart
 	clients     map[string]*clientState // remote clients only
 	localClient clientState             // reserved for requests that pass hosts.Local
 
@@ -167,7 +161,7 @@ func newServer(st *store.Store) *server {
 	s := &server{
 		store: st, maxBlob: DefaultMaxBlob, now: time.Now, started: time.Now(),
 		initStore:  st.Init,
-		challenges: map[string]challenge{}, sessions: map[string]sessionState{}, clients: map[string]*clientState{},
+		challenges: map[string]challenge{}, clients: map[string]*clientState{},
 	}
 	if !st.Initialized() {
 		s.installToken = randomHex(16)
@@ -543,7 +537,12 @@ func (s *server) identity(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "Enable the second factor on the server machine first")
 		return
 	}
-	if t.Enabled && !s.liveSession(r) {
+	live, err := s.liveSession(r)
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	if t.Enabled && !live {
 		if code, msg := s.checkTOTP(w, r, t.Secret, r.Header.Get(totpHeader)); code != 0 {
 			fail(w, code, msg)
 			return
@@ -620,42 +619,38 @@ func (s *server) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	now := s.now()
 	c, ok := s.challenges[req.ID]
 	delete(s.challenges, req.ID) // single use, whatever the answer
+	s.mu.Unlock()
 	if !ok || now.After(c.expires) || subtle.ConstantTimeCompare(c.answer, req.Answer) != 1 {
 		fail(w, http.StatusUnauthorized, "challenge failed")
 		return
 	}
 	token := randomHex(32)
-	s.sessions[token] = sessionState{lastUsed: now, expires: now.Add(sessionMaxAge)}
+	if err := s.store.AddSession(tokenHash(token), now, now.Add(sessionMaxAge)); err != nil {
+		internalError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"token": token})
 }
 
 // liveSession reports whether r carries a live bearer token, and refreshes its idle timer.
-func (s *server) liveSession(r *http.Request) bool {
+func (s *server) liveSession(r *http.Request) (bool, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.now()
-	for k, session := range s.sessions {
-		if now.Sub(session.lastUsed) > sessionIdle || !now.Before(session.expires) {
-			delete(s.sessions, k)
-		}
+	if !ok || token == "" {
+		return false, nil
 	}
-	session, live := s.sessions[token]
-	if ok && live {
-		session.lastUsed = now
-		s.sessions[token] = session
-	}
-	return ok && live
+	return s.store.TouchSession(tokenHash(token), s.now(), sessionIdle)
 }
 
 // auth rejects requests without a live bearer token.
 func (s *server) auth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.liveSession(r) {
+		if live, err := s.liveSession(r); err != nil {
+			internalError(w, err)
+			return
+		} else if !live {
 			fail(w, http.StatusUnauthorized, "unauthorized")
 			return
 		}
@@ -908,9 +903,10 @@ func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) lock(w http.ResponseWriter, r *http.Request) {
 	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	s.mu.Lock()
-	delete(s.sessions, token)
-	s.mu.Unlock()
+	if err := s.store.DeleteSession(tokenHash(token)); err != nil {
+		internalError(w, err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -998,7 +994,7 @@ func (s *server) startRekey(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int{"revokedDepositKeys": revoked})
 }
 
-// finishRekey swaps the vault key, then closes every session: a client that
+// finishRekey swaps the vault key and closes every session: a client that
 // unlocked with the old identity must unlock again.
 func (s *server) finishRekey(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.FinishRekey(); errors.Is(err, store.ErrNotConverted) || errors.Is(err, store.ErrNoRekey) {
@@ -1008,9 +1004,6 @@ func (s *server) finishRekey(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	s.mu.Lock()
-	clear(s.sessions)
-	s.mu.Unlock()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1073,9 +1066,11 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	s.mu.Lock()
-	sessions := len(s.sessions)
-	s.mu.Unlock()
+	sessions, err := s.store.SessionCount()
+	if err != nil {
+		internalError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"api":            "v1",
 		"version":        version.Version,

@@ -30,7 +30,7 @@ func open(t *testing.T) (*Store, string) {
 }
 
 func TestItemsAreWrittenReadAndDeleted(t *testing.T) {
-	st, dir := open(t)
+	st, _ := open(t)
 	if err := st.Put(idA, []byte("fake-ciphertext-1"), ""); err != nil {
 		t.Fatal(err)
 	}
@@ -54,8 +54,8 @@ func TestItemsAreWrittenReadAndDeleted(t *testing.T) {
 	if err := st.Delete(idA, ""); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("Delete of a missing item: %v, want os.ErrNotExist", err)
 	}
-	if left, _ := filepath.Glob(filepath.Join(dir, "items", "*")); len(left) != 0 {
-		t.Errorf("files left in items/: %v", left)
+	if items, err := st.Items(); err != nil || len(items) != 0 {
+		t.Errorf("items left after Delete: %+v, %v", items, err)
 	}
 }
 
@@ -72,11 +72,10 @@ func TestFilesArePrivate(t *testing.T) {
 	}
 	for path, want := range map[string]os.FileMode{
 		"":                      0o700,
-		"items":                 0o700,
 		"blobs":                 0o700,
-		"identity.age":          0o600,
-		"recipient.txt":         0o600,
-		"items/" + idA + ".age": 0o600,
+		"keyfold.db":            0o600,
+		"keyfold.db-wal":        0o600,
+		"keyfold.db-shm":        0o600,
 		"blobs/" + idB + ".age": 0o600,
 	} {
 		info, err := os.Stat(filepath.Join(dir, path))
@@ -141,7 +140,7 @@ func TestLockRemovesTempFilesOfAKilledWriter(t *testing.T) {
 	if err := st.Put(idA, []byte("fake-ciphertext"), ""); err != nil {
 		t.Fatal(err)
 	}
-	for _, left := range []string{"items/.tmp-123", "blobs/.tmp-456", ".tmp-789"} {
+	for _, left := range []string{"blobs/.tmp-456", ".tmp-789"} {
 		if err := os.WriteFile(filepath.Join(dir, left), []byte("half written"), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +148,7 @@ func TestLockRemovesTempFilesOfAKilledWriter(t *testing.T) {
 	if err := st.Lock(); err != nil {
 		t.Fatal(err)
 	}
-	for _, left := range []string{"items/.tmp-123", "blobs/.tmp-456", ".tmp-789"} {
+	for _, left := range []string{"blobs/.tmp-456", ".tmp-789"} {
 		if _, err := os.Stat(filepath.Join(dir, left)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%s is still there: %v", left, err)
 		}
@@ -170,17 +169,17 @@ func TestLayoutVersion(t *testing.T) {
 	if err := st.Lock(); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(marker); err != nil || string(got) != "1\n" {
-		t.Fatalf("after Lock: version file = %q, %v; want %q", got, err, "1\n")
+	if got, err := os.ReadFile(marker); err != nil || string(got) != "2\n" {
+		t.Fatalf("after Lock: version file = %q, %v; want %q", got, err, "2\n")
 	}
 	if _, err := Open(dir); err != nil {
-		t.Errorf("Open of a layout 1 directory: %v", err)
+		t.Errorf("Open of a layout 2 directory: %v", err)
 	}
 
-	if err := os.WriteFile(marker, []byte("2\n"), 0o600); err != nil {
+	if err := os.WriteFile(marker, []byte("3\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "layout version 2") || !strings.Contains(err.Error(), "up to 1") {
+	if _, err := Open(dir); err == nil || !strings.Contains(err.Error(), "layout version 3") || !strings.Contains(err.Error(), "up to 2") {
 		t.Errorf("Open of a newer layout: %v, want a refusal naming both versions", err)
 	}
 }
@@ -207,7 +206,7 @@ func vaultWithContent(t *testing.T) (*Store, string) {
 	if err := st.Lock(); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "items", ".tmp-123"), []byte("half written"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "blobs", ".tmp-123"), []byte("half written"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return st, dir
@@ -254,6 +253,9 @@ func TestBackupThenRestoreGivesTheSameVault(t *testing.T) {
 		t.Errorf("restored identity = %q, %q, %v", id, rcpt, err)
 	}
 
+	if err := got.Close(); err != nil { // its -wal and -shm files go with it
+		t.Fatal(err)
+	}
 	var files []string
 	filepath.WalkDir(restored, func(path string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
@@ -265,7 +267,7 @@ func TestBackupThenRestoreGivesTheSameVault(t *testing.T) {
 		}
 		return nil
 	})
-	want := []string{"blobs/" + idA + ".age", "identity.age", "items/" + idA + ".age", "items/" + idB + ".age", "recipient.txt", "totp.json", "version"}
+	want := []string{"blobs/" + idA + ".age", "keyfold.db", "version"}
 	if strings.Join(files, " ") != strings.Join(want, " ") {
 		t.Errorf("restored files = %v, want %v (no temp file, no lock)", files, want)
 	}
@@ -338,12 +340,27 @@ func TestBackupNextToAWriterHoldsWholeFilesOnly(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if h.Name != "items/"+idA+".age" {
+			if h.Name != "keyfold.db" {
 				continue
 			}
-			got, _ := io.ReadAll(tr)
-			if !bytes.Equal(got, versions[0]) && !bytes.Equal(got, versions[1]) && string(got) != "fake-ciphertext-a" {
-				t.Fatalf("the archived item is none of the versions written: %d bytes", len(got))
+			got := filepath.Join(t.TempDir(), "keyfold.db")
+			if f, err := os.Create(got); err != nil {
+				t.Fatal(err)
+			} else {
+				io.Copy(f, tr)
+				f.Close()
+			}
+			copied, err := Open(filepath.Dir(got))
+			if err != nil {
+				t.Fatalf("the archived database does not open: %v", err)
+			}
+			items, err := copied.Items()
+			copied.Close()
+			if err != nil || len(items) != 2 {
+				t.Fatalf("the archived database holds %d items, %v", len(items), err)
+			}
+			if c := items[0].Ciphertext; !bytes.Equal(c, versions[0]) && !bytes.Equal(c, versions[1]) && string(c) != "fake-ciphertext-a" {
+				t.Fatalf("the archived item is none of the versions written: %d bytes", len(c))
 			}
 		}
 	}
@@ -438,7 +455,7 @@ func TestRestoreLeavesAloneWhatAppearsAtTheTarget(t *testing.T) {
 	}
 }
 
-func TestBackupListsItemsBeforeAttachmentsAndClosesTheArchive(t *testing.T) {
+func TestBackupListsTheDatabaseBeforeAttachmentsAndClosesTheArchive(t *testing.T) {
 	_, dir := vaultWithContent(t)
 	var archive bytes.Buffer
 	if err := Backup(dir, &archive); err != nil {
@@ -456,7 +473,7 @@ func TestBackupListsItemsBeforeAttachmentsAndClosesTheArchive(t *testing.T) {
 		}
 		names = append(names, h.Name)
 	}
-	want := []string{"version", "recipient.txt", "identity.age", "totp.json", "items/" + idA + ".age", "items/" + idB + ".age", "blobs/" + idA + ".age", "complete"}
+	want := []string{"version", "keyfold.db", "blobs/" + idA + ".age", "complete"}
 	if strings.Join(names, " ") != strings.Join(want, " ") {
 		t.Errorf("archive entries = %v, want %v", names, want)
 	}
@@ -468,7 +485,7 @@ func TestBackupRefusesALinkInTheVault(t *testing.T) {
 	if err := os.WriteFile(outside, []byte("not part of the vault"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(dir, "items", idB+".age")
+	link := filepath.Join(dir, "blobs", idA+".age")
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}
@@ -483,7 +500,7 @@ func TestBackupRefusesALinkInTheVault(t *testing.T) {
 
 func TestBackupDoesNotWaitOnANamedPipe(t *testing.T) {
 	_, dir := vaultWithContent(t)
-	pipe := filepath.Join(dir, "items", idB+".age")
+	pipe := filepath.Join(dir, "blobs", idA+".age")
 	if err := os.Remove(pipe); err != nil {
 		t.Fatal(err)
 	}

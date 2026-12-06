@@ -540,6 +540,32 @@ func TestNonLocalIdentityWithValidTOTP(t *testing.T) {
 	}
 }
 
+// A deployment restarts the server: an unlocked client must stay unlocked.
+func TestSessionSurvivesARestart(t *testing.T) {
+	ts, s, id, dir := setupServer(t)
+	token := login(t, ts, id)
+	ts.Close()
+	if err := s.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted := httptest.NewServer(newServer(st).handler())
+	t.Cleanup(restarted.Close)
+	if code := call(t, restarted, http.MethodGet, "/api/v1/items", token, nil, nil); code != http.StatusOK {
+		t.Fatalf("session after a restart: got %d, want 200", code)
+	}
+	db, err := os.ReadFile(filepath.Join(dir, "keyfold.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(db, []byte(token)) {
+		t.Fatal("the database holds the session token in clear")
+	}
+}
+
 func TestSessionMaximumLifetime(t *testing.T) {
 	ts, s, id, _ := setupServer(t)
 	started := time.Unix(1_800_000_000, 0)
@@ -557,11 +583,8 @@ func TestSessionMaximumLifetime(t *testing.T) {
 	if code := call(t, ts, http.MethodGet, "/api/v1/items", old, nil, nil); code != http.StatusUnauthorized {
 		t.Fatalf("active session past 12 hours: got %d, want 401", code)
 	}
-	s.mu.Lock()
-	_, retained := s.sessions[old]
-	s.mu.Unlock()
-	if retained {
-		t.Fatal("expired session was retained")
+	if n, err := s.store.SessionCount(); err != nil || n != 1 {
+		t.Fatalf("%d sessions stored (%v), want only the younger one: the expired session was retained", n, err)
 	}
 	if code := call(t, ts, http.MethodGet, "/api/v1/items", young, nil, nil); code != http.StatusOK {
 		t.Fatalf("younger session: got %d, want 200", code)

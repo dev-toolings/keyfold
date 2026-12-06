@@ -120,7 +120,7 @@ const security: DocPage = {
             {
               list: [
                 "Protected API routes require a session token. To obtain one, decrypt a random challenge with the vault identity.",
-                "A challenge expires after 60 seconds. A session expires after 15 minutes of inactivity or 12 hours from creation, whichever comes first. Challenges and sessions live in server memory and are lost on restart.",
+                "A challenge expires after 60 seconds. A session expires after 15 minutes of inactivity or 12 hours from creation, whichever comes first. Challenges live in server memory and are lost on restart. Sessions live in the server database, under the SHA-256 of their token, and survive a restart.",
                 "The web UI keeps the identity and token in memory only. It tries to clear a copied secret from the clipboard after 30 seconds.",
                 "The CLI agent receives the identity through a pipe, never argv or the environment, and serves it on a `0600` socket in a `0700` directory. It exits after its TTL or on `kf lock`.",
               ],
@@ -138,7 +138,7 @@ const security: DocPage = {
               list: [
                 "The server rejects reused TOTP time steps across all clients and keeps the last accepted step in memory. After a restart, a code can be accepted again if it is still within the accepted window.",
                 "Five wrong or replayed codes in a row lock TOTP checks for that client for 15 minutes. Each remote IP also has one budget of 60 calls per minute across status, vault creation, identity download, challenge and session routes. Direct loopback requests have a separate TOTP limit and are exempt from the call limit.",
-                "The TOTP secret is stored in clear in `data/totp.json` (mode 0600), because the server must read it alone. TOTP does not protect a stolen disk.",
+                "The TOTP secret is stored in clear in the database `data/keyfold.db` (mode 0600), because the server must read it alone. TOTP does not protect a stolen disk.",
                 "Phone lost: run `keyfold-server -disable-totp -data ./data` on the server machine.",
               ],
             },
@@ -225,7 +225,7 @@ const security: DocPage = {
             {
               list: [
                 "Les routes protégées de l'API exigent un jeton de session. Pour l'obtenir, déchiffrez un défi aléatoire avec l'identité du coffre.",
-                "Un défi expire après 60 secondes. Une session expire après 15 minutes d'inactivité ou 12 heures après sa création, au premier des deux délais. Les défis et les sessions sont gardés en mémoire et disparaissent au redémarrage du serveur.",
+                "Un défi expire après 60 secondes. Une session expire après 15 minutes d'inactivité ou 12 heures après sa création, au premier des deux délais. Les défis sont gardés en mémoire et disparaissent au redémarrage du serveur. Les sessions sont gardées dans la base du serveur, sous l'empreinte SHA-256 de leur jeton, et survivent à un redémarrage.",
                 "L'interface web garde l'identité et le jeton en mémoire seulement. Elle tente d'effacer un secret copié du presse-papiers après 30 secondes.",
                 "L'agent de la CLI reçoit l'identité par un tube, jamais par argv ni par l'environnement, et la sert sur un socket `0600` dans un dossier `0700`. Il s'arrête à la fin de sa durée de vie ou sur `kf lock`.",
               ],
@@ -243,7 +243,7 @@ const security: DocPage = {
               list: [
                 "Le serveur refuse de réutiliser un créneau TOTP, tous clients confondus, et garde en mémoire le dernier créneau accepté. Après un redémarrage, un code peut être accepté à nouveau s'il est encore dans la fenêtre admise.",
                 "Cinq codes incorrects ou rejoués d'affilée bloquent les vérifications TOTP de ce client pendant 15 minutes. Chaque adresse IP distante dispose aussi de 60 appels par minute au total pour l'état du coffre, sa création, le téléchargement de l'identité, le défi et la session. Les requêtes directes en boucle locale ont une limite TOTP distincte et sont exemptées de la limite d'appels.",
-                "Le secret TOTP est stocké en clair dans `data/totp.json` (mode 0600), car le serveur doit pouvoir le lire seul. Le TOTP ne protège pas un disque volé.",
+                "Le secret TOTP est stocké en clair dans la base `data/keyfold.db` (mode 0600), car le serveur doit pouvoir le lire seul. Le TOTP ne protège pas un disque volé.",
                 "Téléphone perdu : lancez `keyfold-server -disable-totp -data ./data` sur la machine du serveur.",
               ],
             },
@@ -820,7 +820,7 @@ const selfHosting: DocPage = {
             },
             { code: 'docker compose -f packaging/compose.yml exec -T vault rm -f "$staged_archive"' },
             {
-              p: "The archive contains the encrypted identity, items and attachments, plus the public recipient, the layout version and `totp.json` in clear if TOTP is configured. An online backup reads whole files, but a concurrent attachment deletion can leave an archived item missing its attachment. Pause writes while backing up before an update. Copy archives regularly to storage off the machine with restricted access.",
+              p: "The archive contains the encrypted identity, items and attachments, plus the public recipient, the layout version and the TOTP secret in clear if TOTP is configured. An online backup reads a consistent copy of the database and whole attachment files, but a concurrent attachment deletion can leave an archived item missing its attachment. Pause writes while backing up before an update. Copy archives regularly to storage off the machine with restricted access.",
             },
             {
               p: "For a host installation, set up the kit's systemd timer from the directory that contains `packaging/`.",
@@ -865,7 +865,7 @@ const selfHosting: DocPage = {
               list: [
                 "One user and one vault. Keyfold has a web UI and CLI. There is no browser extension or mobile app.",
                 "The server is Unix-only and tested on Linux. It serves plain HTTP to the HTTPS proxy.",
-                "The TOTP secret is stored in clear in `totp.json` on disk and in backups. Protect both.",
+                "The TOTP secret is stored in clear in `keyfold.db` on disk and in backups. Protect both.",
                 "Remote rate limits use the full client IP address, including for IPv6. The proxy must preserve `Host` and append the client IP to `X-Forwarded-For`. Keyfold uses the last address in that header when the proxy connects over loopback.",
               ],
             },
@@ -1013,7 +1013,7 @@ const selfHosting: DocPage = {
             },
             { code: 'docker compose -f packaging/compose.yml exec -T vault rm -f "$staged_archive"' },
             {
-              p: "L'archive contient l'identité, les éléments et les pièces jointes chiffrés, ainsi que le destinataire public, la version du format de stockage et `totp.json` en clair si le TOTP est configuré. Une sauvegarde à chaud lit des fichiers entiers, mais si une pièce jointe est supprimée en même temps, elle peut manquer à un élément archivé. Suspendez les écritures pendant la sauvegarde qui précède une mise à jour. Copiez régulièrement les archives ailleurs que sur la machine, dans un espace de stockage à accès restreint.",
+              p: "L'archive contient l'identité, les éléments et les pièces jointes chiffrés, ainsi que le destinataire public, la version du format de stockage et le secret TOTP en clair si le TOTP est configuré. Une sauvegarde à chaud lit une copie cohérente de la base et des pièces jointes entières, mais si une pièce jointe est supprimée en même temps, elle peut manquer à un élément archivé. Suspendez les écritures pendant la sauvegarde qui précède une mise à jour. Copiez régulièrement les archives ailleurs que sur la machine, dans un espace de stockage à accès restreint.",
             },
             {
               p: "Pour une installation sur l'hôte, installez le minuteur systemd du kit depuis le dossier qui contient `packaging/`.",
@@ -1058,7 +1058,7 @@ const selfHosting: DocPage = {
               list: [
                 "Un utilisateur et un coffre. Keyfold propose une interface web et une ligne de commande. Il n'y a ni extension de navigateur ni application mobile.",
                 "Le serveur fonctionne uniquement sous Unix et est testé sous Linux. Il répond en HTTP en clair au proxy HTTPS.",
-                "Le secret TOTP est conservé en clair dans `totp.json` sur le disque et dans les sauvegardes. Protégez les deux.",
+                "Le secret TOTP est conservé en clair dans `keyfold.db` sur le disque et dans les sauvegardes. Protégez les deux.",
                 "Les limites de requêtes à distance s'appliquent à l'adresse IP cliente complète, y compris en IPv6. Le proxy doit conserver `Host` et ajouter l'adresse IP du client à la fin de `X-Forwarded-For`. Keyfold utilise la dernière adresse de cet en-tête quand le proxy se connecte en boucle locale.",
               ],
             },

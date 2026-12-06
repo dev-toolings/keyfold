@@ -1,15 +1,8 @@
 package store
 
 import (
-	"bytes"
-	"cmp"
-	"encoding/json"
+	"database/sql"
 	"errors"
-	"fmt"
-	"os"
-	"path/filepath"
-	"slices"
-	"strings"
 	"time"
 )
 
@@ -18,13 +11,8 @@ import (
 // until the owner's client accepts them. A deposit key can also read the
 // catalog the owner's client leaves for it: item names, never values.
 //
-// Layout, in depositsDir: keys.json, <key id>.<deposit id>.age and
-// <key id>.catalog.age.
+// Revoking a key deletes its deposits and catalog with it: the tables cascade.
 const (
-	depositsDir     = "deposits"
-	depositKeysFile = "keys.json"
-	catalogName     = "catalog"
-
 	// MaxDepositKeys bounds the keys an owner can create.
 	MaxDepositKeys = 20
 	// MaxDepositsPerKey bounds the deposits waiting under one key.
@@ -58,38 +46,44 @@ type Deposit struct {
 	Created    time.Time
 }
 
-func (s *Store) depositPath(name string) string {
-	return filepath.Join(s.dir, depositsDir, name)
-}
-
 // DepositKeys returns the deposit keys, oldest first.
 func (s *Store) DepositKeys() ([]DepositKey, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.depositKeys()
+	return depositKeys(s.db)
 }
 
-func (s *Store) depositKeys() ([]DepositKey, error) {
-	data, err := os.ReadFile(s.depositPath(depositKeysFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return []DepositKey{}, nil
-	}
+func depositKeys(q querier) ([]DepositKey, error) {
+	rows, err := q.Query(`SELECT id, name, token_hash, recipient, created FROM deposit_keys ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}
-	var keys []DepositKey
-	if err := json.Unmarshal(data, &keys); err != nil {
-		return nil, fmt.Errorf("%s: %w", depositKeysFile, err)
+	defer rows.Close()
+	keys := []DepositKey{}
+	for rows.Next() {
+		var k DepositKey
+		var created int64
+		if err := rows.Scan(&k.ID, &k.Name, &k.TokenHash, &k.Recipient, &created); err != nil {
+			return nil, err
+		}
+		k.Created = time.Unix(0, created).UTC()
+		keys = append(keys, k)
 	}
-	return keys, nil
+	return keys, rows.Err()
 }
 
-func (s *Store) writeDepositKeys(keys []DepositKey) error {
-	data, err := json.Marshal(keys)
-	if err != nil {
-		return err
+func insertDepositKey(q querier, k DepositKey) error {
+	_, err := q.Exec(`INSERT INTO deposit_keys (id, name, token_hash, recipient, created) VALUES (?, ?, ?, ?, ?)`,
+		k.ID, k.Name, k.TokenHash, k.Recipient, k.Created.UnixNano())
+	return err
+}
+
+// depositKeyExists reports whether the key id is stored.
+func depositKeyExists(q querier, id string) (bool, error) {
+	var one int
+	err := q.QueryRow(`SELECT 1 FROM deposit_keys WHERE id = ?`, id).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
 	}
-	return writeAtomic(s.depositPath(depositKeysFile), bytes.NewReader(data))
+	return err == nil, err
 }
 
 // AddDepositKey stores a new key. k.ID must be valid and unused.
@@ -97,56 +91,37 @@ func (s *Store) AddDepositKey(k DepositKey) error {
 	if !ValidID(k.ID) {
 		return errors.New("invalid deposit key id")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// A key made now would pin the recipient the conversion replaces.
-	if k, err := s.PendingRekey(); err != nil {
-		return err
-	} else if k != nil {
-		return ErrRekeyPending
-	}
-	keys, err := s.depositKeys()
-	if err != nil {
-		return err
-	}
-	if len(keys) >= MaxDepositKeys {
-		return ErrDepositKeyQuota
-	}
-	if slices.ContainsFunc(keys, func(o DepositKey) bool { return o.ID == k.ID }) {
-		return errors.New("deposit key id already used")
-	}
-	return s.writeDepositKeys(append(keys, k))
+	return s.write(func(tx *sql.Tx) error {
+		// A key made now would pin the recipient the conversion replaces.
+		if k, err := pendingRekey(tx); err != nil {
+			return err
+		} else if k != nil {
+			return ErrRekeyPending
+		}
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM deposit_keys`).Scan(&n); err != nil {
+			return err
+		}
+		if n >= MaxDepositKeys {
+			return ErrDepositKeyQuota
+		}
+		if used, err := depositKeyExists(tx, k.ID); err != nil {
+			return err
+		} else if used {
+			return errors.New("deposit key id already used")
+		}
+		return insertDepositKey(tx, k)
+	})
 }
 
-// RemoveDepositKey revokes a key and deletes its deposits and catalog. The key
-// goes first: a retry after a failure finishes the cleanup, and no request
-// authenticates with it in between.
+// RemoveDepositKey revokes a key and deletes its deposits and catalog, in one
+// transaction. Removing a missing key is not an error.
 func (s *Store) RemoveDepositKey(id string) error {
 	if !ValidID(id) {
 		return errors.New("invalid deposit key id")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	keys, err := s.depositKeys()
-	if err != nil {
-		return err
-	}
-	kept := slices.DeleteFunc(slices.Clone(keys), func(k DepositKey) bool { return k.ID == id })
-	if len(kept) != len(keys) {
-		if err := s.writeDepositKeys(kept); err != nil {
-			return err
-		}
-	}
-	files, err := filepath.Glob(s.depositPath(id + ".*.age"))
-	if err != nil {
-		return err
-	}
-	for _, f := range files {
-		if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-	}
-	return syncDir(filepath.Join(s.dir, depositsDir))
+	_, err := s.db.Exec(`DELETE FROM deposit_keys WHERE id = ?`, id)
+	return err
 }
 
 // PutDeposit stores a deposit under keyID. It never overwrites: a deposit id
@@ -156,79 +131,62 @@ func (s *Store) PutDeposit(keyID, id string, ciphertext []byte) (bool, error) {
 	if !ValidID(keyID) || !ValidID(id) {
 		return false, errors.New("invalid deposit id")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// Checked under the lock RemoveDepositKey takes: a request authenticated
-	// just before a revocation cannot write after it.
-	keys, err := s.depositKeys()
-	if err != nil {
-		return false, err
-	}
-	if !slices.ContainsFunc(keys, func(k DepositKey) bool { return k.ID == keyID }) {
-		return false, ErrNoDepositKey
-	}
-	path := s.depositPath(keyID + "." + id + ".age")
-	if _, err := os.Lstat(path); err == nil {
-		return false, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return false, err
-	}
-	waiting, err := filepath.Glob(s.depositPath(keyID + ".*.age"))
-	if err != nil {
-		return false, err
-	}
-	if n := len(waiting) - countCatalog(waiting); n >= MaxDepositsPerKey {
-		return false, ErrDepositQuota
-	}
-	if err := writeAtomic(path, bytes.NewReader(ciphertext)); err != nil {
-		return false, err
-	}
-	return true, nil
+	stored := false
+	err := s.write(func(tx *sql.Tx) error {
+		// Checked in the transaction RemoveDepositKey also writes in: a request
+		// authenticated just before a revocation cannot write after it.
+		if ok, err := depositKeyExists(tx, keyID); err != nil {
+			return err
+		} else if !ok {
+			return ErrNoDepositKey
+		}
+		var one int
+		if err := tx.QueryRow(`SELECT 1 FROM deposits WHERE key_id = ? AND id = ?`, keyID, id).Scan(&one); err == nil {
+			return nil
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var n int
+		if err := tx.QueryRow(`SELECT count(*) FROM deposits WHERE key_id = ?`, keyID).Scan(&n); err != nil {
+			return err
+		}
+		if n >= MaxDepositsPerKey {
+			return ErrDepositQuota
+		}
+		if err := insertDeposit(tx, Deposit{KeyID: keyID, ID: id, Ciphertext: ciphertext, Created: time.Now()}); err != nil {
+			return err
+		}
+		stored = true
+		return nil
+	})
+	return stored, err
 }
 
-func countCatalog(files []string) int {
-	n := 0
-	for _, f := range files {
-		if strings.HasSuffix(f, "."+catalogName+".age") {
-			n++
-		}
-	}
-	return n
+func insertDeposit(q querier, d Deposit) error {
+	_, err := q.Exec(`INSERT INTO deposits (key_id, id, ciphertext, created) VALUES (?, ?, ?, ?)`,
+		d.KeyID, d.ID, d.Ciphertext, d.Created.UnixNano())
+	return err
 }
 
 // Deposits returns every deposit waiting for review, oldest first, then by
 // key and id: two clients that move them at once take them in the same order.
 func (s *Store) Deposits() ([]Deposit, error) {
-	files, err := filepath.Glob(s.depositPath("*.*.age"))
+	rows, err := s.db.Query(`SELECT key_id, id, ciphertext, created FROM deposits ORDER BY created, key_id, id`)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	out := []Deposit{}
-	for _, f := range files {
-		keyID, id, ok := strings.Cut(strings.TrimSuffix(filepath.Base(f), ".age"), ".")
-		if !ok || !ValidID(keyID) || !ValidID(id) {
-			continue // the catalogs
-		}
-		info, err := os.Stat(f)
-		if errors.Is(err, os.ErrNotExist) {
-			continue // accepted or rejected since the listing
-		}
-		if err != nil {
+	for rows.Next() {
+		var d Deposit
+		var created int64
+		if err := rows.Scan(&d.KeyID, &d.ID, &d.Ciphertext, &created); err != nil {
 			return nil, err
 		}
-		data, err := os.ReadFile(f)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, Deposit{KeyID: keyID, ID: id, Ciphertext: data, Created: info.ModTime().UTC()})
+		d.Created = time.Unix(0, created).UTC()
+		out = append(out, d)
 	}
-	slices.SortFunc(out, func(a, b Deposit) int {
-		return cmp.Or(a.Created.Compare(b.Created), strings.Compare(a.KeyID, b.KeyID), strings.Compare(a.ID, b.ID))
-	})
-	return out, nil
+	return out, rows.Err()
 }
 
 // DeleteDeposit removes a deposit. A missing one is not an error: accepting a
@@ -237,10 +195,7 @@ func (s *Store) DeleteDeposit(keyID, id string) error {
 	if !ValidID(keyID) || !ValidID(id) {
 		return errors.New("invalid deposit id")
 	}
-	err := remove(s.depositPath(keyID + "." + id + ".age"))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
+	_, err := s.db.Exec(`DELETE FROM deposits WHERE key_id = ? AND id = ?`, keyID, id)
 	return err
 }
 
@@ -249,16 +204,21 @@ func (s *Store) PutCatalog(keyID string, ciphertext []byte) error {
 	if !ValidID(keyID) {
 		return errors.New("invalid deposit key id")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	keys, err := s.depositKeys()
-	if err != nil {
-		return err
-	}
-	if !slices.ContainsFunc(keys, func(k DepositKey) bool { return k.ID == keyID }) {
-		return ErrNoDepositKey
-	}
-	return writeAtomic(s.depositPath(keyID+"."+catalogName+".age"), bytes.NewReader(ciphertext))
+	return s.write(func(tx *sql.Tx) error {
+		if ok, err := depositKeyExists(tx, keyID); err != nil {
+			return err
+		} else if !ok {
+			return ErrNoDepositKey
+		}
+		return putCatalog(tx, keyID, ciphertext, time.Now())
+	})
+}
+
+func putCatalog(q querier, keyID string, ciphertext []byte, updated time.Time) error {
+	_, err := q.Exec(`INSERT INTO catalogs (key_id, ciphertext, updated) VALUES (?, ?, ?)
+		ON CONFLICT (key_id) DO UPDATE SET ciphertext = excluded.ciphertext, updated = excluded.updated`,
+		keyID, ciphertext, updated.UnixNano())
+	return err
 }
 
 // Catalog returns the catalog of a key and when it was written. A key whose
@@ -267,11 +227,11 @@ func (s *Store) Catalog(keyID string) ([]byte, time.Time, error) {
 	if !ValidID(keyID) {
 		return nil, time.Time{}, errors.New("invalid deposit key id")
 	}
-	path := s.depositPath(keyID + "." + catalogName + ".age")
-	info, err := os.Stat(path)
+	var c []byte
+	var updated int64
+	err := s.db.QueryRow(`SELECT ciphertext, updated FROM catalogs WHERE key_id = ?`, keyID).Scan(&c, &updated)
 	if err != nil {
-		return nil, time.Time{}, err
+		return nil, time.Time{}, notExist(err)
 	}
-	data, err := os.ReadFile(path)
-	return data, info.ModTime().UTC(), err
+	return c, time.Unix(0, updated).UTC(), nil
 }

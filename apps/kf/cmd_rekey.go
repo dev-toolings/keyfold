@@ -71,8 +71,9 @@ func cmdRekey(c *client, password func(string) (string, error), stderr io.Writer
 			return err
 		}
 	}
-	// A crash inside the final swap leaves the challenge encrypted to the new
-	// recipient while identity.age still holds the old identity.
+	// On a layout 1 server, a crash inside the final swap leaves the challenge
+	// encrypted to the new recipient while identity.age still holds the old
+	// identity. A layout 2 server swaps both in one transaction.
 	if err := c.login(old); err != nil {
 		if err := c.login(next); err != nil {
 			return err

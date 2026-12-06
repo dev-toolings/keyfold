@@ -1,38 +1,84 @@
-// Package store keeps the vault files on disk. It only handles ciphertext.
+// Package store keeps the vault on disk: a SQLite database for the vault state
+// and one file per attachment. It only handles ciphertext.
 package store
 
 import (
-	"bytes"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 
 	"golang.org/x/sys/unix"
+	_ "modernc.org/sqlite"
 )
 
 const (
-	identityFile  = "identity.age"
-	recipientFile = "recipient.txt"
-	totpFile      = "totp.json"
-	itemsDir      = "items"
-	blobsDir      = "blobs"
-	versionFile   = "version"
-	lockFile      = ".lock"
-	tmpPattern    = ".tmp-*"
+	dbFile      = "keyfold.db"
+	blobsDir    = "blobs"
+	versionFile = "version"
+	lockFile    = ".lock"
+	tmpPattern  = ".tmp-*"
 
 	// Layout is the version of the data directory layout this code reads and
-	// writes: the file names above. Items carry their own format version.
-	Layout = 1
+	// writes: the database and the blobs directory. Layout 1 kept every record
+	// in its own file; Lock imports it (see legacy.go).
+	Layout = 2
 )
+
+// Names of the settings rows: the vault's single values.
+const (
+	settingIdentity  = "identity"
+	settingRecipient = "recipient"
+	settingTOTP      = "totp"
+	settingRekey     = "rekey"
+)
+
+// schema creates the tables of a new database. Times are Unix nanoseconds.
+// Sessions are keyed by the SHA-256 of their token, deposit keys by the one of
+// theirs: the database never holds a secret a reader could replay.
+const schema = `
+CREATE TABLE IF NOT EXISTS settings (
+	name  TEXT PRIMARY KEY,
+	value BLOB NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS items (
+	id         TEXT PRIMARY KEY,
+	ciphertext BLOB NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS deposit_keys (
+	id         TEXT PRIMARY KEY,
+	name       TEXT NOT NULL,
+	token_hash TEXT NOT NULL,
+	recipient  TEXT NOT NULL,
+	created    INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS deposits (
+	key_id     TEXT NOT NULL REFERENCES deposit_keys (id) ON DELETE CASCADE,
+	id         TEXT NOT NULL,
+	ciphertext BLOB NOT NULL,
+	created    INTEGER NOT NULL,
+	PRIMARY KEY (key_id, id)
+) STRICT;
+CREATE TABLE IF NOT EXISTS catalogs (
+	key_id     TEXT PRIMARY KEY REFERENCES deposit_keys (id) ON DELETE CASCADE,
+	ciphertext BLOB NOT NULL,
+	updated    INTEGER NOT NULL
+) STRICT;
+CREATE TABLE IF NOT EXISTS sessions (
+	token_hash TEXT PRIMARY KEY,
+	last_used  INTEGER NOT NULL,
+	expires    INTEGER NOT NULL
+) STRICT;
+`
 
 var idPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
@@ -42,11 +88,19 @@ func ValidID(id string) bool { return idPattern.MatchString(id) }
 // ErrConflict is returned by Put when the item changed since the caller read it.
 var ErrConflict = errors.New("item changed since it was read")
 
-// Store is a vault data directory.
+// Store is a vault data directory. Its database has one connection: every
+// transaction runs alone, which makes each compare-and-write atomic.
 type Store struct {
 	dir  string
-	mu   sync.Mutex // makes Put's compare-and-write atomic
-	lock *os.File   // held open by Lock for the life of the process
+	db   *sql.DB
+	lock *os.File // held open by Lock for the life of the process
+}
+
+// querier is a *sql.DB or a *sql.Tx.
+type querier interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
 }
 
 // Entry is one encrypted item. ETag identifies this version of the ciphertext.
@@ -62,11 +116,11 @@ func ETag(ciphertext []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// Open creates the data directory layout if needed, and refuses a directory
-// written by a newer layout than this code knows. A directory without a
-// version file predates it and is layout 1: Lock writes the file.
+// Open creates the data directory and its database if needed, and refuses a
+// directory written by a newer layout than this code knows. A directory
+// without a version file predates it and is layout 1: Lock imports it.
 func Open(dir string) (*Store, error) {
-	for _, d := range []string{dir, filepath.Join(dir, itemsDir), filepath.Join(dir, blobsDir), filepath.Join(dir, depositsDir)} {
+	for _, d := range []string{dir, filepath.Join(dir, blobsDir)} {
 		if err := os.MkdirAll(d, 0o700); err != nil {
 			return nil, err
 		}
@@ -74,31 +128,105 @@ func Open(dir string) (*Store, error) {
 			return nil, err
 		}
 	}
-	path := filepath.Join(dir, versionFile)
-	data, err := os.ReadFile(path)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := checkLayout(dir); err != nil {
 		return nil, err
 	}
-	if err == nil {
-		v, err := strconv.Atoi(strings.TrimSpace(string(data)))
-		if err != nil {
-			return nil, fmt.Errorf("%s does not hold a layout version", path)
-		}
-		if v > Layout {
-			return nil, fmt.Errorf("%s has layout version %d, this keyfold-server reads up to %d: use a newer one", dir, v, Layout)
-		}
+	db, err := openDB(filepath.Join(dir, dbFile), false)
+	if err != nil {
+		return nil, err
 	}
-	return &Store{dir: dir}, nil
+	if _, err := db.Exec(schema); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%s: %w", dbFile, err)
+	}
+	return &Store{dir: dir, db: db}, nil
+}
+
+// Close closes the database. The writer lock stays until the process exits.
+func (s *Store) Close() error { return s.db.Close() }
+
+// checkLayout refuses a directory written by a newer layout than this code reads.
+func checkLayout(dir string) error {
+	path := filepath.Join(dir, versionFile)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	v, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil {
+		return fmt.Errorf("%s does not hold a layout version", path)
+	}
+	if v > Layout {
+		return fmt.Errorf("%s has layout version %d, this keyfold-server reads up to %d: use a newer one", dir, v, Layout)
+	}
+	return nil
+}
+
+// openDB opens the database at path with one connection. A writer gets WAL
+// mode, so a backup reads next to it, and a full sync on each commit: a change
+// the caller was told is done survives a power loss. A read-only open never
+// creates the file and needs no write access to the directory.
+func openDB(path string, readOnly bool) (*sql.DB, error) {
+	q := "_pragma=busy_timeout(10000)&_pragma=foreign_keys(1)&_pragma=temp_store(memory)&_txlock=immediate"
+	if readOnly {
+		q = "mode=ro&" + q
+	} else {
+		// SQLite gives its -wal and -shm files the mode of the database file.
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+		if err != nil {
+			return nil, err
+		}
+		f.Close()
+		q += "&_pragma=journal_mode(WAL)&_pragma=synchronous(FULL)"
+	}
+	db, err := sql.Open("sqlite", "file:"+(&url.URL{Path: path}).EscapedPath()+"?"+q)
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if err := db.Ping(); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return db, nil
+}
+
+// write runs fn in a transaction and commits it when fn returns nil.
+func (s *Store) write(fn func(tx *sql.Tx) error) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	if err := fn(tx); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// setting returns a settings value, or sql.ErrNoRows.
+func setting(q querier, name string) ([]byte, error) {
+	var v []byte
+	err := q.QueryRow(`SELECT value FROM settings WHERE name = ?`, name).Scan(&v)
+	return v, err
+}
+
+func putSetting(q querier, name string, value []byte) error {
+	_, err := q.Exec(`INSERT INTO settings (name, value) VALUES (?, ?)
+		ON CONFLICT (name) DO UPDATE SET value = excluded.value`, name, value)
+	return err
 }
 
 // ErrInUse is returned by Lock when another process serves the directory.
 var ErrInUse = errors.New("the data directory is in use by another keyfold-server")
 
-// Lock makes this process the only writer of the directory, until it exits:
-// two servers on one directory would each accept a write that overwrites the
-// other's. It then removes the temp files a killed writer left behind and
-// writes the layout version if it is missing: both are only safe once no other
-// writer can be in the middle of a write.
+// Lock makes this process the only server of the directory, until it exits.
+// It then removes the temp files a killed blob writer left behind and brings
+// the directory to Layout: both are only safe once no other server can be in
+// the middle of a write.
 func (s *Store) Lock() error {
 	return s.acquireLock(false)
 }
@@ -126,7 +254,7 @@ func (s *Store) acquireLock(offline bool) (lockErr error) {
 			return err
 		}
 	}
-	for _, d := range []string{s.dir, filepath.Join(s.dir, itemsDir), filepath.Join(s.dir, blobsDir)} {
+	for _, d := range []string{s.dir, filepath.Join(s.dir, legacyItemsDir), filepath.Join(s.dir, blobsDir)} {
 		left, err := filepath.Glob(filepath.Join(d, tmpPattern))
 		if err != nil {
 			return err
@@ -137,44 +265,43 @@ func (s *Store) acquireLock(offline bool) (lockErr error) {
 			}
 		}
 	}
-	path := filepath.Join(s.dir, versionFile)
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if err := writeAtomic(path, strings.NewReader(strconv.Itoa(Layout)+"\n")); err != nil {
-			return err
-		}
+	if err := s.upgrade(); err != nil {
+		return err
 	}
 	s.lock = f
 	return nil
 }
 
-// Initialized reports whether the identity file exists. It is written last
-// by Init, so its presence means the vault is complete.
+// Initialized reports whether the vault has an identity. Init writes it with
+// the recipient in one transaction, so its presence means the vault is complete.
 func (s *Store) Initialized() bool {
-	_, err := os.Stat(filepath.Join(s.dir, identityFile))
+	_, err := setting(s.db, settingIdentity)
 	return err == nil
 }
 
 // Init stores the encrypted identity and its recipient. The caller makes
 // sure the vault is not initialized yet.
 func (s *Store) Init(identity []byte, recipient string) error {
-	if err := writeAtomic(filepath.Join(s.dir, recipientFile), strings.NewReader(recipient+"\n")); err != nil {
-		return err
-	}
-	return writeAtomic(filepath.Join(s.dir, identityFile), bytes.NewReader(identity))
+	return s.write(func(tx *sql.Tx) error {
+		if err := putSetting(tx, settingRecipient, []byte(recipient)); err != nil {
+			return err
+		}
+		return putSetting(tx, settingIdentity, identity)
+	})
 }
 
 // SetIdentity replaces the encrypted identity, after a master password change.
 // The recipient does not change: it is the same identity, wrapped anew. It is
 // refused during a key conversion, whose pending identity keeps the old password.
 func (s *Store) SetIdentity(identity []byte) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if k, err := s.PendingRekey(); err != nil {
-		return err
-	} else if k != nil {
-		return ErrRekeyPending
-	}
-	return writeAtomic(filepath.Join(s.dir, identityFile), bytes.NewReader(identity))
+	return s.write(func(tx *sql.Tx) error {
+		if k, err := pendingRekey(tx); err != nil {
+			return err
+		} else if k != nil {
+			return ErrRekeyPending
+		}
+		return putSetting(tx, settingIdentity, identity)
+	})
 }
 
 // TOTP is the second factor state. The secret is stored in clear: the server
@@ -187,8 +314,8 @@ type TOTP struct {
 // TOTP returns the second factor state; the zero value when none is set.
 func (s *Store) TOTP() (TOTP, error) {
 	var t TOTP
-	data, err := os.ReadFile(filepath.Join(s.dir, totpFile))
-	if errors.Is(err, os.ErrNotExist) {
+	data, err := setting(s.db, settingTOTP)
+	if errors.Is(err, sql.ErrNoRows) {
 		return t, nil
 	}
 	if err != nil {
@@ -203,50 +330,68 @@ func (s *Store) SetTOTP(t TOTP) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomic(filepath.Join(s.dir, totpFile), bytes.NewReader(data))
+	return putSetting(s.db, settingTOTP, data)
 }
 
 // ClearTOTP removes the second factor. Removing a missing one is not an error.
+// It also removes the layout 1 file, which a directory not imported yet holds:
+// the import must not bring the second factor back.
 func (s *Store) ClearTOTP() error {
-	err := remove(filepath.Join(s.dir, totpFile))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+	if _, err := s.db.Exec(`DELETE FROM settings WHERE name = ?`, settingTOTP); err != nil {
+		return err
+	}
+	if err := remove(filepath.Join(s.dir, legacyTOTPFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+// Identity returns the encrypted identity and the recipient. A vault not
+// initialized returns an error matching os.ErrNotExist.
+func (s *Store) Identity() ([]byte, string, error) {
+	id, err := setting(s.db, settingIdentity)
+	if err != nil {
+		return nil, "", notExist(err)
+	}
+	rcpt, err := setting(s.db, settingRecipient)
+	if err != nil {
+		return nil, "", notExist(err)
+	}
+	return id, string(rcpt), nil
+}
+
+// notExist turns sql.ErrNoRows into os.ErrNotExist, the error callers check.
+func notExist(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return os.ErrNotExist
 	}
 	return err
 }
 
-// Identity returns the encrypted identity and the recipient.
-func (s *Store) Identity() ([]byte, string, error) {
-	id, err := os.ReadFile(filepath.Join(s.dir, identityFile))
-	if err != nil {
-		return nil, "", err
-	}
-	rcpt, err := os.ReadFile(filepath.Join(s.dir, recipientFile))
-	if err != nil {
-		return nil, "", err
-	}
-	return id, strings.TrimSpace(string(rcpt)), nil
-}
-
-// Items returns every encrypted item.
+// Items returns every encrypted item, by id.
 func (s *Store) Items() ([]Entry, error) {
-	names, err := filepath.Glob(filepath.Join(s.dir, itemsDir, "*.age"))
+	rows, err := s.db.Query(`SELECT id, ciphertext FROM items ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
+	defer rows.Close()
 	entries := []Entry{}
-	for _, name := range names {
-		id := strings.TrimSuffix(filepath.Base(name), ".age")
-		if !ValidID(id) {
-			continue
-		}
-		data, err := os.ReadFile(name)
-		if err != nil {
+	for rows.Next() {
+		var e Entry
+		if err := rows.Scan(&e.ID, &e.Ciphertext); err != nil {
 			return nil, err
 		}
-		entries = append(entries, Entry{ID: id, Ciphertext: data, ETag: ETag(data)})
+		e.ETag = ETag(e.Ciphertext)
+		entries = append(entries, e)
 	}
-	return entries, nil
+	return entries, rows.Err()
+}
+
+// item returns the ciphertext of one item, or sql.ErrNoRows.
+func item(q querier, id string) ([]byte, error) {
+	var c []byte
+	err := q.QueryRow(`SELECT ciphertext FROM items WHERE id = ?`, id).Scan(&c)
+	return c, err
 }
 
 // Put writes an item. id must be valid. A non-empty ifMatch must be the ETag
@@ -255,21 +400,23 @@ func (s *Store) Put(id string, ciphertext []byte, ifMatch string) error {
 	if !ValidID(id) {
 		return errors.New("invalid item id")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if ifMatch != "" {
-		current, err := os.ReadFile(s.itemPath(id))
-		if errors.Is(err, os.ErrNotExist) {
-			return ErrConflict
+	return s.write(func(tx *sql.Tx) error {
+		if ifMatch != "" {
+			current, err := item(tx, id)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrConflict
+			}
+			if err != nil {
+				return err
+			}
+			if ETag(current) != ifMatch {
+				return ErrConflict
+			}
 		}
-		if err != nil {
-			return err
-		}
-		if ETag(current) != ifMatch {
-			return ErrConflict
-		}
-	}
-	return writeAtomic(s.itemPath(id), bytes.NewReader(ciphertext))
+		_, err := tx.Exec(`INSERT INTO items (id, ciphertext) VALUES (?, ?)
+			ON CONFLICT (id) DO UPDATE SET ciphertext = excluded.ciphertext`, id, ciphertext)
+		return err
+	})
 }
 
 // Create writes an item that must not exist yet, or returns ErrConflict and
@@ -278,14 +425,16 @@ func (s *Store) Create(id string, ciphertext []byte) error {
 	if !ValidID(id) {
 		return errors.New("invalid item id")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if _, err := os.Lstat(s.itemPath(id)); err == nil {
-		return ErrConflict
-	} else if !errors.Is(err, os.ErrNotExist) {
+	res, err := s.db.Exec(`INSERT INTO items (id, ciphertext) VALUES (?, ?) ON CONFLICT (id) DO NOTHING`, id, ciphertext)
+	if err != nil {
 		return err
 	}
-	return writeAtomic(s.itemPath(id), bytes.NewReader(ciphertext))
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return ErrConflict
+	}
+	return nil
 }
 
 // Delete removes an item. id must be valid. Deleting a missing item returns
@@ -295,18 +444,17 @@ func (s *Store) Delete(id, ifMatch string) error {
 	if !ValidID(id) {
 		return errors.New("invalid item id")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if ifMatch != "" {
-		current, err := os.ReadFile(s.itemPath(id))
+	return s.write(func(tx *sql.Tx) error {
+		current, err := item(tx, id)
 		if err != nil {
-			return err
+			return notExist(err)
 		}
-		if ETag(current) != ifMatch {
+		if ifMatch != "" && ETag(current) != ifMatch {
 			return ErrConflict
 		}
-	}
-	return remove(s.itemPath(id))
+		_, err = tx.Exec(`DELETE FROM items WHERE id = ?`, id)
+		return err
+	})
 }
 
 // PutBlob streams an encrypted attachment to disk. id must be valid. Nothing
@@ -362,11 +510,9 @@ type Usage struct {
 
 func (s *Store) Usage() (Usage, error) {
 	var u Usage
-	items, err := filepath.Glob(filepath.Join(s.dir, itemsDir, "*.age"))
-	if err != nil {
+	if err := s.db.QueryRow(`SELECT count(*) FROM items`).Scan(&u.Items); err != nil {
 		return u, err
 	}
-	u.Items = len(items)
 	blobs, err := filepath.Glob(filepath.Join(s.dir, blobsDir, "*.age"))
 	if err != nil {
 		return u, err
@@ -389,10 +535,6 @@ func (s *Store) Usage() (Usage, error) {
 
 func (s *Store) blobPath(id string) string {
 	return filepath.Join(s.dir, blobsDir, id+".age")
-}
-
-func (s *Store) itemPath(id string) string {
-	return filepath.Join(s.dir, itemsDir, id+".age")
 }
 
 // writeAtomic streams r to a 0600 temp file in the target directory, renames

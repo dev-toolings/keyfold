@@ -111,7 +111,7 @@ export const CONTENT: Record<Lang, Content> = {
       },
       {
         title: "Garder une session",
-        text: "Les sessions vivent en mémoire. Elles expirent après 15 minutes d'inactivité ou 12 heures après leur création, et disparaissent au redémarrage.",
+        text: "Les sessions sont gardées dans la base du serveur, sous l'empreinte de leur jeton. Elles expirent après 15 minutes d'inactivité ou 12 heures après leur création, et survivent à un redémarrage.",
       },
     ],
     definition:
@@ -228,7 +228,7 @@ export const CONTENT: Record<Lang, Content> = {
       },
       {
         title: "Keep a session",
-        text: "Sessions live in memory. They expire after 15 minutes of inactivity or 12 hours from creation, and are lost on restart.",
+        text: "Sessions live in the server database, under the hash of their token. They expire after 15 minutes of inactivity or 12 hours from creation, and survive a restart.",
       },
     ],
     definition:
