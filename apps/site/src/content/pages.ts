@@ -342,6 +342,10 @@ const cli: DocPage = {
                     "`kf list`",
                     "Prints name, kind, project and environment in four tab-separated columns. Unset fields leave empty columns. Values are never printed.",
                   ],
+                  [
+                    "`kf move [-project P] [-env E] <name>...`",
+                    "Files items under a project and an environment; values stay untouched.",
+                  ],
                   ["`kf rm <name>`", "Deletes an item and its attachments."],
                   [
                     "`kf migrate [-apply]`",
@@ -453,6 +457,10 @@ const cli: DocPage = {
                   [
                     "`kf list`",
                     "Affiche le nom, le type, le projet et l'environnement dans quatre colonnes séparées par des tabulations. Les champs absents laissent des colonnes vides. Les valeurs ne sont jamais affichées.",
+                  ],
+                  [
+                    "`kf move [-project P] [-env E] <name>...`",
+                    "Range des éléments dans un projet et un environnement, sans toucher aux valeurs.",
                   ],
                   ["`kf rm <name>`", "Supprime un élément et ses pièces jointes."],
                   [

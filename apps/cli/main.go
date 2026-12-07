@@ -56,6 +56,10 @@ commands:
                              add the items of an export; one already present
                              is skipped, a taken name gets a " (2)" suffix
   list                       print name, kind, project and environment as tab-separated columns
+  move [-project P] [-env prod|preprod|local] <name>...
+                             file items under a project and an environment,
+                             values untouched; -project "" or -env "" clears;
+                             a new project is created as in the web UI
   rm <name>                  delete an item
   migrate [-apply]           rewrite items in the current format (dry run
                              without -apply)
@@ -140,6 +144,8 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 		err = cmdSet(c, rest, stdin, stderr)
 	case "list":
 		err = cmdList(c, stdout)
+	case "move":
+		err = cmdMove(c, rest, stderr)
 	case "rm":
 		err = cmdRm(c, rest)
 	case "migrate":
@@ -482,6 +488,68 @@ func cmdList(c *client.Client, stdout io.Writer) error {
 	for _, e := range entries {
 		it, _ := vault.Upgrade(e.Item) // same kinds as the web UI and `set -kind`
 		fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\n", it.Name, it.Kind, it.Project, it.Environment)
+	}
+	return nil
+}
+
+// cmdMove sets the project and the environment of items, nothing else. Every
+// name is checked before the first write, so a typo moves nothing.
+func cmdMove(c *client.Client, args []string, stderr io.Writer) error {
+	fs := flag.NewFlagSet("move", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	project := fs.String("project", "", "project name (\"\" clears it)")
+	env := fs.String("env", "", "environment: "+strings.Join(vault.Environments, ", ")+" (\"\" clears it)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if fs.NArg() == 0 || len(set) == 0 {
+		return errors.New("usage: kf move [-project P] [-env E] <name>...")
+	}
+	if err := vault.CheckEnvironment(*env); err != nil {
+		return err
+	}
+	id, entries, err := c.Open()
+	if err != nil {
+		return err
+	}
+	defer c.Logout()
+	targets := make([]client.Entry, 0, fs.NArg())
+	for _, name := range fs.Args() {
+		e, ok := client.Find(entries, name)
+		if !ok {
+			return fmt.Errorf("no item named %q", name)
+		}
+		targets = append(targets, e)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	name := strings.TrimSpace(*project)
+	if set["project"] && name != "" {
+		key := vault.ProjectNameKey(name)
+		i := slices.IndexFunc(c.Projects, func(p vault.Item) bool { return p.NameKey == key })
+		if i >= 0 {
+			name = c.Projects[i].Name // items carry the project's own spelling
+		} else {
+			p := vault.Item{V: vault.ProjectVersion, Kind: vault.ProjectKind, Name: name, NameKey: key, CreatedAt: now, UpdatedAt: now}
+			if err := c.Put(client.NewEntry(), p, id.Recipient()); err != nil {
+				return fmt.Errorf("create project %q: %w", name, err)
+			}
+			fmt.Fprintf(stderr, "project %q created\n", name)
+		}
+	}
+	for _, e := range targets {
+		it, _ := vault.Upgrade(e.Item)
+		if set["project"] {
+			it.Project = name
+		}
+		if set["env"] {
+			it.Environment = *env
+		}
+		it.UpdatedAt = now
+		if err := c.Put(e, it, id.Recipient()); err != nil {
+			return fmt.Errorf("%s: %w", e.Item.Name, err)
+		}
 	}
 	return nil
 }
