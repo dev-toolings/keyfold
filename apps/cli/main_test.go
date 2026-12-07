@@ -206,6 +206,45 @@ func TestSetKeepsEnvironment(t *testing.T) {
 	}
 }
 
+func TestMoveFilesItemsUnderAProject(t *testing.T) {
+	url, st, id := kftest.SetupVault(t)
+	kftest.StoreItem(t, url, vault.Item{Name: "fake-a", Kind: "token", Value: "fake-value-a", Note: "fake-note"})
+	kftest.StoreItem(t, url, vault.Item{Name: "fake-b", Kind: "token", Value: "fake-value-b", Environment: "local"})
+	var stderr bytes.Buffer
+	args := []string{"-server", url, "move", "-project", " Fake Projet ", "-env", "prod", "fake-a", "fake-b"}
+	if code := run(args, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
+		t.Fatalf("move: exit %d: %s", code, stderr.String())
+	}
+	for _, name := range []string{"fake-a", "fake-b"} {
+		if _, it := item(t, st, id, name); it.Project != "Fake Projet" || it.Environment != "prod" || it.V != 5 ||
+			it.Value != "fake-value-"+name[5:] {
+			t.Fatalf("%s after move: %+v", name, it)
+		}
+	}
+	if _, p := item(t, st, id, "Fake Projet"); p.Kind != vault.ProjectKind || p.NameKey != "fake projet" {
+		t.Fatalf("project record: %+v", p)
+	}
+
+	// The existing project keeps its spelling and is not created twice; an
+	// unset flag changes nothing; an unknown name stops before any write.
+	stderr.Reset()
+	if code := run([]string{"-server", url, "move", "-project", "fake PROJET", "fake-a"}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 0 {
+		t.Fatalf("second move: exit %d: %s", code, stderr.String())
+	}
+	if strings.Contains(stderr.String(), "created") {
+		t.Fatalf("project created twice: %s", stderr.String())
+	}
+	if _, it := item(t, st, id, "fake-a"); it.Project != "Fake Projet" || it.Environment != "prod" || it.Note != "fake-note" {
+		t.Fatalf("fake-a after second move: %+v", it)
+	}
+	if code := run([]string{"-server", url, "move", "-env", "", "fake-b", "fake-missing"}, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code == 0 {
+		t.Fatal("move of a missing item succeeded")
+	}
+	if _, it := item(t, st, id, "fake-b"); it.Environment != "prod" {
+		t.Fatalf("fake-b changed by a failed move: %+v", it)
+	}
+}
+
 func TestLocalCommandsIgnoreTheServerURL(t *testing.T) {
 	kftest.RuntimeDir(t)
 	t.Setenv("KEYFOLD_SERVER", "http://192.0.2.10:8717")

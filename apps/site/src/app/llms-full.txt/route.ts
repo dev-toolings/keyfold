@@ -75,6 +75,7 @@ export function GET(): Response {
     "- `kf export [-format keyfold|bitwarden-json] [-o file] (-encrypt | -plaintext)`: exports every item. `-encrypt` writes an age file protected by a passphrase of at least 16 characters; plaintext must be asked for explicitly. Attachments are left out.",
     "- `kf import -format keyfold|bitwarden-json|1password-1pux|csv <file>`: adds the items of an export. CSV reads the Chrome, Firefox, Bitwarden and 1Password headers. Items already present are skipped; payment cards are skipped and listed.",
     "- `kf list`: prints name, kind, project and environment in four tab-separated columns. Unset fields leave empty columns. Values are never printed.",
+    "- `kf move [-project P] [-env prod|preprod|local] <name>...`: files items under a project and an environment; values stay untouched.",
     "- `kf rm <name>`: deletes an item and its attachments.",
     "- `kf migrate [-apply]`: rewrites items stored in an older format.",
     "- `kf rekey`: converts a vault made before hybrid keys to a hybrid post-quantum key, re-encrypting every item and attachment. Run it again to resume after an interruption; deposit keys are revoked and must be made again.",

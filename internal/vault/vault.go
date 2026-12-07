@@ -145,8 +145,8 @@ func Upgrade(it Item) (Item, bool) {
 	return it, true
 }
 
-// projectNameKey matches the browser's trim, NFC and French lowercase rules.
-func projectNameKey(name string) string {
+// ProjectNameKey matches the browser's trim, NFC and French lowercase rules.
+func ProjectNameKey(name string) string {
 	trimmed := strings.TrimFunc(name, func(r rune) bool {
 		return unicode.Is(unicode.Zs, r) || (r >= '\t' && r <= '\r') || r == '\u2028' || r == '\u2029' || r == '\ufeff'
 	})
@@ -159,7 +159,7 @@ func Check(it Item) error {
 		return err
 	}
 	if it.Kind == ProjectKind {
-		if it.V != ProjectVersion || it.NameKey == "" || it.NameKey != projectNameKey(it.Name) ||
+		if it.V != ProjectVersion || it.NameKey == "" || it.NameKey != ProjectNameKey(it.Name) ||
 			it.CreatedAt == "" || it.UpdatedAt == "" ||
 			it.Value != "" || it.Note != "" || it.Username != "" || len(it.URLs) > 0 || it.TOTP != "" ||
 			len(it.Fields) > 0 || len(it.Attachments) > 0 || len(it.History) > 0 || len(it.Passkeys) > 0 ||

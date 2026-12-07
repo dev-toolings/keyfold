@@ -23,6 +23,8 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
   server metadata and `GET /api/v1/health`.
 - Container image, Compose example with Caddy and a systemd unit.
 - Tag-triggered release workflow for binary archives, checksums and container images.
+- `kf move` files items under a project and an environment without touching
+  their values, and creates a missing project as the web UI does.
 
 ### Changed
 
