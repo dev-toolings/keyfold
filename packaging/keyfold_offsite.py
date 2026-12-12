@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
@@ -269,7 +270,19 @@ def main():
 
 
 def load_remote(path):
-    if not path.is_file() or path.is_symlink() or path.stat().st_mode & 0o077:
+    info = path.lstat()
+    # LoadCredential can grant the dynamic service user read access by ACL.
+    # Its mask appears as group read on the root-owned, read-only mount.
+    service_acl = (
+        info.st_mode == stat.S_IFREG | 0o440
+        and info.st_uid == info.st_gid == 0
+        and path.name == "r2.json"
+        and path.parent.parent == Path("/run/credentials")
+        and path.parent.name.endswith(".service")
+        and os.environ.get("CREDENTIALS_DIRECTORY") == str(path.parent)
+        and os.statvfs(path).f_flag & os.ST_RDONLY
+    )
+    if not stat.S_ISREG(info.st_mode) or (info.st_mode & 0o077 and not service_acl):
         raise ValueError("configuration must be private")
     config = json.loads(path.read_text())
     if not isinstance(config, dict) or set(config) != {"account_id", "bucket", "access_key_id", "secret_access_key"}:

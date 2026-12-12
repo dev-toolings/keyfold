@@ -2,8 +2,12 @@
 
 import datetime as dt
 import hashlib
+import json
+import os
 from pathlib import Path
+import stat
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import subprocess
@@ -56,6 +60,39 @@ class OffsiteTests(unittest.TestCase):
 
     def check(self):
         return offsite.check(self.remote, self.remote.now, self.state, self.signals.append)
+
+    def test_only_read_only_systemd_credentials_allow_the_service_acl(self):
+        body = json.dumps(dict(account_id="a"*32, bucket="keyfold",
+                               access_key_id="b"*32, secret_access_key="c"*64))
+        local = self.directory / "r2.json"
+        local.write_text(body)
+        local.chmod(0o600)
+        self.assertIsInstance(offsite.load_remote(local), offsite.R2)
+        local.chmod(0o440)
+        with patch.dict(os.environ, CREDENTIALS_DIRECTORY=str(self.directory)):
+            with self.assertRaises(ValueError):
+                offsite.load_remote(local)
+
+        path = Path("/run/credentials/keyfold-backup-upload.service/r2.json")
+        for mode, uid, gid, flags, expected in [
+            (stat.S_IFREG | 0o440, 0, 0, os.ST_RDONLY, True),
+            (stat.S_IFREG | 0o440, 1, 0, os.ST_RDONLY, False),
+            (stat.S_IFREG | 0o440, 0, 1, os.ST_RDONLY, False),
+            (stat.S_IFREG | 0o440, 0, 0, 0, False),
+            (stat.S_IFREG | 0o444, 0, 0, os.ST_RDONLY, False),
+            (stat.S_IFLNK | 0o440, 0, 0, os.ST_RDONLY, False),
+        ]:
+            info = SimpleNamespace(st_mode=mode, st_uid=uid, st_gid=gid)
+            with (self.subTest(mode=mode, uid=uid, gid=gid, flags=flags),
+                  patch.dict(os.environ, CREDENTIALS_DIRECTORY=str(path.parent)),
+                  patch.object(Path, "lstat", return_value=info),
+                  patch.object(Path, "read_text", return_value=body),
+                  patch.object(os, "statvfs", return_value=SimpleNamespace(f_flag=flags))):
+                if expected:
+                    self.assertIsInstance(offsite.load_remote(path), offsite.R2)
+                else:
+                    with self.assertRaises(ValueError):
+                        offsite.load_remote(path)
 
     def test_loss_before_confirmation_keeps_local_and_previous_then_retries(self):
         first = self.fixture()
