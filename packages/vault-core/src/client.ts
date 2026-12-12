@@ -585,6 +585,15 @@ export class VaultClient {
     return { id, name, size: data.length, sha256: await sha256Hex(data) };
   }
 
+  /** Lists the stored attachment ids without downloading their contents. */
+  async listAttachmentIds(): Promise<string[]> {
+    const ids = await this.api<unknown>("GET", "/api/v1/blobs");
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string" && /^[0-9a-f]{32}$/.test(id))) {
+      throw new Error("L'inventaire des pièces jointes reçu du serveur est invalide.");
+    }
+    return ids;
+  }
+
   /** Downloads and decrypts an attachment, checking it is the file that was attached. */
   async downloadAttachment(ref: BlobRef): Promise<Uint8Array> {
     const res = await this.send("GET", `/api/v1/blobs/${ref.id}`);

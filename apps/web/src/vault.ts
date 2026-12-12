@@ -85,5 +85,6 @@ export const saveProject = (entry: ProjectEntry, project: Project) => client.sav
 export const deleteProject = (entry: ProjectEntry) => client.deleteProject(entry);
 export const deleteItem = (entry: Entry, keep?: string[]) => client.deleteItem(entry, keep);
 export const uploadAttachment = (name: string, data: Uint8Array) => client.uploadAttachment(name, data);
+export const listAttachmentIds = () => client.listAttachmentIds();
 export const downloadAttachment = (ref: BlobRef) => client.downloadAttachment(ref);
 export const deleteAttachment = (id: string) => client.deleteAttachment(id);
