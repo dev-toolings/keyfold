@@ -1,19 +1,38 @@
 #!/bin/sh
-# Updates a host installation (keyfold.service, see README.md) over ssh: builds
-# kf, keyfold-server and the web UI here for the host's architecture, installs
-# them, restarts the service and checks that the vault answers. The vault data
-# is never touched.
-#
-# Usage: deploy-host.sh <ssh destination> <vault URL> <version> <commit>
+# Updates an existing keyfold.service installation over SSH.
 set -eu
 
-if [ $# -ne 4 ]; then
-	echo "usage: $0 <ssh destination> <vault URL> <version> <commit>" >&2
-	exit 2
-fi
-host=$1 url=${2%/} version=$3 commit=$4
+usage() {
+    echo "usage: $0 <ssh destination> <vault URL> <version> <commit>" >&2
+    echo "       $0 --recover <ssh destination> <vault URL>" >&2
+    exit 2
+}
 
-case $(ssh -o BatchMode=yes "$host" uname -m) in
+shell_quote() {
+    printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+script_dir=$(dirname "$0")
+if [ "${1:-}" = --recover ]; then
+    [ "$#" -eq 3 ] || usage
+    mode=recover host=$2 url=${3%/} version='' commit=''
+else
+    [ "$#" -eq 4 ] || usage
+    mode=apply host=$1 url=${2%/} version=$3 commit=$4
+    case $version in dev | v?*) ;; *) usage ;; esac
+    case $version in *[!A-Za-z0-9.+-]*) usage ;; esac
+    case $commit in '' | *[!0-9a-f]*) usage ;; esac
+fi
+
+release_script=$(cat "$script_dir/deploy-host-release.sh")
+remote="sudo -n sh -c $(shell_quote "$release_script") keyfold-deploy"
+remote="$remote $(shell_quote "$mode") $(shell_quote "$url") $(shell_quote "$version") $(shell_quote "$commit")"
+if [ "$mode" = recover ]; then
+    ssh -o BatchMode=yes -- "$host" "$remote" </dev/null
+    exit
+fi
+
+case $(ssh -o BatchMode=yes -- "$host" uname -m) in
 x86_64) arch=amd64 ;;
 aarch64 | arm64) arch=arm64 ;;
 *) echo "deploy: unsupported architecture on $host" >&2; exit 1 ;;
@@ -27,33 +46,5 @@ CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -ldflags "$ldflags" -o "$out/kf" 
 CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -ldflags "$ldflags" -o "$out/keyfold-server" ./apps/server
 (cd apps/web && bunx tsc --noEmit && bunx vite build --outDir "$out/web" --emptyOutDir --logLevel warn)
 
-# Everything is staged next to its target first (.new), then switched by
-# renames and the service restarted: a failure while staging leaves the host as
-# it was, and a rerun finishes a deployment cut short.
-tar -C "$out" -czf - . | ssh -o BatchMode=yes "$host" '
-set -eu
-d=$(mktemp -d)
-trap "rm -rf \"$d\"" EXIT
-tar -xzf - -C "$d"
-share=/usr/local/share/keyfold
-# A run cut short between the two renames below left the UI in web.old: put it back.
-if [ ! -e "$share/web" ] && [ -e "$share/web.old" ]; then sudo -n mv "$share/web.old" "$share/web"; fi
-sudo -n install -m 0755 -o root -g root "$d/keyfold-server" /usr/local/bin/keyfold-server.new
-sudo -n install -m 0755 -o root -g root "$d/kf" /usr/local/bin/kf.new
-sudo -n rm -rf "$share/web.new" "$share/web.old"
-sudo -n cp -r "$d/web" "$share/web.new"
-sudo -n chown -R root:root "$share/web.new"
-sudo -n chmod -R u=rwX,go=rX "$share/web.new"
-sudo -n mv /usr/local/bin/keyfold-server.new /usr/local/bin/keyfold-server
-sudo -n mv /usr/local/bin/kf.new /usr/local/bin/kf
-if [ -e "$share/web" ]; then sudo -n mv "$share/web" "$share/web.old"; fi
-sudo -n mv "$share/web.new" "$share/web"
-sudo -n rm -rf "$share/web.old"
-sudo -n systemctl restart keyfold.service
-sleep 2
-systemctl is-active --quiet keyfold.service || { echo "keyfold.service is not running: journalctl -u keyfold.service" >&2; exit 1; }
-/usr/local/bin/kf version
-'
-
-curl -fsS --max-time 10 "$url/api/v1/status"
-echo
+tar -C "$out" -czf "$out/release.tar.gz" keyfold-server kf web
+ssh -o BatchMode=yes -- "$host" "$remote" < "$out/release.tar.gz"

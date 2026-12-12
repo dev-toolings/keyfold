@@ -1116,6 +1116,32 @@ func TestItemBodyStillLimited(t *testing.T) {
 	}
 }
 
+func TestStatusReportsVaultInitialization(t *testing.T) {
+	st := newInitTestStore(t)
+	t.Cleanup(func() { _ = st.Close() })
+	h := newServer(st).handler()
+	check := func(want bool) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, clientRequest(http.MethodGet, "/api/v1/status", ""))
+		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" {
+			t.Fatalf("status: got HTTP %d and %q, want 200 JSON", w.Code, w.Header().Get("Content-Type"))
+		}
+		var state map[string]bool
+		if err := json.Unmarshal(w.Body.Bytes(), &state); err != nil {
+			t.Fatal(err)
+		}
+		if initialized, ok := state["initialized"]; !ok || initialized != want {
+			t.Fatalf("status: got initialized=%v (present=%v), want %v", initialized, ok, want)
+		}
+	}
+	check(false)
+	if err := st.Init([]byte("fixture identity"), "fixture recipient"); err != nil {
+		t.Fatal(err)
+	}
+	check(true)
+}
+
 func TestAliveWithoutSession(t *testing.T) {
 	w := httptest.NewRecorder()
 	New(newInitTestStore(t), Options{}).ServeHTTP(w, clientRequest(http.MethodGet, "/api/v1/alive", ""))
