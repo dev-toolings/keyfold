@@ -50,6 +50,13 @@ type Client struct {
 	Projects   []vault.Item
 }
 
+type responseError struct {
+	statusCode int
+	message    string
+}
+
+func (e *responseError) Error() string { return e.message }
+
 func (c *Client) Do(method, path string, in, out any) error {
 	return c.DoWith(method, path, nil, in, out)
 }
@@ -131,16 +138,19 @@ func (c *Client) DoWith(method, path string, hdr http.Header, in, out any) error
 			Error string `json:"error"`
 		}
 		json.NewDecoder(resp.Body).Decode(&e)
-		return fmt.Errorf("server: %s %s: %d %s", method, path, resp.StatusCode, e.Error)
+		return &responseError{resp.StatusCode, fmt.Sprintf("server: %s %s: %d %s", method, path, resp.StatusCode, e.Error)}
 	}
-	if b, ok := out.(*[]byte); ok {
-		*b, err = io.ReadAll(resp.Body)
+	switch out := out.(type) {
+	case *[]byte:
+		*out, err = io.ReadAll(resp.Body)
 		return err
-	}
-	if out != nil {
+	case func(io.Reader) error:
+		return out(resp.Body)
+	case nil:
+		return nil
+	default:
 		return json.NewDecoder(resp.Body).Decode(out)
 	}
-	return nil
 }
 
 // Login proves possession of the identity and stores the session token.
@@ -216,19 +226,27 @@ func NewEntry() Entry {
 	return Entry{ID: hex.EncodeToString(b)}
 }
 
+func (c *Client) loginWithAgent() (vault.Identity, error) {
+	s, err := agent.Identity(c.Base)
+	if err != nil {
+		return nil, err
+	}
+	id, err := vault.ParseIdentity(s)
+	if err != nil {
+		return nil, errors.New("agent returned an invalid identity")
+	}
+	if err := c.Login(id); err != nil {
+		return nil, err
+	}
+	return id, nil
+}
+
 // Open logs in with the agent identity and decrypts every item it can. One
 // item that cannot be read must not put every other secret out of reach: its
 // id goes to c.unreadable.
 func (c *Client) Open() (vault.Identity, []Entry, error) {
-	s, err := agent.Identity(c.Base)
+	id, err := c.loginWithAgent()
 	if err != nil {
-		return nil, nil, err
-	}
-	id, err := vault.ParseIdentity(s)
-	if err != nil {
-		return nil, nil, errors.New("agent returned an invalid identity")
-	}
-	if err := c.Login(id); err != nil {
 		return nil, nil, err
 	}
 	var raw []store.Entry

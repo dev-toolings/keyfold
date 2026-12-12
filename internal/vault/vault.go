@@ -318,11 +318,16 @@ func EncryptItem(it Item, r age.Recipient) ([]byte, error) {
 
 // DecryptItem decrypts and decodes an item file.
 func DecryptItem(ciphertext []byte, id age.Identity) (Item, error) {
-	var it Item
 	plain, err := Decrypt(ciphertext, id)
 	if err != nil {
-		return it, err
+		return Item{}, err
 	}
+	return DecodeItem(plain)
+}
+
+// DecodeItem reads and validates the plaintext of a vault record.
+func DecodeItem(plain []byte) (Item, error) {
+	var it Item
 	if err := json.Unmarshal(plain, &it); err != nil {
 		return it, fmt.Errorf("item is not valid JSON")
 	}
