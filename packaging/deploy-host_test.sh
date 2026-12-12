@@ -2,6 +2,7 @@
 # Exercise the operator command and host transaction without SSH, a build or systemd.
 set -eu
 export LC_ALL=C
+unset KEYFOLD_RECOVERY_DIR
 cd "$(dirname "$0")/.."
 fixture=$(mktemp -d "$PWD/packaging/.deploy-test.XXXXXX")
 trap 'rm -rf "$fixture"' EXIT
@@ -58,6 +59,8 @@ share=$FAKE_ROOT/usr/local/share/keyfold
 run=$FAKE_ROOT/proc/42/exe
 scenario=${SCENARIO:-healthy}
 case $1:${3:-} in
+    show:User) echo keyfold ;;
+    daemon-reload:* | enable:*) printf '%s\n' "$*" >> "$FAKE_ROOT/setup" ;;
     show:ExecStart)
         printf '{ path=%s ; argv[]=%s -listen 127.0.0.1:8717 -data %s -web %s ; ignore_errors=no ; }\n' \
             "$bin/keyfold-server" "$bin/keyfold-server" "$FAKE_ROOT/var/lib/keyfold" "$share/web"
@@ -77,7 +80,13 @@ case $1:${3:-} in
             printf '%s\n' 0
         fi
         ;;
-    is-active:*) [ -f "$run" ] ;;
+    is-active:*)
+        if [ "${3:-}" = keyfold-backup.timer ]; then
+            grep -q '^enable --now keyfold-backup.timer$' "$FAKE_ROOT/setup"
+        else
+            [ -f "$run" ]
+        fi
+        ;;
     stop:*) rm -f "$run" ;;
     reset-failed:*) rm -f "$FAKE_ROOT/start-limited" ;;
     start:*)
@@ -316,3 +325,35 @@ for scenario in empty-legacy staged-wrong; do
     assert_running aaaaaaa
 done
 printf '%s\n' 'PASS: legacy web.old and missing CLI supported, empty baseline and invalid staged revision refused'
+
+# The separate installation path takes a private recovery directory, but
+# sends only the public recipient and bucket settings to the remote host.
+fresh_install offsite
+mkdir -p "$FAKE_ROOT/run" "$fixture/recovery"
+cfg=$fixture/recovery
+printf '%s\n' age1fixture > "$cfg/recipient.txt"
+printf '%s\n' local-only > "$cfg/identity.agekey"
+if output=$(KEYFOLD_RECOVERY_DIR="$cfg" run_update 2>&1); then fail 'missing R2 access accepted'; fi
+[ ! -e "$FAKE_ROOT/restarts" ] || fail 'failed backup preflight restarted the vault'
+printf '%s\n' fixture > "$cfg/r2.json"
+chmod 600 "$cfg/r2.json"
+cat > "$fixture/stubs/python3" <<'STUB'
+#!/bin/sh
+set -eu
+[ "$1" = -IB ] && [ "$3" = --config ] && [ "$5" = probe ] || exit 99
+[ -f "$4" ] || exit 99
+case "$4" in
+    "$FAKE_ROOT"/*) [ ! -e "$(dirname "$4")/identity.agekey" ] || exit 99 ;;
+esac
+STUB
+chmod +x "$fixture/stubs/python3"
+printf '%s\n' '#!/bin/sh' 'echo "  -backup-recipient-file"' > "$bin/keyfold-server"
+for round in 1 2; do
+    sh packaging/deploy-host.sh --install-backup fixture "$cfg"
+    [ "$(stat -c %a "$FAKE_ROOT/etc/keyfold/backup/r2.json")" = 600 ] || fail 'bucket access mode'
+    [ -s "$FAKE_ROOT/etc/systemd/system/keyfold-backup.service.d/offsite.conf" ] || fail 'missing encrypted mode'
+    [ -x "$bin/keyfold-offsite" ] || fail "offsite command missing in round $round"
+    [ -x "$bin/keyfold-backup" ] || fail "backup command missing in round $round"
+    [ -s "$FAKE_ROOT/etc/systemd/system/keyfold-backup-upload.service" ] || fail 'upload unit missing'
+done
+printf '%s\n' 'PASS: backup preflight, private settings and repeatable timer installation'

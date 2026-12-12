@@ -21,6 +21,11 @@ jobs:
         run: go mod download && bun install --frozen-lockfile
       - name: Format, vet, tests, typecheck, lint
         run: make check
+      - name: Test encrypted backup, offsite recovery and interrupted deployment
+        run: |
+          sh packaging/keyfold-backup_test.sh
+          python3 -B packaging/keyfold_offsite_test.py
+          sh packaging/deploy-host_test.sh
       - name: Known vulnerabilities in Go code
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Known vulnerabilities in web packages

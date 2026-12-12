@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the verified offsite Keyfold generation hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target
