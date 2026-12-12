@@ -518,11 +518,16 @@ func cmdMove(c *client.Client, args []string, stderr io.Writer) error {
 	}
 	defer c.Logout()
 	targets := make([]client.Entry, 0, fs.NArg())
+	seen := make(map[string]bool, fs.NArg())
 	for _, name := range fs.Args() {
 		e, ok := client.Find(entries, name)
 		if !ok {
 			return fmt.Errorf("no item named %q", name)
 		}
+		if seen[e.ID] {
+			continue
+		}
+		seen[e.ID] = true
 		targets = append(targets, e)
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -540,7 +545,7 @@ func cmdMove(c *client.Client, args []string, stderr io.Writer) error {
 			fmt.Fprintf(stderr, "project %q created\n", name)
 		}
 	}
-	for _, e := range targets {
+	for moved, e := range targets {
 		it, _ := vault.Upgrade(e.Item)
 		if set["project"] {
 			it.Project = name
@@ -550,7 +555,7 @@ func cmdMove(c *client.Client, args []string, stderr io.Writer) error {
 		}
 		it.UpdatedAt = now
 		if err := c.Put(e, it, id.Recipient()); err != nil {
-			return fmt.Errorf("%s: %w", e.Item.Name, err)
+			return fmt.Errorf("%q: %w (%d of %d item(s) moved before failure)", e.Item.Name, err, moved, len(targets))
 		}
 	}
 	return nil
