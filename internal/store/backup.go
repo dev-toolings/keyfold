@@ -26,21 +26,29 @@ const endEntry = "complete"
 // layout 1 vault, which the next server start imports.
 var archiveName = regexp.MustCompile(`^(version|keyfold\.db|blobs/[0-9a-f]{32}\.age|recipient\.txt|identity\.age|totp\.json|rekey\.json|items/[0-9a-f]{32}\.age|deposits/keys\.json|deposits/[0-9a-f]{32}\.([0-9a-f]{32}|catalog)\.age)$`)
 
-// Backup writes the vault in dir to w, as a tar archive: the version, a copy
-// of the database SQLite reads in one transaction, then the attachments. It
-// takes no lock, needs only read access to dir and works next to a running
-// server. An attachment file is replaced by a rename, never written in place,
-// so each one read here is whole.
-//
-// Attachments are listed after the database is copied. A client uploads an
-// attachment before the item that names it, so every attachment an archived
-// item names was on disk by then. Only one removed during the backup can be
-// missing: stop the server for a snapshot of one instant.
+// Backup writes the version, a SQLite snapshot and its attachments to w as a
+// tar archive. It needs only read access to dir. The shared directory lock
+// keeps attachment files steady from the database snapshot through the copy.
+// The server can still write records and stream new uploads to temporary files.
 //
 // The archive holds what dir holds: ciphertext, hashes of session and deposit
 // tokens, and the TOTP secret in clear.
 func Backup(dir string, w io.Writer) error {
+	lock, err := lockSnapshot(dir, unix.LOCK_SH)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if _, err := os.Lstat(filepath.Join(dir, maintenanceFile)); err == nil {
+		return fmt.Errorf("offline maintenance was interrupted in %s: run make reset for that DATA directory", dir)
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
 	db, err := snapshot(dir)
+	if err != nil {
+		return err
+	}
+	found, err := os.ReadDir(filepath.Join(dir, blobsDir))
 	if err != nil {
 		return err
 	}
@@ -63,12 +71,8 @@ func Backup(dir string, w io.Writer) error {
 		return err
 	}
 	files++
-	found, err := filepath.Glob(filepath.Join(dir, blobsDir, "*.age"))
-	if err != nil {
-		return err
-	}
 	for _, f := range found {
-		if name := blobsDir + "/" + filepath.Base(f); archiveName.MatchString(name) {
+		if name := blobsDir + "/" + f.Name(); archiveName.MatchString(name) {
 			if err := add(name); err != nil {
 				return err
 			}
@@ -120,13 +124,12 @@ func snapshot(dir string) ([]byte, error) {
 }
 
 // addFile copies one file of dir into the archive and reports whether it did.
-// One that does not exist (no version yet, or an attachment deleted since it
-// was listed) is skipped. A link is refused: the archive would carry the file
-// it points to. So is anything else that is not a regular file; O_NONBLOCK
-// keeps the open of a named pipe from waiting for a writer before that check.
+// Only the version file may be absent. A link is refused: the archive would
+// carry the file it points to. O_NONBLOCK lets the regular file check reject
+// a named pipe without waiting for a writer.
 func addFile(tw *tar.Writer, dir, name string) (bool, error) {
 	f, err := os.OpenFile(filepath.Join(dir, filepath.FromSlash(name)), os.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0)
-	if errors.Is(err, os.ErrNotExist) {
+	if name == versionFile && errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
 	if err != nil {
