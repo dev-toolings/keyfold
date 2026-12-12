@@ -49,6 +49,20 @@ function compact(draft: Draft): Partial<vault.Item> {
   };
 }
 
+type ItemSaveAttempt = {
+  edited: vault.Entry | null;
+  target: vault.Entry | null;
+  item: vault.Item;
+  write: vault.PreparedItemSave;
+};
+
+/** Kept by the form for as long as it can retry a write with an unknown outcome. */
+export type ItemSaveState = { entries: readonly vault.Entry[]; pending?: ItemSaveAttempt };
+
+function confirmsWrite(entries: readonly vault.Entry[], write: vault.PreparedItemSave): boolean {
+  return entries.some(({ id, etag }) => id === write.id && etag === write.etag);
+}
+
 type VaultContext = {
   entries: vault.Entry[];
   projects: vault.ProjectEntry[];
@@ -65,7 +79,7 @@ type VaultContext = {
   now: Date;
   flags: Record<Filter, Set<string>>;
   /** Saves a draft and returns the id it was stored under, or null on failure (error is set). */
-  save: (id: string | null, draft: Draft) => Promise<string | null>;
+  save: (id: string | null, draft: Draft, state?: ItemSaveState) => Promise<string | null>;
   removeProject: (name: string, id?: string) => Promise<void>;
   /** Renames a project and every item filed under it; a change of case alone is allowed. */
   renameProject: (name: string, newName: string, id?: string) => Promise<void>;
@@ -182,50 +196,99 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const save = useCallback(
-    (id: string | null, draft: Draft) =>
+    (id: string | null, draft: Draft, state?: ItemSaveState) =>
       run(async () => {
         const { entries: fresh } = await writable();
-        // A name is unique: saving under an existing name overwrites that item, like `kf set`.
-        const edited = entries.find((e) => e.id === id) ?? null;
-        const target = vault.selectSaveTarget(entries, fresh, id, draft.name);
-        if (
-          target &&
-          target.id !== id &&
-          classificationKey(target.item.project ?? "") !== classificationKey(draft.project)
-        ) {
-          throw new Error("Ce nom existe déjà dans une autre vue du coffre. Choisissez un autre nom.");
+        const pageEntries = state?.entries ?? entries;
+        const pending = state?.pending;
+        let attempt = pending;
+        if (!attempt) {
+          // A name is unique: saving under an existing name overwrites that item, like `kf set`.
+          const edited = pageEntries.find((e) => e.id === id) ?? null;
+          const target = vault.selectSaveTarget(pageEntries, fresh, id, draft.name);
+          if (
+            target &&
+            target.id !== id &&
+            classificationKey(target.item.project ?? "") !== classificationKey(draft.project)
+          ) {
+            throw new Error("Ce nom existe déjà dans une autre vue du coffre. Choisissez un autre nom.");
+          }
+          const stamp = new Date().toISOString();
+          // Keep fields outside the form from the original item or the overwrite target.
+          const base = edited?.item ?? target?.item;
+          const merged = {
+            ...base,
+            ...compact(draft),
+            value: base?.value ?? "",
+            v: vault.ITEM_VERSION,
+            created_at: base ? vault.createdAt(base) : stamp,
+            updated_at: stamp,
+          } as vault.Item;
+          const item = vault.withValue(merged, draft.value, stamp);
+          attempt = { edited, target, item, write: await vault.prepareItemSave(target, item) };
         }
-        const stamp = new Date().toISOString();
-        // Keep fields outside the form from the original item, or from the
-        // overwrite target when creating an item with an existing name.
-        const base = edited?.item ?? target?.item;
-        const merged = {
-          ...base,
-          ...compact(draft),
-          value: base?.value ?? "",
-          v: vault.ITEM_VERSION,
-          created_at: base ? vault.createdAt(base) : stamp,
-          updated_at: stamp,
-        } as vault.Item;
-        // A changed value goes to the history first.
-        const saved = await vault.saveItem(target, vault.withValue(merged, draft.value, stamp));
-        // Renaming an item onto another one's name replaced that other item: drop
-        // the old copy, but not the attachments the new one carries over.
-        const kept = draft.attachments.map((a) => a.id);
-        // The item is stored now: a failed cleanup is reported, it does not fail
-        // the save (the form would then delete the attachments it just uploaded).
+        const { edited, target, item, write } = attempt;
+        const saved = write.id;
+        if (!pending || !confirmsWrite(fresh, write)) {
+          if (pending) {
+            const current = fresh.find((e) => e.id === saved);
+            const nameTarget = vault.selectSaveTarget(pageEntries, fresh, id, item.name);
+            if (current?.etag !== target?.etag || nameTarget?.id !== target?.id) {
+              throw new vault.ConflictError(
+                "Le coffre a changé depuis cet envoi. Impossible de confirmer l'enregistrement. Les pièces jointes sont conservées.",
+              );
+            }
+          }
+          try {
+            await write.write();
+          } catch (e) {
+            if (!pending && (e instanceof vault.ConflictError || e instanceof vault.LockedError)) throw e;
+            if (state) state.pending = attempt;
+            if (e instanceof vault.LockedError) throw e;
+            const listing = await vault.listItems().catch((error: unknown) => {
+              if (error instanceof vault.LockedError) throw error;
+              return null;
+            });
+            if (!listing || !confirmsWrite(listing.entries, write)) {
+              throw new Error("Impossible de confirmer l'enregistrement. Les pièces jointes sont conservées.");
+            }
+          }
+        }
+        if (state) delete state.pending;
+
+        // A confirmed write stays visible even if the follow-up listing fails.
+        setEntries((current) =>
+          [
+            ...current.filter((entry) => entry.id !== saved),
+            { id: saved, item, etag: write.etag, oldFormat: false },
+          ].sort((a, b) => a.item.name.localeCompare(b.item.name)),
+        );
+        const previousAttachments = [...(edited?.item.attachments ?? []), ...(target?.item.attachments ?? [])];
+        const kept = new Set(item.attachments?.map((a) => a.id));
+        const dropped = new Set(previousAttachments.filter((a) => !kept.has(a.id)).map((a) => a.id));
+        const warnings: string[] = [];
         try {
-          if (edited && saved !== edited.id) await vault.deleteItem(edited, kept);
-          // An item replaced under its name (by a rename or a new item) leaves
-          // attachments listed nowhere any more.
-          if (target && target.id !== edited?.id) {
-            for (const a of target.item.attachments ?? []) if (!kept.includes(a.id)) await vault.deleteAttachment(a.id);
+          if (edited && saved !== edited.id) {
+            // Defer all attachment deletion until a fresh inventory proves it safe.
+            await vault.deleteItem(
+              edited,
+              edited.item.attachments?.map((a) => a.id),
+            );
+            setEntries((current) => current.filter((entry) => entry.id !== edited.id));
           }
         } catch (e) {
-          if (e instanceof vault.LockedError) throw e;
-          setError(`Enregistré, mais l'ancienne copie n'a pas pu être supprimée : ${errorMessage(e)}`);
+          warnings.push(`L'ancienne copie n'a pas pu être supprimée. ${errorMessage(e)}`);
         }
-        await reload();
+        try {
+          const listing = await reload();
+          if (dropped.size && listing.unreadable.length === 0) {
+            const referenced = new Set(listing.entries.flatMap(({ item }) => item.attachments?.map((a) => a.id) ?? []));
+            for (const id of dropped) if (!referenced.has(id)) await vault.deleteAttachment(id);
+          }
+        } catch (e) {
+          warnings.push(`Impossible d'actualiser complètement le coffre. ${errorMessage(e)}`);
+        }
+        if (warnings.length) setError(`Enregistrement confirmé. ${warnings.join(" ")}`);
         return saved;
       }),
     [entries, run, reload, writable],
