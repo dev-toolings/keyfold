@@ -208,6 +208,11 @@ func Restore(dir string, r io.Reader) error {
 	if !complete {
 		return errors.New("not a whole keyfold backup: it stops before its end")
 	}
+	// tar stops at its own footer. An enclosing age stream must authenticate
+	// through EOF before any restored files are published.
+	if _, err := io.Copy(io.Discard, r); err != nil {
+		return fmt.Errorf("read end of backup: %w", err)
+	}
 	if err := checkRestored(tmp); err != nil {
 		return err
 	}

@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 
+	"filippo.io/age"
+
 	"keyfold/internal/api"
 	"keyfold/internal/logger"
 	"keyfold/internal/smtpmail"
@@ -37,7 +39,9 @@ func main() {
 		"comma separated host names accepted besides loopback ones: the names a TLS reverse proxy answers to (default $KEYFOLD_ALLOWED_HOSTS)")
 	disableTOTP := flag.Bool("disable-totp", false, "turn the second factor off and exit (recovery, needs disk access)")
 	backup := flag.String("backup", "", "write the whole data directory to this new archive `file` and exit (a server may be running)")
+	recipient := flag.String("backup-recipient-file", "", "encrypt -backup to the age public recipient in this file")
 	restore := flag.String("restore", "", "recreate the data directory from a -backup archive `file` and exit (the directory must be missing or empty)")
+	identity := flag.String("restore-identity-file", "", "decrypt -restore with the age identity in this file")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion {
@@ -46,8 +50,12 @@ func main() {
 	}
 	slog.SetDefault(logger.New(os.Getenv("KEYFOLD_ENV"), os.Stdout))
 
+	if (*recipient != "" && *backup == "") || (*identity != "" && *restore == "") || (*backup != "" && *restore != "") {
+		slog.Error("use -backup-recipient-file with -backup or -restore-identity-file with -restore")
+		os.Exit(2)
+	}
 	if *backup != "" {
-		if err := backupTo(*data, *backup); err != nil {
+		if err := backupTo(*data, *backup, *recipient); err != nil {
 			slog.Error("backup", "err", err)
 			os.Exit(1)
 		}
@@ -55,7 +63,7 @@ func main() {
 		return
 	}
 	if *restore != "" {
-		if err := restoreFrom(*data, *restore); err != nil {
+		if err := restoreFrom(*data, *restore, *identity); err != nil {
 			slog.Error("restore", "err", err)
 			os.Exit(1)
 		}
@@ -170,7 +178,7 @@ func hostList(v string) []string {
 // before the rename: a guard against a slip of the operator, not against a
 // file made on purpose in between. A rename, unlike a hard link, works on
 // every file system a backup may go to.
-func backupTo(dir, file string) error {
+func backupTo(dir, file, recipientFile string) error {
 	taken := func() error {
 		if _, err := os.Lstat(file); err == nil {
 			return fmt.Errorf("%s exists: a backup never writes over a file", file)
@@ -185,7 +193,7 @@ func backupTo(dir, file string) error {
 		return err
 	}
 	defer os.Remove(f.Name()) // no-op after the rename
-	if err := store.Backup(dir, f); err != nil {
+	if err := writeArchive(dir, f, recipientFile); err != nil {
 		f.Close()
 		return err
 	}
@@ -213,13 +221,54 @@ func backupTo(dir, file string) error {
 	return nil
 }
 
-func restoreFrom(dir, file string) error {
+// Encrypt the whole archive, including the second factor, before writing any
+// bytes to disk. A bad recipient must never fall back to an unencrypted tar.
+func writeArchive(dir string, f *os.File, recipientFile string) error {
+	if recipientFile == "" {
+		return store.Backup(dir, f)
+	}
+	pub, err := os.Open(recipientFile)
+	if err != nil {
+		return err
+	}
+	defer pub.Close()
+	recipients, err := age.ParseRecipients(pub)
+	if err != nil || len(recipients) != 1 {
+		return errors.New("expected a single age backup recipient")
+	}
+	w, err := age.Encrypt(f, recipients[0])
+	if err != nil {
+		return err
+	}
+	if err := store.Backup(dir, w); err != nil {
+		return err
+	}
+	return w.Close()
+}
+
+func restoreFrom(dir, file, identityFile string) error {
 	f, err := os.Open(file)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	return store.Restore(dir, f)
+	if identityFile == "" {
+		return store.Restore(dir, f)
+	}
+	private, err := os.Open(identityFile)
+	if err != nil {
+		return err
+	}
+	defer private.Close()
+	ids, err := age.ParseIdentities(private)
+	if err != nil {
+		return errors.New("could not read the backup identity")
+	}
+	r, err := age.Decrypt(f, ids...)
+	if err != nil {
+		return errors.New("cannot decrypt the archive with this backup identity")
+	}
+	return store.Restore(dir, r)
 }
 
 // spa serves the built UI and answers index.html for paths that are not
