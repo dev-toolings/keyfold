@@ -65,9 +65,28 @@ VAULT_HOST := ops@vault-host
 VAULT_URL  := https://vault.example.com
 ```
 
-Every file is staged next to its target first, then switched by renames: a
-failure while staging leaves the host as it was, and a rerun finishes a
-deployment cut short. The script is `packaging/deploy-host.sh`.
+The script stages the server, CLI and web UI together. The first update moves
+the installed artifacts into a release directory on the same filesystem.
+Keep the packaged `ExecStart` paths and listener. The host needs GNU coreutils,
+`flock`, `curl` and access to its own public vault URL. A single `current`
+link selects the release. The script checks the running executable, the
+initialized state on loopback and at the vault URL, the HTML and a referenced
+JavaScript asset before accepting the switch.
+
+After an interruption, export the SSH destination and vault URL from your
+local deployment settings and run the following from the repository root.
+
+```sh
+sh packaging/deploy-host.sh --recover "$VAULT_HOST" "$VAULT_URL"
+```
+
+Recovery needs no build. It finalizes a healthy pending release or returns
+to the previous one when the data layout still matches. A failed update exits
+1 even if the previous release was restored. Exit 3 means recovery itself
+failed. Inspect `journalctl -u keyfold.service` and the layout marker. Keep
+`deploy-pending` in place and retry recovery after resolving the failure.
+Never downgrade a vault with a changed layout. The next update also handles
+pending recovery before selecting a candidate.
 
 ## Email setup
 
@@ -127,6 +146,109 @@ For a manual run, use `keyfold-backup` with an account that can read the vault
 and write into the backup directory. `KEYFOLD_DATA_DIR`, `KEYFOLD_BACKUP_DIR`,
 and `KEYFOLD_BACKUP_KEEP` override the default vault directory (`/var/lib/keyfold`),
 backup directory, and retention count.
+
+## Encrypted offsite recovery
+
+Use the same Keyfold version for the live writer and the capture. The default
+timer above produces local tar files. The following opt-in setup encrypts the
+whole archive with age before any data reaches disk, including the TOTP
+settings. A separate service sends only the encrypted file to Cloudflare R2.
+The capture service keeps its private network namespace.
+
+The workstation and host need Python 3.11 or later and curl with
+`--aws-sigv4`. Use a private, default-jurisdiction R2 bucket. Create an
+[R2 Object Read & Write token](https://developers.cloudflare.com/r2/api/tokens/)
+restricted to that bucket. Keep the S3 access pair and the recovery identity
+available without the primary host or the vault. Do not send account-wide
+credentials to the server.
+
+Run the following on the recovery workstation, from the repository root.
+Generate the pair only once. If it already exists, keep it and skip both
+`age-keygen` commands. The configuration prompt reads the account ID, bucket
+name and S3 credentials from the terminal and checks access before saving.
+
+```sh
+umask 077
+recovery="$HOME/.config/keyfold/recovery"
+mkdir -p "$recovery"
+go run filippo.io/age/cmd/age-keygen -pq -o "$recovery/identity.agekey" 2>/dev/null
+go run filippo.io/age/cmd/age-keygen -y -o "$recovery/recipient.txt" "$recovery/identity.agekey"
+python3 -IB packaging/keyfold_offsite.py --config "$recovery/r2.json" configure
+```
+
+For ongoing updates, set `export KEYFOLD_RECOVERY_DIR := $(HOME)/.config/keyfold/recovery`
+in the ignored `deploy/vault.mk`. With that setting, `make deploy-prod`
+checks access before switching releases and installs the timer after the new
+release is ready. Without it, the update leaves backup settings alone.
+To provision an already updated host or retry setup without rebuilding, set
+`VAULT_HOST` to the same SSH destination and run
+
+```sh
+sh packaging/deploy-host.sh --install-backup "$VAULT_HOST" "$recovery"
+```
+
+Only `recipient.txt` and `r2.json` go to `/etc/keyfold/backup/` on the host.
+The host never receives `identity.agekey`. The timer runs daily with up to
+30 minutes of jitter. For an initial capture and to inspect the separate
+upload, run on the host
+
+```sh
+sudo systemctl start keyfold-backup.service
+systemctl list-timers keyfold-backup.timer
+sudo journalctl -u keyfold-backup.service -u keyfold-backup-upload.service -n 25
+```
+
+The transfer checks the uploaded bytes by reading them back and comparing
+SHA-256 before writing a `.verified` receipt. Wait for the upload success
+message. A failed transfer preserves the local archive. Fix the destination
+and retry `sudo systemctl start keyfold-backup-upload.service`. The latest
+completed capture is selected by `.last-capture`. There are up to 14 local
+encrypted generations and 14 remote archives with their receipts after
+successful rotation. Only `backup/keyfold-YYYYMMDDTHHMMSSZ.tar.age` and its
+receipt are managed remotely. Existing plain tar files have separate retention.
+Each upload uses one S3 PUT. Allow temporary space for the encrypted readback.
+
+### Monitor from a separate workstation
+
+Use the recovery account on a different machine with a running systemd user
+manager. The following installs the check and writes state changes to its
+local journal. It does not send notifications to another service.
+
+```sh
+sh packaging/install-backup-check.sh
+systemctl --user list-timers keyfold-backup-check.timer
+journalctl --user -u keyfold-backup-check.service -n 20
+```
+
+The check runs hourly. Both the capture and its confirmed remote upload must
+be at most 26 hours old. This allows for the daily schedule, 30 minutes of
+jitter, transfer time and clock differences. A stopped host is detected within
+about 27 hours of the last success while the monitor stays online. A powered
+off workstation catches up when its user manager starts. Missing data, stale
+data, inaccessible storage and recovery each produce a journal transition.
+The check compares R2 size and ETag with the receipt. Download verifies the
+full digest. No message goes out when the same state persists.
+
+### Restore from R2
+
+From the recovery workstation in a new shell, download to a new path and
+restore into an empty working directory. To select a previous confirmed
+generation, append `--generation keyfold-YYYYMMDDTHHMMSSZ.tar.age` to the
+download command using its actual UTC name.
+
+```sh
+umask 077
+recovery="$HOME/.config/keyfold/recovery"
+drill=$(mktemp -d)
+python3 -IB packaging/keyfold_offsite.py --config "$recovery/r2.json" download "$drill/vault.tar.age" &&
+keyfold-server -data "$drill/vault" -restore "$drill/vault.tar.age" -restore-identity-file "$recovery/identity.agekey"
+```
+
+Continue at step 2 of the [restore drill](../README.md#restore-drill). Run
+`kf verify` on the isolated copy. Record the revision, generation age, elapsed
+recovery time and aggregate counts. Compare those counts to a reference for
+the chosen generation. Repeat with a different generation after a simulated
+transfer outage before claiming repeated recovery.
 
 ## Reverse proxy requirements
 
