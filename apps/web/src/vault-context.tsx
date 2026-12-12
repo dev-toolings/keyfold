@@ -4,6 +4,15 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useM
 import { useLocation, useNavigate } from "react-router";
 import { classificationKey } from "@/lib/classification";
 import { errorMessage } from "@/lib/labels";
+import {
+  forgetProjectRename,
+  inspectProjectRename,
+  newProjectRename,
+  ProjectRenameConflict,
+  ProjectRenameUnverified,
+  readProjectRename,
+  rememberProjectRename,
+} from "@/lib/project-rename";
 import * as vault from "@/vault";
 import { type Filter, flaggedIds } from "@/vault";
 
@@ -372,45 +381,80 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   const renameProject = useCallback(
     async (name: string, newName: string, id?: string) => {
-      const key = classificationKey(name);
       const nextName = newName.trim();
       const nextKey = classificationKey(nextName);
       if (!nextName) throw new Error("Saisissez le nom du projet.");
-      let moved = 0;
       try {
         const fresh = await writable();
-        const target = fresh.projects.find((entry) => entry.project.name_key === key);
-        if (target?.id !== id) {
-          await reload();
-          throw new Error("Ce projet a changé. Vérifiez son contenu avant de réessayer.");
+        const pending = readProjectRename(name);
+        if (pending && pending.destination !== nextName) {
+          throw new Error("Reprenez d’abord le renommage en cours ou oubliez sa reprise.");
         }
-        if (
-          nextKey !== key &&
-          (fresh.projects.some(({ project }) => project.name_key === nextKey) ||
-            fresh.entries.some(({ item }) => classificationKey(item.project ?? "") === nextKey))
-        ) {
-          throw new Error("Un projet porte déjà ce nom.");
+        const rename = pending ?? newProjectRename(fresh.entries, name, nextName, id);
+        let start: ReturnType<typeof inspectProjectRename>;
+        try {
+          start = inspectProjectRename(fresh, name, rename);
+        } catch (error) {
+          if (error instanceof ProjectRenameConflict) await reload();
+          throw error;
         }
+
+        // Record ownership before the first write, including a write whose response can be lost.
+        rename.movedIds = start.moved;
+        rename.projectMoved = start.projectAtDestination;
+        if (!start.done) rememberProjectRename(name, rename);
+        let writeError: unknown;
         try {
           const now = new Date().toISOString();
-          for (const entry of fresh.entries) {
-            if (classificationKey(entry.item.project ?? "") === key && entry.item.project !== nextName) {
-              await vault.saveItem(entry, { ...entry.item, project: nextName, updated_at: now });
-              moved++;
-            }
+          for (const entry of start.remaining) {
+            await vault.saveItem(entry, { ...entry.item, project: nextName, updated_at: now });
+            rename.movedIds.push(entry.id);
+            rememberProjectRename(name, rename);
           }
-          if (target && target.project.name !== nextName) {
-            await vault.saveProject(target, { ...target.project, name: nextName, name_key: nextKey, updated_at: now });
+          if (start.project && !start.projectAtDestination) {
+            const latest = inspectProjectRename(await writable(), name, rename);
+            if (!latest.projectAtDestination) {
+              await vault.saveProject(start.project, {
+                ...start.project.project,
+                name: nextName,
+                name_key: nextKey,
+                updated_at: now,
+              });
+            }
+            rename.projectMoved = true;
+            rememberProjectRename(name, rename);
           }
         } catch (error) {
           if (error instanceof vault.LockedError) throw error;
-          await reload();
-          if (moved > 0) {
-            throw new Error(`Éléments renommés : ${moved}. Réessayez pour terminer. ${errorMessage(error)}`);
-          }
-          throw error;
+          writeError = error;
         }
-        await reload();
+
+        let verified: vault.Listing;
+        try {
+          verified = await reload();
+        } catch (error) {
+          if (error instanceof vault.LockedError) throw error;
+          throw new ProjectRenameUnverified(`Impossible de vérifier l’état du renommage. ${errorMessage(error)}`);
+        }
+        const result = inspectProjectRename(verified, name, rename);
+        if (!result.done) {
+          rename.movedIds = result.moved;
+          rename.projectMoved = result.projectAtDestination;
+          rememberProjectRename(name, rename);
+          if (writeError instanceof vault.ConflictError) {
+            throw new Error(
+              "Une modification simultanée a interrompu le renommage. Vérifiez le projet avant de reprendre.",
+            );
+          }
+          throw writeError ?? new Error("Le renommage est incomplet. Vérifiez le projet avant de reprendre.");
+        }
+        if (pending || !start.done) {
+          try {
+            forgetProjectRename(name);
+          } catch (error) {
+            setError(`Projet renommé. ${errorMessage(error)}`);
+          }
+        }
       } catch (error) {
         if (error instanceof vault.LockedError) {
           navigate("/personal/unlock", { replace: true, state: { from: location } });

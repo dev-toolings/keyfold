@@ -91,6 +91,13 @@ import {
   KIND_PLURALS,
   plural,
 } from "@/lib/labels";
+import {
+  forgetProjectRename,
+  inspectProjectRename,
+  type ProjectRename,
+  ProjectRenameUnverified,
+  readProjectRename,
+} from "@/lib/project-rename";
 import { matchesVaultQuery } from "@/lib/vault-search";
 import { countByKind, ENVIRONMENTS, type Entry, FILTERS, type Filter, KINDS, type Kind } from "@/vault";
 import { useVault } from "@/vault-context";
@@ -107,10 +114,33 @@ const column = createColumnHelper<typeof features, Row>();
 
 /** Renames the current project and its items; the form keeps its own draft and error. */
 function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newName: string) => Promise<void> }) {
+  const { entries, projects, unreadable, loading, now } = useVault();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pending, setPending] = useState<ProjectRename | null>(null);
+  const [unverifiedAt, setUnverifiedAt] = useState<Date>();
+  let conflict = "";
+  let progress = "";
+  if (open && pending && !busy) {
+    if (loading || now === unverifiedAt) {
+      progress = `${pending.movedIds.length} sur ${pending.itemIds.length} déplacements ont été confirmés.`;
+    } else {
+      try {
+        const { moved, project, projectAtDestination } = inspectProjectRename(
+          { entries, projects, unreadable },
+          name,
+          pending,
+        );
+        progress = `${moved.length} sur ${pending.itemIds.length} éléments portent déjà le nouveau nom.`;
+        if (project && !projectAtDestination) progress += " La fiche du projet porte encore l’ancien nom.";
+      } catch (error) {
+        conflict = errorMessage(error);
+      }
+    }
+  }
+  const message = conflict || error;
   return (
     <Dialog
       open={open}
@@ -118,7 +148,9 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
         if (busy) return;
         setOpen(next);
         if (next) {
-          setDraft(name);
+          const saved = readProjectRename(name);
+          setPending(saved);
+          setDraft(saved?.destination ?? name);
           setError("");
         }
       }}
@@ -136,7 +168,7 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
           className="flex flex-col gap-4"
           onSubmit={async (event) => {
             event.preventDefault();
-            if (busy) return;
+            if (busy || conflict) return;
             if (!draft.trim()) {
               setError("Saisissez le nom du projet.");
               return;
@@ -147,6 +179,8 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
               await onRename(draft);
               setOpen(false);
             } catch (e) {
+              setPending(readProjectRename(name));
+              if (e instanceof ProjectRenameUnverified) setUnverifiedAt(now);
               setError(errorMessage(e));
             } finally {
               setBusy(false);
@@ -166,18 +200,49 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
             <Input
               id="project-rename"
               value={draft}
-              aria-invalid={error ? true : undefined}
-              aria-describedby={error ? "project-rename-error" : undefined}
+              readOnly={pending !== null}
+              aria-invalid={message ? true : undefined}
+              aria-describedby={message ? "project-rename-error" : undefined}
               onChange={(event) => setDraft(event.target.value)}
             />
-            <FieldError id="project-rename-error" error={error} />
+            <FieldError id="project-rename" error={message} />
           </fieldset>
+          {progress && (
+            <p className="text-sm text-muted-foreground" role="status">
+              {progress}
+            </p>
+          )}
+          {pending && !busy && (
+            <p className="text-sm text-muted-foreground">
+              Si vous oubliez cette reprise, les éléments resteront dans leurs projets actuels. Vous pourrez les
+              réaffecter un par un depuis leurs fiches.
+            </p>
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>
-              Annuler
+              {pending ? "Fermer" : "Annuler"}
             </Button>
-            <Button type="submit" disabled={busy}>
-              Renommer
+            {pending && (
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  try {
+                    forgetProjectRename(name);
+                    setPending(null);
+                    setDraft(name);
+                    setError("");
+                  } catch (error) {
+                    setError(errorMessage(error));
+                  }
+                }}
+              >
+                Oublier la reprise
+              </Button>
+            )}
+            <Button type="submit" disabled={busy || Boolean(conflict)}>
+              {busy ? "Renommage en cours…" : pending ? "Reprendre" : "Renommer"}
             </Button>
           </DialogFooter>
         </form>
