@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
 
 const maintenanceFile = ".maintenance"
@@ -119,6 +121,11 @@ func (s *Store) Reset() error {
 	if s.lock == nil {
 		return errors.New("reset requires the data directory lock")
 	}
+	lock, err := lockSnapshot(s.dir, unix.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	marker := filepath.Join(s.dir, maintenanceFile)
 	if err := writeAtomic(marker, strings.NewReader("reset\n")); err != nil {
 		return err

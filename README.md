@@ -188,7 +188,8 @@ the server log.
 | `kf export [-format keyfold\|bitwarden-json] [-o file] (-encrypt \| -plaintext)` | Exports every item. `-encrypt` asks a passphrase (16 characters at least) and writes an age file; `-plaintext` must be explicit. Never written to a terminal; `-o` files are `0600`. Attachments are left out (a warning counts them). |
 | `kf import -format keyfold\|bitwarden-json\|1password-1pux\|csv <file>` | Adds the items of an export (an `export -encrypt` file asks its passphrase). An item already present is skipped; another one with a taken name gets ` (2)`. Payment cards are skipped and listed. CSV reads the Chrome, Firefox, Bitwarden and 1Password headers. |
 | `kf list` | Prints name, kind, project and environment in four tab-separated columns. Unset fields leave empty columns. Values are never printed. |
-| `kf move [-project P] [-env prod\|preprod\|local] <name>...` | Files items under a project and an environment; values stay untouched. `""` clears a field. A new project is created as in the web UI. Every name is checked before the first write. |
+| `kf verify` | Checks every record and referenced attachment after a restore. Prints counts only. Exit 3 means the check is incomplete. See the [restore drill](#restore-drill). |
+| `kf move [-project P] [-env prod\|preprod\|local] <name>...` | Changes the project or environment without changing values. `""` clears a field. A new project is created as in the web UI. Every name is checked first and each item is moved once. On error, the CLI reports the failed item and how many writes were confirmed. |
 | `kf rm <name>` | Deletes an item and its attachments. |
 | `kf migrate [-apply]` | Lists the items stored in an older format; `-apply` rewrites them in the current one. |
 | `kf rekey` | Converts a vault made with an X25519 key to a hybrid post-quantum key; run it again to resume after an interruption, then `kf unlock` on every device. |
@@ -255,6 +256,12 @@ Attachments are encrypted in the browser with age, like items, and stored apart
 in `data/blobs/` through `PUT /api/v1/blobs/{id}` (raw age file, streamed, up to
 `keyfold-server -max-blob`, 100 MiB by default; other bodies stay under 1 MiB).
 Deleting an item deletes its attachments.
+When a save response is lost, the form keeps uploaded files and lets you
+check the original write before trying again. The health page compares
+attachment IDs and reports missing and unreferenced files separately.
+An interrupted project rename can resume in the same tab after a reload.
+If another project has taken the name, check the two projects before
+reassigning any items.
 
 The dashboard has three tabs. Santé: items to renew, reused values, short
 passwords. Sécurité: weak passwords (estimated entropy under 60 bits), websites
@@ -513,7 +520,6 @@ value. Backups hold the deposit keys, the waiting deposits and the catalogs.
 - Multiple users and vault sharing.
 - A browser extension and a mobile app.
 - TLS in the server itself. HTTPS is handled by the reverse proxy.
-- Automatic off-machine backups. The backup timer rotates local archives.
 
 ## Backup and restore
 
@@ -522,38 +528,44 @@ keyfold-server -data ./data -backup vault.tar     # every file of the vault, att
 keyfold-server -data ./new -restore vault.tar     # recreates the directory
 ```
 
-`-backup` works while the server runs and needs only read access to the data
-directory: SQLite copies the database in one read transaction, and an
-attachment file is replaced by a rename, never written in place, so each
-archived file is whole. It is not a snapshot of one instant: an attachment
-removed while it runs can be missing from the archive, although the archived
-item still names it. Stop the server for a backup of one
-instant. The archive is a new `0600` file, never written over an existing one;
-it gets its name once whole, so a backup that fails or is killed leaves only a
-`.partial` file at worst, and can be run again.
+`-backup` works while the server runs with read access to the data directory.
+Use matching versions on a local filesystem that supports `flock`. The backup
+holds a shared directory lock from the SQLite snapshot through the attachment
+copy. Keyfold waits to publish, replace or delete attachment files until the
+copy finishes. Record writes and transfers into temporary files can continue.
+This cannot recover an already missing file or coordinate external writers.
+Only a completed archive gets the requested name and mode `0600`. A killed
+capture may leave a `.partial` file. Retry with an unused name.
 
 `-restore` needs a missing or empty directory: it never writes over a vault. It
 refuses an archive cut short, and a failed restore leaves nothing behind. It
 also takes a layout 1 archive, which the next server start imports.
 
-The archive holds what the data directory holds: items, attachments, deposits
-and catalogs stay encrypted with age and it asks no master password, but the TOTP secret in `keyfold.db` is in clear
-(see [Second factor](#second-factor-totp)). Protect it like the directory itself.
+Items, attachments, deposits and catalogs remain encrypted. The plain tar
+contains the TOTP secret in `keyfold.db` if enabled. Protect it like the vault.
+For offsite storage, encrypt the entire archive as it is written. Keep the
+independent recovery identity off the vault host.
+
+```sh
+keyfold-server -data ./data -backup vault.tar.age -backup-recipient-file recipient.txt
+keyfold-server -data ./new -restore vault.tar.age -restore-identity-file identity.agekey
+```
 
 `kf export` is not a backup: it leaves attachments out.
 
 ### Scheduled backup
 
-For a host installation, the systemd timer takes a daily backup and keeps the
-new archive and up to 13 of the newest previous archives. See the
-[timer installation instructions](packaging/#scheduled-backup).
+The [local systemd timer](packaging/README.md#scheduled-backup) keeps 14 daily
+archives by default. [Encrypted offsite recovery](packaging/README.md#encrypted-offsite-recovery)
+adds a private Cloudflare R2 destination, readback verification and a separate
+freshness check on the recovery workstation. Enable it explicitly. An empty
+bucket or a local timer alone provides no evidence of an offsite copy.
 
 ### Restore drill
 
-Use a machine with `keyfold-server`, `kf`, and the built web UI installed. The
-archive contains encrypted items and attachments, and the TOTP secret in clear
-when present. Unlock with the same master password and, if TOTP was enabled,
-the same authenticator.
+Use a separate machine with `keyfold-server`, `kf`, and the built web UI
+installed. For R2, follow the [encrypted restore instructions](packaging/README.md#restore-from-r2)
+instead of step 1. Unlock with the original master password and authenticator.
 
 1. In a new shell, create a private working directory. For a timer backup,
    choose an archive in `/var/lib/private/keyfold-backups` and copy it as root.
@@ -589,16 +601,24 @@ the same authenticator.
    drill_pid=$!
    ```
 
-4. Unlock the restored vault with `kf` and count the items. Use a separate CLI
-   agent socket for the drill. Compare the count with what you expect from the
-   archive and check that `kf list` reports no unreadable items.
+4. Unlock the isolated copy. Keep the restored vault idle during verification.
+   Use a separate CLI agent socket and compare the record count with an
+   independent count for that generation.
 
    ```sh
    export XDG_RUNTIME_DIR="$drill"
    export KEYFOLD_SERVER=http://127.0.0.1:8718
    kf unlock
-   kf list > "$drill/items.txt" && wc -l < "$drill/items.txt"
+   kf verify
    ```
+
+   `verify` reads each record, including projects, then decrypts each referenced
+   attachment once and compares its size and SHA-256. It prints aggregate
+   counts. Unreferenced files are reported separately. An incomplete inventory
+   or a missing, damaged or conflicting reference gives exit 3. Exit 0 means
+   all checks passed, 1 means the session or output failed, and 2 means invalid
+   arguments. A record absent from both the archive and its inventory can only
+   be detected by comparison with an independent reference.
 
 5. Open `http://127.0.0.1:8718` in a private browser window and unlock. If TOTP
    is enabled, wait for a fresh code after the CLI unlock. Open an item with

@@ -111,6 +111,9 @@ type Wrapped = { identity: string; recipient: string };
 /** One item as GET /api/v1/items returns it. */
 export type StoredItem = { id: string; etag: string; ciphertext: string };
 
+/** A conditional write that can be retried with the same id and ciphertext. */
+export type PreparedItemSave = { id: string; etag: string; write: () => Promise<string> };
+
 /**
  * Decrypts every stored item it can, sorted by name. One that cannot be read
  * must not hide the others: its id goes to unreadable.
@@ -365,7 +368,27 @@ export class VaultClient {
    */
   async saveItem(entry: Entry | null, item: Item): Promise<string> {
     const ct = await encryptItem(item, this.recipient as string);
-    return this.storeRecord(entry?.id ?? randomId(), ct, entry?.etag);
+    return this.storeRecord(entry?.id ?? randomId(), ct, entry ? { "If-Match": entry.etag } : undefined);
+  }
+
+  /** Prepares a write whose result can be recognized by the server's ciphertext ETag. */
+  async prepareItemSave(entry: Entry | null, item: Item): Promise<PreparedItemSave> {
+    const identity = this.identity;
+    const recipient = this.recipient;
+    if (!identity || !recipient) throw new LockedError("session expirée");
+    if (entry && !entry.etag) throw new Error("Rechargez le coffre avant de modifier cet élément.");
+    const id = entry?.id ?? randomId();
+    const ciphertext = await encryptItem(item, recipient);
+    const etag = await sha256Hex(ciphertext);
+    const headers: Record<string, string> = entry ? { "If-Match": entry.etag } : { "If-None-Match": "*" };
+    return {
+      id,
+      etag,
+      write: async () => {
+        if (this.identity !== identity) throw new LockedError("session expirée");
+        return this.storeRecord(id, ciphertext, headers);
+      },
+    };
   }
 
   /** Stores a project as its own encrypted record in the vault. */
@@ -380,7 +403,7 @@ export class VaultClient {
     if (!entry.etag) throw new Error("Rechargez le coffre avant de modifier ce projet.");
     if (!isProject(project)) throw new Error("Fiche projet invalide.");
     const ct = await encryptBytes(new TextEncoder().encode(JSON.stringify(project)), this.recipient as string);
-    return this.storeRecord(entry.id, ct, entry.etag);
+    return this.storeRecord(entry.id, ct, { "If-Match": entry.etag });
   }
 
   async deleteProject(entry: ProjectEntry): Promise<void> {
@@ -388,13 +411,8 @@ export class VaultClient {
     await this.api("DELETE", `/api/v1/items/${entry.id}`, undefined, { "If-Match": entry.etag });
   }
 
-  private async storeRecord(id: string, ciphertext: Uint8Array, etag?: string): Promise<string> {
-    await this.api(
-      "PUT",
-      `/api/v1/items/${id}`,
-      { ciphertext: toBase64(ciphertext) },
-      etag === undefined ? undefined : { "If-Match": etag },
-    );
+  private async storeRecord(id: string, ciphertext: Uint8Array, headers?: Record<string, string>): Promise<string> {
+    await this.api("PUT", `/api/v1/items/${id}`, { ciphertext: toBase64(ciphertext) }, headers);
     return id;
   }
 
@@ -565,6 +583,15 @@ export class VaultClient {
       "Content-Type": "application/octet-stream",
     });
     return { id, name, size: data.length, sha256: await sha256Hex(data) };
+  }
+
+  /** Lists the stored attachment ids without downloading their contents. */
+  async listAttachmentIds(): Promise<string[]> {
+    const ids = await this.api<unknown>("GET", "/api/v1/blobs");
+    if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string" && /^[0-9a-f]{32}$/.test(id))) {
+      throw new Error("L'inventaire des pièces jointes reçu du serveur est invalide.");
+    }
+    return ids;
   }
 
   /** Downloads and decrypts an attachment, checking it is the file that was attached. */

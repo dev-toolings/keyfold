@@ -1,0 +1,23 @@
+[Unit]
+Description=Publish a verified encrypted Keyfold backup
+After=network-online.target keyfold-backup.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+TimeoutStartSec=20min
+DynamicUser=yes
+User=keyfold
+StateDirectory=keyfold-backups
+StateDirectoryMode=0700
+ReadOnlyPaths=/var/lib/keyfold-backups
+InaccessiblePaths=-/var/lib/keyfold -/var/lib/private/keyfold
+LoadCredential=r2.json:/etc/keyfold/backup/r2.json
+ExecStart=/usr/bin/python3 -IB /usr/local/bin/keyfold-offsite --config %d/r2.json upload /var/lib/keyfold-backups
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

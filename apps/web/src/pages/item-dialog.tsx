@@ -88,7 +88,7 @@ import {
   totpCode,
   WEAK_BITS,
 } from "@/vault";
-import { type Draft, toDraft, useVault } from "@/vault-context";
+import { type Draft, type ItemSaveState, toDraft, useVault } from "@/vault-context";
 
 export function ItemDialog() {
   const { id } = useParams();
@@ -98,8 +98,8 @@ export function ItemDialog() {
   const { vaultScope, focusList } = useOutletContext<ItemDialogOutlet>();
   const previousFocus = useRef<HTMLElement | null>(null);
   const entry = id ? entries.find((e) => e.id === id) : undefined;
-  // Id of the item being edited, so switching to another item leaves edit mode.
-  const [editing, setEditing] = useState<string | null>(null);
+  // Keep the original entry and ETag while the form is open, including during refresh.
+  const [editing, setEditing] = useState<Entry | null>(null);
 
   function close() {
     if (state?.fromVault === true) navigate(-1);
@@ -131,21 +131,21 @@ export function ItemDialog() {
             onDone={close}
             onCancel={close}
           />
-        ) : entry && editing === entry.id ? (
+        ) : editing?.id === id ? (
           <ItemForm
-            key={entry.id}
-            entry={entry}
+            key={editing.id}
+            entry={editing}
             onDone={(saved) => {
               setEditing(null);
               // Renamed onto another item's name: that item now holds the value.
-              if (saved !== entry.id) {
+              if (saved !== editing.id) {
                 navigate({ pathname: `/personal/vault/${saved}`, search }, { replace: true, state });
               }
             }}
             onCancel={() => setEditing(null)}
           />
         ) : entry ? (
-          <ItemView key={entry.id} entry={entry} onEdit={() => setEditing(entry.id)} onDeleted={close} />
+          <ItemView key={entry.id} entry={entry} onEdit={() => setEditing(entry)} onDeleted={close} />
         ) : (
           <DialogHeader className="shrink-0 pr-10">
             <DialogTitle>{loading ? "Chargement…" : "Élément introuvable"}</DialogTitle>
@@ -553,23 +553,25 @@ function ItemForm({
     environment: entry ? entry.item.environment : initialEnvironment,
   }));
   const [draft, setDraft] = useState(initialDraft);
+  const saveState = useRef<ItemSaveState | null>(null);
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [saveUnconfirmed, setSaveUnconfirmed] = useState(false);
   const [showFieldErrors, setShowFieldErrors] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const confirmationFocus = useRef<HTMLElement | null>(null);
-  // Attachments uploaded in this form, deleted again unless the item is saved,
-  // and stored ones removed here, deleted once the item is saved without them.
-  const uploaded = useRef<string[]>([]);
-  const removed = useRef<string[]>([]);
+  const uploaded = useRef(new Set<string>());
+  const operation = useRef<"save" | "upload" | null>(null);
+  const mounted = useRef(true);
   const saved = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const dirty = uploading || (draft !== initialDraft && JSON.stringify(draft) !== JSON.stringify(initialDraft));
+  const dirty =
+    uploading || saveUnconfirmed || (draft !== initialDraft && JSON.stringify(draft) !== JSON.stringify(initialDraft));
   const blocker = useBlocker(
     ({ nextLocation, historyAction }) =>
       !saved.current &&
-      (dirty || busy) &&
+      (dirty || operation.current !== null) &&
       !(historyAction === "REPLACE" && nextLocation.pathname === "/personal/unlock"),
   );
   const name = draft.name.trim();
@@ -590,7 +592,9 @@ function ItemForm({
   );
   const projectKey = classificationKey(draft.project);
   const selectedProject = projectKey ? `project:${projectKey}` : "none";
-  const set = (patch: Partial<Draft>) => setDraft((d) => ({ ...d, ...patch }));
+  const set = (patch: Partial<Draft>) => {
+    if (operation.current !== "save" && !saveState.current?.pending) setDraft((d) => ({ ...d, ...patch }));
+  };
   const fields = {
     name: draft.name,
     kind: draft.kind,
@@ -617,32 +621,55 @@ function ItemForm({
     return () => window.removeEventListener("beforeunload", confirmUnload);
   }, [dirty, busy]);
 
-  useEffect(
-    () => () => {
-      if (!saved.current) for (const id of uploaded.current) deleteAttachment(id).catch(() => {});
-    },
-    [],
-  );
+  useEffect(() => {
+    mounted.current = true;
+    const files = uploaded.current;
+    return () => {
+      mounted.current = false;
+      // The write may have reached the server even after the form has closed.
+      if (operation.current !== "save" && !saved.current && !saveState.current?.pending) {
+        for (const id of files) deleteAttachment(id).catch(() => {});
+      }
+    };
+  }, []);
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const result = validation ?? itemFormSchema.safeParse(fields);
-    if (!result.success || crossProjectClash) {
-      setShowFieldErrors(true);
-      focusFirstInvalidField(e.currentTarget);
+    if (operation.current || saved.current) return;
+    let submitted = draft;
+    if (!saveState.current?.pending) {
+      const result = validation ?? itemFormSchema.safeParse(fields);
+      if (!result.success || crossProjectClash) {
+        setShowFieldErrors(true);
+        focusFirstInvalidField(e.currentTarget);
+        return;
+      }
+      submitted = { ...draft, name: result.data.name };
+    }
+    saveState.current ??= {
+      entries: entry ? [entry, ...entries.filter((e) => e.id !== entry.id)] : entries,
+    };
+    const state = saveState.current;
+    setShowFieldErrors(false);
+    operation.current = "save";
+    setBusy(true);
+    const id = await save(entry?.id ?? null, submitted, state);
+    operation.current = null;
+    saved.current = id !== null;
+    if (!mounted.current) {
+      if (!saved.current && !state.pending) {
+        for (const id of uploaded.current) deleteAttachment(id).catch(() => {});
+      }
       return;
     }
-    setShowFieldErrors(false);
-    setBusy(true);
-    const id = await save(entry?.id ?? null, { ...draft, name: result.data.name });
     setBusy(false);
-    if (!id) return;
-    saved.current = true;
-    for (const r of removed.current) deleteAttachment(r).catch(() => {});
-    onDone(id);
+    setSaveUnconfirmed(Boolean(state.pending));
+    if (id) onDone(id);
   }
 
   async function addFiles(files: FileList | null) {
+    if (operation.current || saveState.current?.pending) return;
+    operation.current = "upload";
     setUploading(true);
     for (const file of files ?? []) {
       const ref = await attach(file);
@@ -651,17 +678,19 @@ function ItemForm({
         deleteAttachment(ref.id).catch(() => {});
         break;
       }
-      uploaded.current.push(ref.id);
+      uploaded.current.add(ref.id);
       setDraft((d) => ({ ...d, attachments: [...d.attachments, ref] }));
     }
+    operation.current = null;
+    if (!mounted.current) return;
     setUploading(false);
     if (fileInput.current) fileInput.current.value = "";
   }
 
   function removeAttachment(ref: BlobRef) {
+    if (operation.current === "save" || saveState.current?.pending) return;
     set({ attachments: draft.attachments.filter((a) => a.id !== ref.id) });
-    if (uploaded.current.includes(ref.id)) deleteAttachment(ref.id).catch(() => {});
-    else removed.current.push(ref.id);
+    if (uploaded.current.delete(ref.id)) deleteAttachment(ref.id).catch(() => {});
   }
 
   return (
@@ -671,7 +700,10 @@ function ItemForm({
         description="Tout est chiffré dans ce navigateur avant l'envoi."
         item={draft}
       />
-      <div className="-m-1 min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-1 p-1">
+      <fieldset
+        className="-m-1 min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-py-1 p-1"
+        disabled={busy || saveUnconfirmed}
+      >
         <div className="grid gap-5 sm:grid-cols-2 sm:gap-6">
           <section className="flex min-w-0 flex-col gap-4" aria-label="Contenu">
             <h3 className="text-sm font-semibold">Contenu</h3>
@@ -1066,10 +1098,16 @@ function ItemForm({
             </div>
           </section>
         </div>
-      </div>
+      </fieldset>
       {error && (
         <p role="alert" className="shrink-0 text-sm wrap-anywhere text-destructive">
           {error}
+        </p>
+      )}
+      {saveUnconfirmed && (
+        <p role="status" className="shrink-0 text-sm text-muted-foreground">
+          Vous pouvez vérifier le dernier envoi ou fermer ce formulaire. Les pièces jointes de cet envoi sont
+          conservées.
         </p>
       )}
       <DialogFooter className="shrink-0 flex-row flex-wrap items-center rounded-none sm:rounded-b-xl">
@@ -1078,6 +1116,7 @@ function ItemForm({
           variant="ghost"
           size="sm"
           aria-pressed={draft.favorite}
+          disabled={busy || saveUnconfirmed}
           className="pointer-coarse:min-h-11 aria-pressed:[&_svg]:fill-current aria-pressed:[&_svg]:text-amber-500"
           onClick={() => set({ favorite: !draft.favorite })}
         >
@@ -1090,7 +1129,7 @@ function ItemForm({
             variant="outline"
             size="sm"
             className="pointer-coarse:min-h-11"
-            disabled={busy}
+            disabled={busy || uploading}
             onClick={() => {
               if (entry && dirty) setConfirmCancel(true);
               else onCancel();
@@ -1102,10 +1141,10 @@ function ItemForm({
             type="submit"
             size="sm"
             className="pointer-coarse:min-h-11"
-            disabled={busy || uploading || crossProjectClash}
+            disabled={busy || uploading || (!saveUnconfirmed && crossProjectClash)}
           >
             {busy && <LoaderCircle className="animate-spin" />}
-            Enregistrer
+            {saveUnconfirmed ? "Vérifier et réessayer" : "Enregistrer"}
           </Button>
         </div>
       </DialogFooter>
@@ -1138,6 +1177,7 @@ function ItemForm({
               disabled={busy || uploading}
               onClick={(event) => {
                 event.preventDefault();
+                if (operation.current) return;
                 if (blocker.state === "blocked") blocker.proceed();
                 else onCancel();
               }}

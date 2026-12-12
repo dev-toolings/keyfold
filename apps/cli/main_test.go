@@ -7,11 +7,14 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"filippo.io/age"
 
+	"keyfold/internal/api"
 	"keyfold/internal/client"
 	"keyfold/internal/kftest"
 	"keyfold/internal/store"
@@ -242,6 +245,102 @@ func TestMoveFilesItemsUnderAProject(t *testing.T) {
 	}
 	if _, it := item(t, st, id, "fake-b"); it.Environment != "prod" {
 		t.Fatalf("fake-b changed by a failed move: %+v", it)
+	}
+}
+
+func TestMoveDeduplicatesTargets(t *testing.T) {
+	for _, names := range [][]string{{"sample-a", "sample-a", "sample-b"}, {"sample-a", "sample-b", "sample-a"}} {
+		t.Run(strings.Join(names, "_"), func(t *testing.T) {
+			url, st, id := kftest.SetupVault(t)
+			for _, name := range []string{"sample-a", "sample-b"} {
+				kftest.StoreItem(t, url, vault.Item{Name: name, Kind: "note", Note: "fixture note " + name, Environment: "local"})
+			}
+			args := append([]string{"-server", url, "move", "-project", "sample project", "-env", "prod"}, names...)
+			for range 2 {
+				var stderr bytes.Buffer
+				code := run(args, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr)
+				_, a := item(t, st, id, "sample-a")
+				_, b := item(t, st, id, "sample-b")
+				if code != 0 || a.Environment != "prod" || b.Environment != "prod" {
+					t.Fatalf("exit=%d A=%s B=%s, stderr=%q", code, a.Environment, b.Environment, stderr.String())
+				}
+				for _, it := range []vault.Item{a, b} {
+					if it.Project != "sample project" || it.Note != "fixture note "+it.Name {
+						t.Fatalf("move changed unrelated fields: %+v", it)
+					}
+				}
+				if entries, err := st.Items(); err != nil || len(entries) != 3 {
+					t.Fatalf("expected two items and one project: got %d records, err=%v", len(entries), err)
+				}
+			}
+		})
+	}
+}
+
+func TestMoveReportsProgressWhenVersionChanges(t *testing.T) {
+	const (
+		firstID  = "10000000000000000000000000000000"
+		secondID = "20000000000000000000000000000000"
+		lastID   = "30000000000000000000000000000000"
+	)
+	_, st, id := kftest.SetupVault(t)
+	put := func(t *testing.T, itemID, name, note, etag string) {
+		t.Helper()
+		it := vault.Item{V: vault.ItemVersion, Kind: "note", Name: name, Note: note, Environment: "local"}
+		ct, err := vault.EncryptItem(it, id.Recipient())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Put(itemID, ct, etag); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, firstID, "sample-a", "fixture A", "")
+	put(t, secondID, "sample-b", "fixture B", "")
+	put(t, lastID, "sample-c", "fixture C", "")
+	secondETag, edited := item(t, st, id, "sample-b")
+	edited.Note = "concurrent edit"
+	ct, err := vault.EncryptItem(edited, id.Recipient())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var writes []string
+	handler := api.New(st, api.Options{})
+	url := serveTestVault(t, id, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			itemID := strings.TrimPrefix(r.URL.Path, "/api/v1/items/")
+			mu.Lock()
+			writes = append(writes, itemID)
+			mu.Unlock()
+			if itemID == secondID {
+				if err := st.Put(secondID, ct, secondETag); err != nil {
+					t.Errorf("simulate concurrent edit: %v", err)
+				}
+			}
+		}
+		handler.ServeHTTP(w, r)
+	}))
+	var stderr bytes.Buffer
+	args := []string{"-server", url, "move", "-env", "prod", "sample-c", "sample-c", "sample-b", "sample-a"}
+	if code := run(args, kftest.FileWith(t, ""), kftest.FileWith(t, ""), &stderr); code != 1 {
+		t.Fatalf("move: exit=%d, stderr %q", code, stderr.String())
+	}
+	mu.Lock()
+	if !slices.Equal(writes, []string{lastID, secondID}) {
+		t.Errorf("attempted PUT order %v", writes)
+	}
+	mu.Unlock()
+	for _, want := range []string{"sample-b", "412 item changed since it was read", "1 of 3 item(s) moved before failure"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr %q does not contain %q", stderr.String(), want)
+		}
+	}
+	_, a := item(t, st, id, "sample-a")
+	_, b := item(t, st, id, "sample-b")
+	_, c := item(t, st, id, "sample-c")
+	if a.Environment != "local" || b.Environment != "local" || b.Note != "concurrent edit" || c.Environment != "prod" {
+		t.Fatalf("unexpected partial state: A=%+v B=%+v C=%+v", a, b, c)
 	}
 }
 

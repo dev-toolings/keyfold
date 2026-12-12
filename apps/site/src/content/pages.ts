@@ -828,7 +828,7 @@ const selfHosting: DocPage = {
             },
             { code: 'docker compose -f packaging/compose.yml exec -T vault rm -f "$staged_archive"' },
             {
-              p: "The archive contains the encrypted identity, items and attachments, plus the public recipient, the layout version and the TOTP secret in clear if TOTP is configured. An online backup reads a consistent copy of the database and whole attachment files, but a concurrent attachment deletion can leave an archived item missing its attachment. Pause writes while backing up before an update. Copy archives regularly to storage off the machine with restricted access.",
+              p: "The archive contains the encrypted identity, items and attachments, plus the public recipient, the layout version and the TOTP secret in clear if TOTP is configured. Use the same Keyfold version for the backup and the server on a local filesystem with flock support. During capture, Keyfold waits to publish, replace or delete attachments. To encrypt the entire archive and verify a private offsite copy, see https://github.com/dev-toolings/keyfold/blob/main/packaging/README.md#encrypted-offsite-recovery",
             },
             {
               p: "For a host installation, set up the kit's systemd timer from the directory that contains `packaging/`.",
@@ -847,7 +847,7 @@ const selfHosting: DocPage = {
             },
             { code: 'keyfold-server -data "$backup_dir/new" -restore "$backup_dir/vault.tar"' },
             {
-              p: "Start the restored copy on a separate loopback port. Use the original master password and authenticator, check the item count and open a downloaded attachment. Shut down the drill and remove the restored copy when done. The full README procedure is at https://github.com/dev-toolings/keyfold/blob/main/README.md#restore-drill",
+              p: "Start the restored copy on a separate loopback port. Unlock the isolated copy with the original master password and authenticator. Run `kf verify` on that copy and compare the record count with an independent inventory. Exit 3 means the check is incomplete. Shut down the drill and remove the restored copy when done. The full README procedure is at https://github.com/dev-toolings/keyfold/blob/main/README.md#restore-drill",
             },
           ],
         },
@@ -1021,7 +1021,7 @@ const selfHosting: DocPage = {
             },
             { code: 'docker compose -f packaging/compose.yml exec -T vault rm -f "$staged_archive"' },
             {
-              p: "L'archive contient l'identité, les éléments et les pièces jointes chiffrés, ainsi que le destinataire public, la version du format de stockage et le secret TOTP en clair si le TOTP est configuré. Une sauvegarde à chaud lit une copie cohérente de la base et des pièces jointes entières, mais si une pièce jointe est supprimée en même temps, elle peut manquer à un élément archivé. Suspendez les écritures pendant la sauvegarde qui précède une mise à jour. Copiez régulièrement les archives ailleurs que sur la machine, dans un espace de stockage à accès restreint.",
+              p: "L'archive contient l'identité, les éléments et les pièces jointes chiffrés, ainsi que le destinataire public, la version du format de stockage et le secret TOTP en clair si le TOTP est configuré. Utilisez la même version de Keyfold pour le serveur et la sauvegarde, sur un système de fichiers local compatible avec flock. Pendant la capture, Keyfold attend avant de publier, remplacer ou supprimer une pièce jointe. Pour chiffrer toute l’archive et vérifier une copie privée hors site, consultez https://github.com/dev-toolings/keyfold/blob/main/packaging/README.md#encrypted-offsite-recovery",
             },
             {
               p: "Pour une installation sur l'hôte, installez le minuteur systemd du kit depuis le dossier qui contient `packaging/`.",
@@ -1040,7 +1040,7 @@ const selfHosting: DocPage = {
             },
             { code: 'keyfold-server -data "$backup_dir/new" -restore "$backup_dir/vault.tar"' },
             {
-              p: "Démarrez la copie restaurée sur un autre port en boucle locale. Utilisez le mot de passe principal et l'application d'authentification d'origine, vérifiez le nombre d'éléments et ouvrez une pièce jointe téléchargée. Arrêtez le serveur de test et supprimez la copie restaurée à la fin. La procédure complète du README est à l'adresse https://github.com/dev-toolings/keyfold/blob/main/README.md#restore-drill",
+              p: "Démarrez la copie restaurée sur un autre port en boucle locale. Déverrouillez la copie isolée avec le mot de passe principal et l’application d’authentification d’origine. Lancez `kf verify` sur cette copie et comparez le nombre de fiches à un inventaire indépendant. Le code de sortie 3 indique une vérification incomplète. Arrêtez le serveur de test et supprimez la copie restaurée à la fin. La procédure complète du README est à l'adresse https://github.com/dev-toolings/keyfold/blob/main/README.md#restore-drill",
             },
           ],
         },

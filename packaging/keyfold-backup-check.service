@@ -1,0 +1,15 @@
+[Unit]
+Description=Check the age of the last verified Keyfold backup independently
+
+[Service]
+Type=oneshot
+TimeoutStartSec=15min
+UMask=0077
+StateDirectory=keyfold-backup-check
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -IB %h/.local/lib/keyfold/keyfold-offsite --config %h/.config/keyfold/recovery/r2.json check %S/keyfold-backup-check/last
+# The checker reports unhealthy states once per transition in the journal.
+SuccessExitStatus=3
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes

@@ -56,6 +56,7 @@ commands:
                              add the items of an export; one already present
                              is skipped, a taken name gets a " (2)" suffix
   list                       print name, kind, project and environment as tab-separated columns
+  verify                     check restored records and attachments, printing only counts
   move [-project P] [-env prod|preprod|local] <name>...
                              file items under a project and an environment,
                              values untouched; -project "" or -env "" clears;
@@ -144,6 +145,8 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 		err = cmdSet(c, rest, stdin, stderr)
 	case "list":
 		err = cmdList(c, stdout)
+	case "verify":
+		return cmdVerify(c, rest, stdout, stderr)
 	case "move":
 		err = cmdMove(c, rest, stderr)
 	case "rm":
@@ -173,8 +176,7 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 	return code
 }
 
-// exitPartial is the exit code of list and migrate when they worked on the
-// readable items only.
+// exitPartial means a command that covers the whole vault found incomplete data.
 const exitPartial = 3
 
 // nameArg parses flags placed before or after the single positional name.
@@ -516,11 +518,16 @@ func cmdMove(c *client.Client, args []string, stderr io.Writer) error {
 	}
 	defer c.Logout()
 	targets := make([]client.Entry, 0, fs.NArg())
+	seen := make(map[string]bool, fs.NArg())
 	for _, name := range fs.Args() {
 		e, ok := client.Find(entries, name)
 		if !ok {
 			return fmt.Errorf("no item named %q", name)
 		}
+		if seen[e.ID] {
+			continue
+		}
+		seen[e.ID] = true
 		targets = append(targets, e)
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
@@ -538,7 +545,7 @@ func cmdMove(c *client.Client, args []string, stderr io.Writer) error {
 			fmt.Fprintf(stderr, "project %q created\n", name)
 		}
 	}
-	for _, e := range targets {
+	for moved, e := range targets {
 		it, _ := vault.Upgrade(e.Item)
 		if set["project"] {
 			it.Project = name
@@ -548,7 +555,7 @@ func cmdMove(c *client.Client, args []string, stderr io.Writer) error {
 		}
 		it.UpdatedAt = now
 		if err := c.Put(e, it, id.Recipient()); err != nil {
-			return fmt.Errorf("%s: %w", e.Item.Name, err)
+			return fmt.Errorf("%q: %w (%d of %d item(s) moved before failure)", e.Item.Name, err, moved, len(targets))
 		}
 	}
 	return nil

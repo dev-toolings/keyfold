@@ -1,12 +1,23 @@
 import { CircleCheck, LoaderCircle, RefreshCw, TriangleExclamationPoint } from "lucide-react";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Badge } from "@/components/reui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { errorMessage, FILTER_LABELS, formatNumber, formatRelative, formatSize, plural } from "@/lib/labels";
-import { FILTERS, type Filter, health, type ServerHealth, SHORT_LENGTH, STALE_DAYS, WEAK_BITS } from "@/vault";
+import {
+  FILTERS,
+  type Filter,
+  health,
+  type Listing,
+  listAttachmentIds,
+  listItems,
+  type ServerHealth,
+  SHORT_LENGTH,
+  STALE_DAYS,
+  WEAK_BITS,
+} from "@/vault";
 import { useVault } from "@/vault-context";
 
 /** What each indicator checks, as kf.vaultHealth (MCP) documents it. */
@@ -19,32 +30,50 @@ const RULES: Record<Filter, string> = {
 };
 
 export function HealthPage() {
-  const { entries, projects, unreadable, flags } = useVault();
+  const { unreadable, flags } = useVault();
   const [server, setServer] = useState<ServerHealth | null>(null);
-  const [checkedAt, setCheckedAt] = useState(() => new Date());
+  const [inventory, setInventory] = useState<{ listing: Listing | null; files: string[] | null } | null>(null);
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const checkId = useRef(0);
 
   const check = useCallback(async () => {
+    const id = ++checkId.current;
     setBusy(true);
     setError("");
-    try {
-      setServer(await health());
-      setCheckedAt(new Date());
-    } catch (e) {
-      setError(errorMessage(e));
-      setServer(null);
-    } finally {
-      setBusy(false);
-    }
+    setInventory(null);
+    const [status, items, files] = await Promise.allSettled([health(), listItems(), listAttachmentIds()]);
+    if (id !== checkId.current) return;
+    setServer(status.status === "fulfilled" ? status.value : null);
+    setCheckedAt(status.status === "fulfilled" ? new Date() : null);
+    if (status.status === "rejected") setError(errorMessage(status.reason));
+    setInventory({
+      listing: items.status === "fulfilled" ? items.value : null,
+      files: files.status === "fulfilled" ? files.value : null,
+    });
+    setBusy(false);
   }, []);
   useEffect(() => {
-    check();
+    void check();
+    return () => {
+      checkId.current++;
+    };
   }, [check]);
 
-  // Attachment files the server holds that no item lists any more.
-  const referenced = entries.reduce((n, e) => n + (e.item.attachments?.length ?? 0), 0);
-  const decryptedCount = entries.length + projects.length;
+  const listing = inventory?.listing;
+  const unreadableItems = listing?.unreadable ?? [];
+  const decryptedCount = listing ? listing.entries.length + listing.projects.length : 0;
+  const referenced = new Set(listing?.entries.flatMap(({ item }) => item.attachments?.map(({ id }) => id) ?? []));
+  const stored = new Set(inventory?.files);
+  const complete =
+    listing &&
+    inventory?.files &&
+    unreadableItems.length === 0 &&
+    server?.items === decryptedCount &&
+    server?.blobs === stored.size;
+  const missing = [...referenced].filter((id) => !stored.has(id)).length;
+  const unreferenced = [...stored].filter((id) => !referenced.has(id)).length;
 
   return (
     <>
@@ -52,8 +81,8 @@ export function HealthPage() {
         <div>
           <h2 className="text-xl font-semibold tracking-tight">État du système</h2>
           <p className="text-sm text-muted-foreground">
-            Serveur, données chiffrées et indicateurs du coffre. Vérifié{" "}
-            {formatRelative(checkedAt.toISOString(), new Date())}.
+            Serveur, données chiffrées et indicateurs du coffre.
+            {checkedAt && ` Dernière réponse du serveur ${formatRelative(checkedAt.toISOString(), new Date())}.`}
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={check} disabled={busy}>
@@ -74,15 +103,15 @@ export function HealthPage() {
         </Card>
       )}
 
-      {unreadable.length > 0 && (
+      {unreadableItems.length > 0 && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <TriangleExclamationPoint className="size-4" aria-hidden="true" />
-              {plural(unreadable.length, "élément illisible", "éléments illisibles")}
+              {plural(unreadableItems.length, "élément illisible", "éléments illisibles")}
             </CardTitle>
             <CardDescription>
-              <code className="font-mono break-all">{unreadable.map((id) => `items/${id}.age`).join(", ")}</code>.
+              <code className="font-mono break-all">{unreadableItems.map((id) => `items/${id}.age`).join(", ")}</code>.
               Fichier abîmé, ou format plus récent que cette application. Mettez d'abord Keyfold à jour : un format plus
               récent redevient lisible. Sinon, restaurez une sauvegarde. Supprimer le fichier sur le serveur efface
               l'élément pour de bon. En attendant, le coffre est en lecture seule.
@@ -111,25 +140,34 @@ export function HealthPage() {
               <Kpi
                 label="Fichiers chiffrés du coffre"
                 value={formatNumber(server.items)}
-                ok={server.items === decryptedCount}
+                ok={Boolean(listing && server.items === decryptedCount)}
                 helper={
-                  unreadable.length > 0
-                    ? `${formatNumber(decryptedCount)} déchiffrés ici, ${plural(unreadable.length, "illisible", "illisibles")} : le détail est en haut de cette page`
-                    : server.items === decryptedCount
-                      ? `${plural(entries.length, "élément", "éléments")} et ${plural(projects.length, "fiche projet", "fiches projet")} déchiffrés dans ce navigateur`
-                      : `${formatNumber(decryptedCount)} chargés ici : un autre client a écrit depuis, rechargez la page`
+                  listing
+                    ? unreadableItems.length > 0
+                      ? `${formatNumber(decryptedCount)} déchiffrés ici, ${plural(unreadableItems.length, "illisible", "illisibles")}. Le détail est en haut de cette page.`
+                      : server.items === decryptedCount
+                        ? `${plural(listing.entries.length, "élément", "éléments")} et ${plural(listing.projects.length, "fiche projet", "fiches projet")} déchiffrés dans ce navigateur`
+                        : "Le total du serveur diffère de l'inventaire. Revérifiez."
+                    : busy
+                      ? "Lecture de l'inventaire en cours…"
+                      : "Impossible de lire l'inventaire des éléments. Revérifiez."
                 }
               />
               <Kpi
                 label="Pièces jointes"
                 value={formatNumber(server.blobs)}
-                ok={unreadable.length === 0 && server.blobs === referenced}
+                ok={Boolean(complete && missing === 0 && unreferenced === 0)}
                 helper={
-                  unreadable.length > 0
-                    ? `${formatSize(server.blob_bytes)} au total. Les fichiers sans élément ne peuvent pas être comptés tant qu'un élément est illisible`
-                    : server.blobs === referenced
-                      ? `${formatSize(server.blob_bytes)} au total, ${formatSize(server.max_blob)} au plus par fichier`
-                      : `${formatSize(server.blob_bytes)} au total, dont ${plural(Math.abs(server.blobs - referenced), "fichier", "fichiers")} sans élément correspondant`
+                  <>
+                    {formatSize(server.blob_bytes)} au total, {formatSize(server.max_blob)} au plus par fichier.{" "}
+                    {busy
+                      ? "Vérification en cours…"
+                      : !complete
+                        ? "Vérification incomplète. Les inventaires doivent être lisibles et correspondre aux totaux du serveur."
+                        : missing || unreferenced
+                          ? `${plural(missing, "pièce jointe manquante", "pièces jointes manquantes")}, ${plural(unreferenced, "fichier sans référence", "fichiers sans référence")}.`
+                          : "Toutes les pièces jointes référencées sont présentes. Le contenu est vérifié au téléchargement."}
+                  </>
                 }
               />
               <Kpi

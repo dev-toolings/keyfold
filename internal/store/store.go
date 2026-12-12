@@ -237,6 +237,27 @@ func putSetting(q querier, name string, value []byte) error {
 // ErrInUse is returned by Lock when another process serves the directory.
 var ErrInUse = errors.New("the data directory is in use by another keyfold-server")
 
+// lockSnapshot coordinates backups with writers across processes. The vault
+// directory is a stable inode that a read-only backup can lock without
+// creating files. This lock is independent of the lifetime writer lock.
+func lockSnapshot(dir string, mode int) (*os.File, error) {
+	f, err := os.OpenFile(dir, os.O_RDONLY|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, err
+	}
+	for {
+		err := unix.Flock(int(f.Fd()), mode)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			f.Close()
+			return nil, fmt.Errorf("lock vault snapshot in %s: %w", dir, err)
+		}
+		return f, nil
+	}
+}
+
 // Lock makes this process the only server of the directory, until it exits.
 // It then removes the temp files a killed blob writer left behind and brings
 // the directory to Layout: both are only safe once no other server can be in
@@ -268,6 +289,11 @@ func (s *Store) acquireLock(offline bool) (lockErr error) {
 			return err
 		}
 	}
+	snapshotLock, err := lockSnapshot(s.dir, unix.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer snapshotLock.Close()
 	for _, d := range []string{s.dir, filepath.Join(s.dir, legacyItemsDir), filepath.Join(s.dir, blobsDir)} {
 		left, err := filepath.Glob(filepath.Join(d, tmpPattern))
 		if err != nil {
@@ -477,7 +503,14 @@ func (s *Store) PutBlob(id string, r io.Reader) error {
 	if !ValidID(id) {
 		return errors.New("invalid blob id")
 	}
-	return writeAtomic(s.blobPath(id), r)
+	return writeAtomicRename(s.blobPath(id), r, func(old, new string) error {
+		lock, err := lockSnapshot(s.dir, unix.LOCK_EX)
+		if err != nil {
+			return err
+		}
+		defer lock.Close()
+		return os.Rename(old, new)
+	})
 }
 
 // Blob opens an encrypted attachment. A missing one returns an error matching
@@ -510,6 +543,11 @@ func (s *Store) DeleteBlob(id string) error {
 	if !ValidID(id) {
 		return errors.New("invalid blob id")
 	}
+	lock, err := lockSnapshot(s.dir, unix.LOCK_EX)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
 	return remove(s.blobPath(id))
 }
 
@@ -555,6 +593,12 @@ func (s *Store) blobPath(id string) string {
 // it over path, then flushes the directory. Nothing is stored if r fails
 // before its end.
 func writeAtomic(path string, r io.Reader) error {
+	return writeAtomicRename(path, r, os.Rename)
+}
+
+// writeAtomicRename allows a caller to lock just the publication step, after
+// the reader has streamed to disk.
+func writeAtomicRename(path string, r io.Reader, rename func(old, new string) error) error {
 	f, err := os.CreateTemp(filepath.Dir(path), tmpPattern)
 	if err != nil {
 		return err
@@ -572,7 +616,7 @@ func writeAtomic(path string, r io.Reader) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := rename(tmp, path); err != nil {
 		return err
 	}
 	return syncDir(filepath.Dir(path))

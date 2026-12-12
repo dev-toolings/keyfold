@@ -18,7 +18,12 @@ lock=$KEYFOLD_BACKUP_DIR/.keyfold.lock
 cat > "$test_dir/bin/keyfold-server" <<'EOF'
 #!/bin/sh
 set -eu
-[ "$#" -eq 4 ] && [ "$1" = -data ] && [ "$2" = "$KEYFOLD_DATA_DIR" ] && [ "$3" = -backup ] || exit 2
+[ "$1" = -data ] && [ "$2" = "$KEYFOLD_DATA_DIR" ] && [ "$3" = -backup ] || exit 2
+if [ -n "${KEYFOLD_BACKUP_RECIPIENT_FILE:-}" ]; then
+    [ "$#" -eq 6 ] && [ "$5" = -backup-recipient-file ] && [ "$6" = "$KEYFOLD_BACKUP_RECIPIENT_FILE" ] || exit 2
+else
+    [ "$#" -eq 4 ] || exit 2
+fi
 [ ! -e "$4" ] || exit 2
 [ "${FAKE_BACKUP_FAIL:-0}" = 0 ] || exit 1
 printf '%s\n' "$FAKE_BACKUP_RUN" > "$4"
@@ -116,3 +121,25 @@ set -- "$KEYFOLD_BACKUP_DIR"/keyfold-*.tar
 [ "$(cat "$1")" = rollback ] || fail 'rotation removed the new archive after clock rollback'
 [ ! -e "$KEYFOLD_BACKUP_DIR/keyfold-29990101T000000Z.tar" ] || fail 'rotation kept the oldest future archive'
 printf '%s\n' 'PASS: clock rollback keeps the new archive and the two newest older archives'
+
+export KEYFOLD_BACKUP_RECIPIENT_FILE="$test_dir/recipient"
+if FAKE_BACKUP_RUN=bad sh "$script" 2>/dev/null; then
+    fail 'missing recipient fell back to an unencrypted archive'
+fi
+printf 'fixture\n' > "$KEYFOLD_BACKUP_RECIPIENT_FILE"
+for day in 01 02 03; do
+    printf 'future\n' > "$KEYFOLD_BACKUP_DIR/keyfold-299901${day}T000000Z.tar.age"
+done
+FAKE_BACKUP_RUN=encrypted sh "$script"
+capture=$(cat "$KEYFOLD_BACKUP_DIR/.last-capture")
+set -- "$KEYFOLD_BACKUP_DIR"/keyfold-*.tar.age
+[ "$#" -eq 3 ] || fail 'wrong encrypted archive count'
+[ "$1" = "$KEYFOLD_BACKUP_DIR/$capture" ] || fail 'wrong encrypted generation handed to uploader'
+[ "$(cat "$1")" = encrypted ] || fail 'wrong encrypted archive content'
+if FAKE_BACKUP_FAIL=1 FAKE_BACKUP_RUN=bad sh "$script"; then
+    fail 'failed encrypted capture reported success'
+fi
+[ "$(cat "$KEYFOLD_BACKUP_DIR/.last-capture")" = "$capture" ] || fail 'failed capture changed transfer target'
+set -- "$KEYFOLD_BACKUP_DIR"/keyfold-*.tar
+[ "$#" -eq 3 ] || fail 'encrypted rotation affected an unrelated archive'
+printf '%s\n' 'PASS: encrypted mode requires a recipient and hands off only a complete generation'
