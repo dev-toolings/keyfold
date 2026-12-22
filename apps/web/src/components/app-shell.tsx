@@ -149,7 +149,7 @@ export function AppShell() {
 
   /** A vault view opens on a clean search, unless the link opens in another tab or window. */
   function resetVaultSearch(event?: MouseEvent) {
-    if (event && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
+    if (event && !opensInPlace(event)) return;
     setVaultSearch({ query: null, filters: {} });
   }
 
@@ -320,7 +320,11 @@ export function AppShell() {
                             to={vaultLocation({ kind: "project", name })}
                             aria-current={active ? "page" : undefined}
                             onClick={(event) => {
-                              setProjectExpanded(key, true);
+                              // A plain click toggles the branch; the scope reveal must not reopen it.
+                              if (opensInPlace(event) && availableEnvironments.length > 0) {
+                                setProjectExpanded(key, !expanded);
+                                setRevealedScope(vaultScopeSearch({ kind: "project", name }));
+                              }
                               resetVaultSearch(event);
                             }}
                           >
@@ -487,6 +491,11 @@ function vaultLocation(scope: VaultScope, kind?: Kind) {
 }
 
 /** Tree view chevron (BoardUI): opens or closes the branch of the row it sits on. */
+/** A plain left click: the link opens in this tab, not in another tab or window. */
+function opensInPlace(event: MouseEvent) {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
 function TreeToggle({ label }: { label: string }) {
   return (
     <Collapsible.Trigger
