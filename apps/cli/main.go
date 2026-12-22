@@ -108,7 +108,7 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 	case "init":
 		err = cmdInit(c, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 	case "unlock":
-		err = cmdUnlock(c, rest, stdin, stderr)
+		err = cmdUnlock(c, rest, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 	case "agent":
 		err = cmdAgent(c.Base, rest, stdin, stdout)
 	case "lock":
@@ -210,6 +210,21 @@ func readPassword(stdin *os.File, stderr io.Writer, prompt string) (string, erro
 	return string(b), nil
 }
 
+// readTOTP asks for the TOTP code and drops its spaces. Anything but six digits
+// is refused here: an invisible character typed or pasted with the code makes
+// net/http reject the header, which reads as an unreachable server.
+func readTOTP(password func(string) (string, error)) (string, error) {
+	s, err := password("TOTP code: ")
+	if err != nil {
+		return "", err
+	}
+	code := strings.Join(strings.Fields(s), "")
+	if len(code) != 6 || strings.Trim(code, "0123456789") != "" {
+		return "", errors.New("invalid TOTP code: type the 6 digits only (an arrow key or a paste can add invisible characters)")
+	}
+	return code, nil
+}
+
 func cmdInit(c *client.Client, password func(string) (string, error), stderr io.Writer) error {
 	var st struct {
 		Initialized bool `json:"initialized"`
@@ -253,7 +268,7 @@ func cmdInit(c *client.Client, password func(string) (string, error), stderr io.
 	return nil
 }
 
-func cmdUnlock(c *client.Client, args []string, stdin *os.File, stderr io.Writer) error {
+func cmdUnlock(c *client.Client, args []string, password func(string) (string, error), stderr io.Writer) error {
 	fs := flag.NewFlagSet("unlock", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	ttl := fs.Duration("ttl", time.Hour, "agent lifetime")
@@ -269,12 +284,12 @@ func cmdUnlock(c *client.Client, args []string, stdin *os.File, stderr io.Writer
 	if err := c.Do("GET", "/api/v1/status", nil, &st); err != nil {
 		return err
 	}
-	pw, err := readPassword(stdin, stderr, "Master password: ")
+	pw, err := password("Master password: ")
 	if err != nil {
 		return err
 	}
 	if st.TOTP {
-		if c.TOTP, err = readPassword(stdin, stderr, "TOTP code: "); err != nil {
+		if c.TOTP, err = readTOTP(password); err != nil {
 			return err
 		}
 	}
