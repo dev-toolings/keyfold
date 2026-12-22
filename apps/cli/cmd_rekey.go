@@ -29,7 +29,7 @@ func cmdRekey(c *client.Client, password func(string) (string, error), stderr io
 		return err
 	}
 	if st.TOTP {
-		if c.TOTP, err = password("TOTP code: "); err != nil {
+		if c.TOTP, err = readTOTP(password); err != nil {
 			return err
 		}
 	}
