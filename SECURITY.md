@@ -23,7 +23,7 @@ The Go server, `kf` CLI, `kf mcp` server, and React web UI are in scope,
 including the encryption and session behavior described in the
 [Security model](docs/security.md#security-model). This covers client-side age
 encryption, the vault identity wrapped with the master password, and
-in-memory sessions established by decrypting a challenge. Any flaw that exposes
+sessions established by decrypting a challenge. Any flaw that exposes
 vault contents, names, or attachments from stored files without the master
 password is in scope.
 
