@@ -1,0 +1,102 @@
+# Server
+
+The server is Unix-only and tested on Linux. `kf` builds for Linux and macOS.
+
+Follow the [self-hosting guide](https://keyfold.pulseview.app/en/self-hosting)
+to install Keyfold, set up private or public HTTPS access, create the vault,
+back it up and update it. [packaging/](../packaging/) contains the Compose and
+Caddy setup, the systemd service and the backup timer. See the
+[restore drill](backup.md#restore-drill) to check an archive before you need it.
+
+These commands start the server for direct local use.
+
+```sh
+go run ./apps/server                      # listens on 127.0.0.1:8717, data in ./data
+go run ./apps/server -listen 127.0.0.1:8717 -data ./data -web ./apps/web/dist
+```
+
+`-web` serves the built UI as static files when the directory exists.
+`-version` prints the build version and commit (if available) and exits.
+`-allowed-hosts` (or `KEYFOLD_ALLOWED_HOSTS`) lists the host names accepted
+besides loopback ones, comma separated: the names a TLS reverse proxy in front
+of the server answers to. Any other `Host` gets 403, for the API and the web UI
+alike. The reverse proxy must keep the original `Host` and append the connecting
+client's IP address to `X-Forwarded-For`. Keyfold uses the last address in that
+header only when the proxy connects over loopback. If a same-machine proxy sends
+a loopback `Host` with no forwarding headers, Keyfold treats remote clients as
+local, letting them create the vault without an install token, bypass per-client
+rate limits, and retrieve the encrypted identity without enabling TOTP.
+
+`GET /api/v1/alive` gets HTTP 403 from the host guard if `Host` is neither
+loopback nor declared. With an allowed `Host`, the probe returns HTTP 404 if
+the host or client is not loopback or if the request has a forwarding header.
+A direct loopback request to a loopback host with no forwarding headers gets
+HTTP 200 with `{"alive":true}`, without a session or a rate limit. The probe
+reports only that the server responds and is suitable for a container health
+check or a local watchdog.
+
+`make site-build` builds the public product site (`apps/site`: landing pages,
+`llms.txt` and `llms-full.txt`, no vault) as static files into `apps/site/out`;
+`make site-dev` starts its dev server. That is what keyfold.pulseview.app
+serves. For UI
+development, `apps/web/vite.config.ts` proxies `/api` to `127.0.0.1:8717`.
+
+`make dev` starts the local server and the UI dev server on it, whatever
+`KEYFOLD_SERVER` says (`make web-dev` alone follows it). The local server's
+owner email is `DEV_EMAIL` (`demo@example.test` by default), so the web login
+asks it. `make seed` fills an empty `DATA` directory with a demo vault and
+prints its login: that email and the demo password. `make` alone lists every
+target.
+
+Access logs go to stdout in JSON by default. Each access line includes the method,
+path, status, duration, client IP, request ID (`requestId`, also returned as
+`X-Request-Id`) and matched route pattern when available. Access logs omit raw
+headers, request bodies and query strings. An internal error also logs the error
+text, which can include file paths or operating system errors, with the same request ID.
+`KEYFOLD_ENV=development` (set by `make dev`) prints colored lines and includes
+successful liveness probes at debug level. `NO_COLOR=1` removes the colors.
+
+Each time it starts before the vault is initialized, the server logs a single-use install token as `installToken`.
+Vault creation requires `X-Install-Token` if the connection or host is non-loopback or the request carries a forwarding header.
+Direct loopback creation with a loopback host and no forwarding headers needs no token.
+Creating the vault clears the token, and restarting before creation logs a new one.
+
+Email setup replaces the install token when `KEYFOLD_OWNER_EMAIL` is set. The
+server then emails a 6 digit code to that address (`POST /api/v1/setup/email`):
+valid 10 minutes, used once, dropped after 5 wrong tries, one email per minute
+at most. Every request gets the same immediate empty answer: any other address
+gets no email, and a failed send is only logged (`setup email not sent`). A valid code
+(`POST /api/v1/setup/verify`) returns a setup token, sent as `X-Setup-Token`,
+that lets another device create the vault and fetch the encrypted identity to
+turn TOTP on, for 30 minutes or until TOTP is on. The server sends the email
+through `KEYFOLD_SMTP_ADDR` (`host:port`: implicit TLS on 465, STARTTLS
+required on any other port), `KEYFOLD_SMTP_USER`, `KEYFOLD_SMTP_PASSWORD` and
+`KEYFOLD_SMTP_FROM` (default: the user). The server refuses to start when
+`KEYFOLD_OWNER_EMAIL` is set without a valid SMTP address and sender.
+
+## Layout
+
+```text
+apps/server/     vault HTTP server
+apps/cli/        kf CLI (commands)
+apps/web/        React web UI
+apps/site/       public product site (Next.js static export, French and English)
+packages/vault-core/  TypeScript crypto, API client, statistics, generator,
+                      TOTP and breach check, shared by the TypeScript clients
+internal/        shared Go packages: vault, store, api, logger, agent,
+                 client (the Go clients' API client), mcp (the kf mcp
+                 server), transfer (import and export formats), wordlist,
+                 kftest (test helpers)
+internal/hosts/  host validation helpers, local requests and client addresses
+internal/version/ build version and commit
+packaging/       container, Compose example with Caddy, systemd units and backup timer
+tools/interop/   Go helper for the Go/browser encryption interop test
+```
+
+One Go module (`go.mod`) and one Bun workspace (`package.json`, `bun.lock`)
+at the root. `make help` lists every command.
+
+`make deploy-site-dry-run` and `make deploy-site` publish the public site and require `deploy/prod`, an
+operator-local directory excluded from Git. `make deploy-prod` updates a host installation of the vault over
+ssh (`packaging/deploy-host.sh`) to the pushed HEAD, and reads `VAULT_HOST` and `VAULT_URL` from
+`deploy/vault.mk`.

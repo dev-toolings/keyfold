@@ -244,7 +244,7 @@ python3 -IB packaging/keyfold_offsite.py --config "$recovery/r2.json" download "
 keyfold-server -data "$drill/vault" -restore "$drill/vault.tar.age" -restore-identity-file "$recovery/identity.agekey"
 ```
 
-Continue at step 2 of the [restore drill](../README.md#restore-drill). Run
+Continue at step 2 of the [restore drill](../docs/backup.md#restore-drill). Run
 `kf verify` on the isolated copy. Record the revision, generation age, elapsed
 recovery time and aggregate counts. Compare those counts to a reference for
 the chosen generation. Repeat with a different generation after a simulated

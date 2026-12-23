@@ -847,7 +847,7 @@ const selfHosting: DocPage = {
             },
             { code: 'keyfold-server -data "$backup_dir/new" -restore "$backup_dir/vault.tar"' },
             {
-              p: "Start the restored copy on a separate loopback port. Unlock the isolated copy with the original master password and authenticator. Run `kf verify` on that copy and compare the record count with an independent inventory. Exit 3 means the check is incomplete. Shut down the drill and remove the restored copy when done. The full README procedure is at https://github.com/dev-toolings/keyfold/blob/main/README.md#restore-drill",
+              p: "Start the restored copy on a separate loopback port. Unlock the isolated copy with the original master password and authenticator. Run `kf verify` on that copy and compare the record count with an independent inventory. Exit 3 means the check is incomplete. Shut down the drill and remove the restored copy when done. The full README procedure is at https://github.com/dev-toolings/keyfold/blob/main/docs/backup.md#restore-drill",
             },
           ],
         },
@@ -1040,7 +1040,7 @@ const selfHosting: DocPage = {
             },
             { code: 'keyfold-server -data "$backup_dir/new" -restore "$backup_dir/vault.tar"' },
             {
-              p: "Démarrez la copie restaurée sur un autre port en boucle locale. Déverrouillez la copie isolée avec le mot de passe principal et l’application d’authentification d’origine. Lancez `kf verify` sur cette copie et comparez le nombre de fiches à un inventaire indépendant. Le code de sortie 3 indique une vérification incomplète. Arrêtez le serveur de test et supprimez la copie restaurée à la fin. La procédure complète du README est à l'adresse https://github.com/dev-toolings/keyfold/blob/main/README.md#restore-drill",
+              p: "Démarrez la copie restaurée sur un autre port en boucle locale. Déverrouillez la copie isolée avec le mot de passe principal et l’application d’authentification d’origine. Lancez `kf verify` sur cette copie et comparez le nombre de fiches à un inventaire indépendant. Le code de sortie 3 indique une vérification incomplète. Arrêtez le serveur de test et supprimez la copie restaurée à la fin. La procédure complète du README est à l'adresse https://github.com/dev-toolings/keyfold/blob/main/docs/backup.md#restore-drill",
             },
           ],
         },

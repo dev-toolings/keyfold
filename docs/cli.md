@@ -1,0 +1,240 @@
+# CLI
+
+```sh
+go build -o bin/kf ./apps/cli
+```
+
+The server URL comes from `-server`, then `KEYFOLD_SERVER`, then
+`http://127.0.0.1:8717`. A URL that is not a loopback address must start with
+`https://`: `kf` refuses to send a session token in clear over a network, and
+never follows a redirect.
+
+For remote `kf init`, set `KEYFOLD_INSTALL_TOKEN` to the install token from
+the server log.
+
+| Command | What it does |
+|---|---|
+| `kf version` | Prints the build version and commit (if available) without a server or agent. |
+| `kf init` | Asks the master password twice (no echo) and creates the vault. |
+| `kf unlock [-ttl 1h]` | Asks for the master password and a code if TOTP is enabled, decrypts the identity and starts a background agent for this server on `$XDG_RUNTIME_DIR/keyfold/agent-<key>.sock` (if unset, `keyfold-<uid>/agent-<key>.sock` in the temp directory), where `<key>` comes from the server URL. Each server has its own agent, so a local and a remote vault can be unlocked at the same time. |
+| `kf lock` | Stops the agent for this server. |
+| `kf get <name>` | Prints the value and a newline to stdout. Refused (exit 1) when stdout is a terminal. |
+| `kf set <name> [-kind K] [-note N]` | Reads the value from stdin (no echo on a terminal; one trailing newline is dropped). Kinds: `login` (default), `token`, `note`, `identity`, `ssh-key`, `ssh-passphrase`. An existing item gets the new value and keeps every field no flag sets; the old value goes to its history (20 values kept). |
+| `kf read kf://<name>/<field>` | Prints one field, refused on a terminal like `get`. Fields: `value` (or `password`), `username`, `note`, `url` (the first), `totp` (the current code), or a custom field name. Without `/<field>`, the value. |
+| `kf run -env VAR=kf://<name>/<field> [-env ...] -- cmd [args]` | Runs `cmd` with the secrets in its environment, never in argv or on disk. Exits with the command's code. |
+| `kf inject -i template [-o out]` | Replaces every `{{ kf://name/field }}` of the template. `out` is written `0600`; without `-o`, stdout, refused on a terminal. An unknown reference writes nothing. |
+| `kf generate [-len 24] [-symbols=false] [-words N]` | Prints a random password (letters, digits and symbols), or a passphrase of `N` words from the EFF large wordlist. Stores nothing: pipe it into `kf set`. |
+| `kf totp <name>` | Prints the item's current TOTP code. |
+| `kf export [-format keyfold\|bitwarden-json] [-o file] (-encrypt \| -plaintext)` | Exports every item. `-encrypt` asks a passphrase (16 characters at least) and writes an age file; `-plaintext` must be explicit. Never written to a terminal; `-o` files are `0600`. Attachments are left out (a warning counts them). |
+| `kf import -format keyfold\|bitwarden-json\|1password-1pux\|csv <file>` | Adds the items of an export (an `export -encrypt` file asks its passphrase). An item already present is skipped; another one with a taken name gets ` (2)`. Payment cards are skipped and listed. CSV reads the Chrome, Firefox, Bitwarden and 1Password headers. |
+| `kf list` | Prints name, kind, project and environment in four tab-separated columns. Unset fields leave empty columns. Values are never printed. |
+| `kf verify` | Checks every record and referenced attachment after a restore. Prints counts only. Exit 3 means the check is incomplete. See the [restore drill](backup.md#restore-drill). |
+| `kf move [-project P] [-env prod\|preprod\|local] <name>...` | Changes the project or environment without changing values. `""` clears a field. A new project is created as in the web UI. Every name is checked first and each item is moved once. On error, the CLI reports the failed item and how many writes were confirmed. |
+| `kf rm <name>` | Deletes an item and its attachments. |
+| `kf migrate [-apply]` | Lists the items stored in an older format; `-apply` rewrites them in the current one. |
+| `kf rekey` | Converts a vault made with an X25519 key to a hybrid post-quantum key; run it again to resume after an interruption, then `kf unlock` on every device. |
+| `kf mcp [-deposit]` | Serves the `search` and `execute` tools on stdin/stdout for AI agents. See the [MCP server](mcp.md) and [how to connect an agent](agents.md). |
+| `kf ssh-agent [-socket PATH]` | Serves the SSH keys allowed for the agent on a Unix socket and prints the `SSH_AUTH_SOCK` line. Keys are read on each request, so `kf lock` stops it. See [SSH agent](#ssh-agent). |
+| `kf ssh-agent -add <name> \| -remove <name> \| -list` | Allows or refuses an SSH key item for the agent, or lists the allowed ones with their fingerprint. |
+| `kf git-credential get\|store\|erase` | Git credential helper. `get` answers from the one login or token item whose address matches; `store` and `erase` change nothing. See [Git credential helper](#git-credential-helper). |
+| `kf proxy [-listen 127.0.0.1:0] [-- cmd args]` | Forwards requests to the upstreams declared in `proxy.json` and adds the vault credential on the way out. The client holds a throwaway token only. See [Credential proxy](#credential-proxy). |
+
+An item that cannot be decrypted (a damaged file, or a format this `kf` does
+not know) is skipped: a warning on stderr gives its id, and every other item
+can still be read, changed and deleted. `list` and `migrate` then exit with
+code 3, since they worked on a part of the vault only. Its name is unknown, so
+what needs the whole vault is refused until the item can be read again or is
+gone: creating an item (`set` on a new name, `import`, the MCP `kf.generateItem`, `kf.importFile`)
+and `export`. The web UI lists the readable items, gives the ids on its system
+health page and is read-only meanwhile.
+
+Example: start a program with its database password, without a `.env` file:
+
+```sh
+kf run -env DB_PASSWORD=kf://prod-db/password -- ./server
+```
+
+Example: feed an SSH key passphrase to `ssh-add` through `SSH_ASKPASS`
+(`askpass.sh` contains `exec kf get github-key`):
+
+```sh
+SSH_ASKPASS=./askpass.sh SSH_ASKPASS_REQUIRE=force ssh-add ~/path/to/key
+```
+
+## SSH agent
+
+`kf ssh-agent` lets `ssh` sign with SSH key items of the vault, without a key
+file on disk. It serves only the items you allowed.
+
+```sh
+kf ssh-agent -add ssh.deploy     # allow this SSH key item for the agent
+kf ssh-agent -list               # one line per allowed key: name, fingerprint
+kf ssh-agent                     # serves until SIGINT or SIGTERM
+```
+
+`kf ssh-agent` stays in the foreground: run it in its own terminal or as a user
+service. Its first line on stdout is `SSH_AUTH_SOCK=<path>; export SSH_AUTH_SOCK;`.
+Run that line in the shell where you use `ssh`. `ssh-add -l` then lists each
+allowed key with the item name as its comment.
+
+- The default socket is `ssh-<key>.sock` in the directory of the `kf` agent
+  socket (the one `kf unlock` describes above), in a `0700` directory with mode
+  `0600`. `-socket PATH` sets another path.
+- Each list or sign request reads the vault through the unlocked `kf` agent.
+  The SSH agent holds no private key between two requests. After `kf lock`, or
+  when the unlock time ends, listing returns no key and signing fails, with no
+  restart. Serving starts whether the vault is unlocked or not.
+- `-add <name>` and `-remove <name>` set and clear the agent flag of one SSH
+  key item (`ssh_key.agent`) and change nothing else. `-list` prints
+  `<name>` and `<fingerprint>` separated by a tab, never a private key.
+
+What it refuses:
+
+- A request from an SSH client to add a key, remove a key, remove all keys,
+  lock or unlock. The vault is the only source of keys, so `ssh-add <file>`
+  fails.
+- A key stored with a passphrase. `-add` sets the flag and warns on stderr that
+  the key is not served, `-list` shows a third column `encrypted, not served`,
+  and serving warns once on stderr with the item name.
+- A second `kf ssh-agent` on a socket where a live one answers. The stale
+  socket of a dead one is replaced.
+
+Exit codes: 0 after SIGINT or SIGTERM (the socket is removed), and 0 for
+`-add`, `-remove` and `-list`. Exit 1 with `kf: ...` on stderr when no item has
+that name, the item holds no SSH key, the vault is locked on `-add`, `-remove`
+or `-list` (`no running agent: run kf unlock`), a live agent already answers
+on the socket, or more than one of `-add`, `-remove`, `-list` is given.
+
+Limits: while the vault is unlocked, the agent signs for any process of the
+same user and asks nothing before a signature. The agent flag of the item is
+your consent. With agent forwarding (`ssh -A`), the remote host can ask for
+signatures too. Each request lists and decrypts the items again, twice per SSH
+connection. The [threat model](threat-model.md) says more.
+
+## Git credential helper
+
+`kf git-credential` gives git over HTTPS its username and token from the
+vault, so no `~/.git-credentials` file holds them in clear. Set it once:
+
+```sh
+git config --global credential.helper '!kf git-credential'
+```
+
+Git then calls `kf git-credential get|store|erase` and writes `key=value`
+lines on its stdin, up to an empty line or the end.
+
+- `get` reads `protocol`, `host` (with its port when present) and `username`.
+  An item matches when its kind is `login` or `token` and one of its addresses
+  has the scheme and host git asks for, compared in lower case. When git gives
+  a username, only items with that username match.
+- One match: prints `username=<u>` when the item has one, then
+  `password=<value>`, exit 0.
+- No match: prints nothing, exit 0. Git asks the next helper or the user.
+- Several matches: nothing on stdout,
+  `kf: several items match <protocol>://<host>: <names>` on stderr, exit 1.
+- `store` and `erase` read stdin, drop it, and exit 0. The vault is unchanged.
+
+What it refuses: `get` when stdout is a terminal, like `kf get` (exit 1); an
+unknown action (exit 2, with the usage); a locked vault (exit 1, nothing on
+stdout).
+
+Limits: the helper only reads. A credential git got from elsewhere is never
+saved in the vault. The match uses the scheme and the host, not the repository
+path, so two tokens for one host need two usernames.
+
+## Credential proxy
+
+`kf proxy` lets a program call an API with a vault credential it never holds.
+The program sends its requests to a local address with a throwaway token.
+The proxy checks the token, puts the real credential in its place and forwards
+the request to the upstream you declared.
+
+### `proxy.json`
+
+The upstreams are declared in `proxy.json`, next to `sources.json` in the
+Keyfold config directory (`~/.config/keyfold/proxy.json` on Linux). The file
+is refused when group or others can write it: `chmod 600` it.
+
+```json
+{"openai": {"upstream": "https://api.openai.com", "header": "Authorization", "value": "Bearer {{ kf://openai-key/value }}"}}
+```
+
+- The alias (`openai` here) holds lower case letters, digits and `-`, 1 to 32
+  characters.
+- `upstream` is `https://host[:port][/base]`, or `http://` on a loopback host.
+  It takes no query, no fragment and no user info.
+- `header` is one HTTP header name. `value` is text with exactly one
+  `{{ kf://name/field }}` reference, the syntax of `kf inject`.
+
+### Running it
+
+```sh
+kf proxy                     # prints the addresses and the token, then serves
+kf proxy -- cmd [args]       # runs cmd with them in its environment
+```
+
+At start, `kf proxy` reads `proxy.json`, opens the vault, resolves every
+reference and makes one random token for this run: `kfp_` followed by 43
+base64url characters (32 random bytes). It listens on a loopback address
+(`-listen`, default `127.0.0.1:0`, a free port).
+
+- Without a command, it prints `KF_PROXY_<ALIAS>=http://<addr>/<alias>` for
+  each alias (alias in upper case, `-` as `_`), then `KF_PROXY_TOKEN=<token>`,
+  and serves until SIGINT or SIGTERM (exit 0).
+- With `-- cmd`, it prints nothing, runs `cmd` with those variables added to
+  its environment, stops serving when `cmd` ends and exits with its code.
+  `cmd` finds the local addresses and the throwaway token in its environment,
+  and no vault value.
+
+With the file above, a client sends the token where the API key would go:
+
+```sh
+kf proxy -- sh -c 'curl -H "Authorization: Bearer $KF_PROXY_TOKEN" "$KF_PROXY_OPENAI/v1/models"'
+```
+
+A request to `/<alias>/<rest>` must carry, in the declared header, the declared
+value with the token in place of the reference. The header then takes the real
+value, `Host` becomes the upstream's, and the request goes to the upstream
+address followed by `/<rest>` with its query. Method, body and the other
+end-to-end headers are unchanged. Hop-by-hop headers are dropped and no
+forwarding header is added. The answer is copied as it arrives, a streamed one
+(server-sent events) included.
+
+| Status | When |
+|---|---|
+| 401 | The token is missing or wrong. The upstream is not called. |
+| 404 | The alias is unknown. |
+| 400 | The path does not stay under the alias (`//host`, `..`, an absolute URL). The upstream is not called. |
+| 502 | The upstream cannot be reached. |
+| 503 | The `kf` agent stopped (`kf lock` or the end of the unlock time). Body: `vault locked: run kf unlock, then restart kf proxy`. |
+
+A redirect answered by the upstream goes back to the client as it is: the
+proxy never follows one, and only reaches the declared upstream of the alias.
+
+Within 10 seconds after the `kf` agent stops, the proxy erases the values it
+holds and answers 503. Run `kf unlock`, then start `kf proxy` again.
+
+The proxy logs one line per request on stderr:
+`<method> <alias> <status> <duration>`. It never writes a vault value, a
+header, a query string or a body. The throwaway token is not a vault value: it
+may be printed, and it is useless once the proxy stops.
+
+What it refuses at start (exit 1, before anything listens): no `proxy.json`;
+an invalid entry, named by its alias with the reason; a `-listen` address that
+is not loopback; an upstream that is neither HTTPS nor loopback; a locked
+vault; a reference to a missing item or field (the alias is named, never a
+value); a `cmd` that cannot be started.
+
+Limits: the proxy holds the values in memory while it runs. Any process that
+holds the throwaway token can use the credential through the proxy until it
+stops. The proxy does not read the answers: an upstream that sends a request
+header back in its answer shows the credential to the client, so declare only
+upstreams that do not echo headers. It speaks HTTP to declared upstreams only
+and does not intercept TLS to other hosts. The [threat model](threat-model.md)
+says more.
+
+## Items this client cannot read
+
+The SSH agent, the credential helper and the proxy work on the readable items
+and warn about an unreadable one as the other commands do (see the paragraph
+under the command table).
