@@ -2,6 +2,28 @@
 const HIBP_KEY = "keyfold.hibp";
 // Project names are vault data: the tab's sessionStorage keeps them through a reload, not past the tab.
 const EXPANDED_PROJECTS_KEY = "keyfold.expanded-projects";
+const LANG_KEY = "keyfold.lang";
+
+export const LANGS = ["en", "fr"] as const;
+export type Lang = (typeof LANGS)[number];
+
+/** The saved language; without a valid one, French when the browser's first language is French, else English. */
+export function preferredLang(): Lang {
+  let saved: string | null = null;
+  try {
+    saved = localStorage.getItem(LANG_KEY);
+  } catch {
+    // Storage refused: the browser's language decides.
+  }
+  const lang = LANGS.find((known) => known === saved);
+  if (lang) return lang;
+  const first = navigator.languages?.[0] || navigator.language || "";
+  return first.toLowerCase().startsWith("fr") ? "fr" : "en";
+}
+
+export function setPreferredLang(lang: Lang): void {
+  localStorage.setItem(LANG_KEY, lang);
+}
 
 /** Whether the user turned on the Have I Been Pwned check. */
 export function hibpEnabled(): boolean {
