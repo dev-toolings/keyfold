@@ -2,6 +2,7 @@ package agent
 
 import (
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -152,6 +153,63 @@ func TestTempDirLink(t *testing.T) {
 	}
 	if err := Lock(testServer); err != nil {
 		t.Errorf("Lock() = %v", err)
+	}
+}
+
+func TestListenAtAnotherSocketName(t *testing.T) {
+	noRuntimeDir(t)
+	path := SiblingPath(testServer, "ssh")
+	if filepath.Dir(path) != filepath.Dir(SocketPath(testServer)) || filepath.Base(path) != "ssh-"+serverKey(testServer)+".sock" {
+		t.Fatalf("SiblingPath() = %s, want ssh-<key>.sock next to %s", path, SocketPath(testServer))
+	}
+	l, err := ListenAt(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(filepath.Dir(path)); err != nil || info.Mode().Perm() != 0o700 {
+		t.Errorf("socket dir: %v, mode %v, want 0700", err, info.Mode().Perm())
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("socket: %v, mode %v, want 0600", err, info.Mode().Perm())
+	}
+	// The agent socket of the same server lives next to it, untouched.
+	serveAgent(t, testServer, "AGE-SECRET-KEY-FAKE")
+	if _, err := os.Stat(path); err != nil {
+		t.Errorf("the agent socket replaced its sibling: %v", err)
+	}
+
+	// A live listener keeps its socket; a dead one leaves a file that is replaced.
+	if second, err := ListenAt(path, true); !errors.Is(err, ErrSocketInUse) {
+		if err == nil {
+			second.Close()
+		}
+		t.Fatalf("second ListenAt() = %v, want ErrSocketInUse", err)
+	}
+	l.(*net.UnixListener).SetUnlinkOnClose(false)
+	l.Close()
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("no stale socket to replace: %v", err)
+	}
+	l, err = ListenAt(path, true)
+	if err != nil {
+		t.Fatalf("ListenAt() over a stale socket: %v", err)
+	}
+	l.Close()
+	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("closing the listener left the socket: %v", err)
+	}
+
+	// A directory the caller named is checked, never created nor changed.
+	loose := filepath.Join(t.TempDir(), "loose")
+	if err := os.Mkdir(loose, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := ListenAt(filepath.Join(loose, "kf.sock"), false); err == nil {
+		l.Close()
+		t.Error("ListenAt() accepted a directory other users can enter")
+	}
+	if info, err := os.Stat(loose); err != nil || info.Mode().Perm() != 0o755 {
+		t.Errorf("ListenAt() changed the mode of a directory it was not asked to create: %v", info.Mode().Perm())
 	}
 }
 
