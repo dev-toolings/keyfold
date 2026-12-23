@@ -24,7 +24,7 @@ C_WARN    := \033[33m
 C_ERR     := \033[31m
 C_RESET   := \033[0m
 
-.PHONY: help install seed reset reseed dev server web-dev site-dev build image web-build site-build fmt vet test typecheck lint ts-test check deploy-prod deploy-site-dry-run deploy-site clean
+.PHONY: help install seed reset reseed dev server web-dev site-dev build image web-build site-build fmt vet test typecheck lint ts-test check fuzz deploy-prod deploy-site-dry-run deploy-site clean
 
 # ─── Install / Setup ──────────────────────────────────────────────────────────
 
@@ -157,6 +157,26 @@ ts-test: ## Run the TypeScript tests: vault statistics, and Go/TypeScript vault 
 
 check: fmt vet test typecheck lint ts-test ## Run every check
 	@printf "$(C_OK)[make] all checks passed$(C_RESET)\n"
+
+FUZZTIME ?= 30s
+# One package:target per parser that reads a file Keyfold did not write.
+FUZZ_TARGETS := \
+	./internal/transfer:FuzzImportKeyfold \
+	./internal/transfer:FuzzImportBitwarden \
+	./internal/transfer:FuzzImport1PUX \
+	./internal/transfer:FuzzImportCSV \
+	./internal/client:FuzzParseRef \
+	./internal/mcp:FuzzParseEnv
+
+fuzz: ## Fuzz each parser of untrusted input for FUZZTIME (default 30s), one after the other; stops at the first crash
+	@for entry in $(FUZZ_TARGETS); do \
+		pkg=$${entry%%:*}; target=$${entry##*:}; \
+		printf "[make] fuzzing %s (%s) for %s\n" "$$target" "$$pkg" "$(FUZZTIME)"; \
+		go test -run '^$$' -fuzz "^$$target\$$" -fuzztime "$(FUZZTIME)" "$$pkg" || { \
+			printf "$(C_ERR)[make] %s failed: a crashing input is kept under %s/testdata/fuzz/%s$(C_RESET)\n" "$$target" "$$pkg" "$$target"; \
+			exit 1; }; \
+	done
+	@printf "$(C_OK)[make] fuzz ok: no crash$(C_RESET)\n"
 
 # ─── Deploy ───────────────────────────────────────────────────────────────────
 
