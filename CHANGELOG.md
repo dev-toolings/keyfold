@@ -100,3 +100,5 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
   on remote calls to session-free vault routes.
 - Opt-in breach checks that send only the first five characters of each password's
   SHA-1 hash to the Have I Been Pwned range API.
+- Each release archive and the container image carry a signed build provenance
+  attestation, checked with `gh attestation verify`.

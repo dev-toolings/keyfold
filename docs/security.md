@@ -104,5 +104,19 @@ binary: a build from a source archive without `.git` gives another file. For
 the same reason the binaries of the container image, which is built without
 `.git`, differ from those of the release archives.
 
-Release files are not signed yet: `checksums.txt` protects against a damaged
-download, not against a replaced release.
+## Checking where a release was built
+
+`checksums.txt` protects against a damaged download, not against a replaced
+release. Each archive and the container image of a release also carry a signed
+build provenance attestation, made by the release workflow with GitHub's
+`actions/attest`: it states which repository, workflow and commit built the
+file. Check it with a GitHub CLI that has the `attestation` command:
+
+```sh
+gh attestation verify keyfold_<tag>_linux_amd64.tar.gz --repo dev-toolings/keyfold
+gh attestation verify oci://ghcr.io/dev-toolings/keyfold:<version> --repo dev-toolings/keyfold
+```
+
+The attestation proves that the file came out of this repository's release
+workflow. It says nothing about the code itself, and a release made before
+this step existed has none.
