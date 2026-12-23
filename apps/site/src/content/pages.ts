@@ -768,7 +768,7 @@ const selfHosting: DocPage = {
               p: "Find the source and releases at https://github.com/dev-toolings/keyfold. When a version tag is pushed, `.github/workflows/release.yml` publishes GitHub release archives named `keyfold_<tag>_<os>_<arch>.tar.gz` and `checksums.txt`. Choose `linux` or `darwin` and `amd64` or `arm64`. All archives include `kf`. Linux archives also include `keyfold-server`, the built `web/` directory and `packaging/`. The workflow publishes `ghcr.io/dev-toolings/keyfold:<version>` for Linux, with the leading `v` removed from the release tag. The first release is `v0.1.0`. Check an archive with `sha256sum -c --ignore-missing checksums.txt`; each archive and the image also carry a signed build provenance attestation, checked with `gh attestation verify`.",
             },
             {
-              p: "With Docker, use `packaging/compose.yml` and the adjacent `Caddyfile`. Set the `vault` service's `image` to the tagged GHCR image, `ghcr.io/dev-toolings/keyfold:0.1.0` for the first release. If the registry refuses the pull, run `make image` from a clone and keep the kit's local image reference. If the printed tag differs from `dev`, set `VERSION` to the part after `keyfold:`. Keep the same Compose project for setup and updates so it reuses the `vault-data` volume mounted at `/data`.",
+              p: "With Docker, use `packaging/compose.yml` and the adjacent `Caddyfile`. Set the `vault` service's `image` to the tagged GHCR image, `ghcr.io/dev-toolings/keyfold:0.1.1` for release 0.1.1. If the registry refuses the pull, run `make image` from a clone and keep the kit's local image reference. If the printed tag differs from `dev`, set `VERSION` to the part after `keyfold:`. Keep the same Compose project for setup and updates so it reuses the `vault-data` volume mounted at `/data`.",
             },
             {
               p: "With systemd, put `keyfold-server` at `/usr/local/bin/keyfold-server`, the contents of the built web UI in `/usr/local/share/keyfold/web` and `packaging/keyfold.service` at `/etc/systemd/system/keyfold.service`. The unit keeps the vault in `/var/lib/keyfold`. Put `kf` on the command path of the devices that need it. To build from a clone with Go and Bun installed, run `make install`, `make build` and `make web-build`. Use the binaries from `bin/` and the UI from `apps/web/dist`.",
@@ -870,15 +870,15 @@ const selfHosting: DocPage = {
               code: 'backup_dir=$(mktemp -d "$HOME/keyfold-backup.XXXXXXXX") &&\nsudo /usr/local/bin/keyfold-server -data /var/lib/keyfold -backup "$backup_dir/vault.tar" &&\nsudo chown "$(id -u):$(id -g)" "$backup_dir/vault.tar"',
             },
             {
-              p: "For Compose, run these commands from the directory that contains `packaging/`, using your regular account with Docker access. Compose creates the archive in the writable `/data` volume and copies it into a new private directory under your home directory. By default, the local copy belongs to the account that runs `docker compose cp`. The last command removes the staged archive from the volume after the copy is ready.",
+              p: "For Compose, run this command from the directory that contains `packaging/`, using your regular account with Docker access. With `-backup -` (Keyfold 0.1.1 or later) the server writes the archive to standard output: nothing is staged in the `/data` volume, and the file lands in a new private directory under your home directory. It gets its final name only when the backup succeeded. Keep `-T`: Keyfold refuses to write the archive to a terminal.",
             },
             {
-              code: 'backup_dir=$(mktemp -d "$HOME/keyfold-backup.XXXXXXXX") &&\nstaged_archive="/data/$(basename "$backup_dir").tar" &&\ndocker compose -f packaging/compose.yml exec -T vault keyfold-server -data /data -backup "$staged_archive" &&\ndocker compose -f packaging/compose.yml cp "vault:$staged_archive" "$backup_dir/vault.tar" &&\nchmod 600 "$backup_dir/vault.tar" &&\ndocker compose -f packaging/compose.yml exec -T vault rm "$staged_archive"',
+              code: 'backup_dir=$(mktemp -d "$HOME/keyfold-backup.XXXXXXXX") &&\ndocker compose -f packaging/compose.yml exec -T vault keyfold-server -data /data -backup - > "$backup_dir/vault.tar.partial" &&\nchmod 600 "$backup_dir/vault.tar.partial" &&\nmv "$backup_dir/vault.tar.partial" "$backup_dir/vault.tar"',
             },
             {
-              p: "If a step fails after `staged_archive` is set, run this cleanup command in the same shell before retrying the backup.",
+              p: "If the command fails, remove the directory before retrying: a `vault.tar.partial` file is cut short and is not a backup.",
             },
-            { code: 'docker compose -f packaging/compose.yml exec -T vault rm -f "$staged_archive"' },
+            { code: 'rm -r "$backup_dir"' },
             {
               p: "The archive contains the encrypted identity, items and attachments, plus the public recipient, the layout version and the TOTP secret in clear if TOTP is configured. Use the same Keyfold version for the backup and the server on a local filesystem with flock support. During capture, Keyfold waits to publish, replace or delete attachments. To encrypt the entire archive and verify a private offsite copy, see https://github.com/dev-toolings/keyfold/blob/main/packaging/README.md#encrypted-offsite-recovery",
             },
@@ -959,7 +959,7 @@ const selfHosting: DocPage = {
               p: "Le code source et les versions publiées sont disponibles sur https://github.com/dev-toolings/keyfold. Lorsqu'un tag de version est poussé, `.github/workflows/release.yml` publie sur GitHub des archives nommées `keyfold_<tag>_<os>_<arch>.tar.gz` et le fichier `checksums.txt`. Choisissez `linux` ou `darwin`, puis `amd64` ou `arm64`. Toutes les archives incluent `kf`. Celles pour Linux contiennent aussi `keyfold-server`, le dossier `web/` compilé et `packaging/`. Le workflow publie `ghcr.io/dev-toolings/keyfold:<version>` pour Linux en retirant le `v` initial du tag. La première version est `v0.1.0`. Vérifiez une archive avec `sha256sum -c --ignore-missing checksums.txt` ; chaque archive et l'image portent aussi une attestation de provenance signée, vérifiable avec `gh attestation verify`.",
             },
             {
-              p: "Avec Docker, utilisez `packaging/compose.yml` et le fichier `Caddyfile` du même dossier. Remplacez l'`image` du service `vault` par l'image GHCR avec son tag, `ghcr.io/dev-toolings/keyfold:0.1.0` pour la première version. Si le registre refuse le téléchargement, lancez `make image` depuis un clone et gardez la référence à l'image locale du kit. Si le tag affiché diffère de `dev`, donnez à `VERSION` la valeur qui suit `keyfold:`. Gardez le même projet Compose pour la configuration et les mises à jour afin de réutiliser le volume `vault-data` monté dans `/data`.",
+              p: "Avec Docker, utilisez `packaging/compose.yml` et le fichier `Caddyfile` du même dossier. Remplacez l'`image` du service `vault` par l'image GHCR avec son tag, `ghcr.io/dev-toolings/keyfold:0.1.1` pour la version 0.1.1. Si le registre refuse le téléchargement, lancez `make image` depuis un clone et gardez la référence à l'image locale du kit. Si le tag affiché diffère de `dev`, donnez à `VERSION` la valeur qui suit `keyfold:`. Gardez le même projet Compose pour la configuration et les mises à jour afin de réutiliser le volume `vault-data` monté dans `/data`.",
             },
             {
               p: "Avec systemd, placez `keyfold-server` dans `/usr/local/bin/keyfold-server`, le contenu de l'interface web compilée dans `/usr/local/share/keyfold/web` et `packaging/keyfold.service` dans `/etc/systemd/system/keyfold.service`. L'unité conserve le coffre dans `/var/lib/keyfold`. Placez `kf` dans le chemin des commandes des appareils qui l'utilisent. Pour compiler depuis un clone avec Go et Bun installés, lancez `make install`, `make build` et `make web-build`. Utilisez les binaires de `bin/` et l'interface web de `apps/web/dist`.",
@@ -1063,15 +1063,15 @@ const selfHosting: DocPage = {
               code: 'backup_dir=$(mktemp -d "$HOME/keyfold-backup.XXXXXXXX") &&\nsudo /usr/local/bin/keyfold-server -data /var/lib/keyfold -backup "$backup_dir/vault.tar" &&\nsudo chown "$(id -u):$(id -g)" "$backup_dir/vault.tar"',
             },
             {
-              p: "Pour Compose, lancez ces commandes depuis le dossier qui contient `packaging/`, avec votre compte habituel disposant d'un accès à Docker. Compose crée l'archive dans le volume accessible en écriture `/data` et la copie dans un nouveau dossier privé de votre répertoire personnel. Par défaut, la copie locale appartient au compte qui lance `docker compose cp`. La dernière commande supprime l'archive temporaire du volume une fois la copie prête.",
+              p: "Pour Compose, lancez cette commande depuis le dossier qui contient `packaging/`, avec votre compte habituel disposant d'un accès à Docker. Avec `-backup -` (Keyfold 0.1.1 ou plus récent), le serveur écrit l'archive sur la sortie standard : rien n'est déposé dans le volume `/data`, et le fichier arrive dans un nouveau dossier privé de votre répertoire personnel. Il ne reçoit son nom définitif que si la sauvegarde a réussi. Gardez `-T` : Keyfold refuse d'écrire l'archive dans un terminal.",
             },
             {
-              code: 'backup_dir=$(mktemp -d "$HOME/keyfold-backup.XXXXXXXX") &&\nstaged_archive="/data/$(basename "$backup_dir").tar" &&\ndocker compose -f packaging/compose.yml exec -T vault keyfold-server -data /data -backup "$staged_archive" &&\ndocker compose -f packaging/compose.yml cp "vault:$staged_archive" "$backup_dir/vault.tar" &&\nchmod 600 "$backup_dir/vault.tar" &&\ndocker compose -f packaging/compose.yml exec -T vault rm "$staged_archive"',
+              code: 'backup_dir=$(mktemp -d "$HOME/keyfold-backup.XXXXXXXX") &&\ndocker compose -f packaging/compose.yml exec -T vault keyfold-server -data /data -backup - > "$backup_dir/vault.tar.partial" &&\nchmod 600 "$backup_dir/vault.tar.partial" &&\nmv "$backup_dir/vault.tar.partial" "$backup_dir/vault.tar"',
             },
             {
-              p: "Si une étape échoue après la définition de `staged_archive`, lancez cette commande de nettoyage dans le même terminal avant de relancer la sauvegarde.",
+              p: "Si la commande échoue, supprimez le dossier avant de relancer la sauvegarde : un fichier `vault.tar.partial` est tronqué et n'est pas une sauvegarde.",
             },
-            { code: 'docker compose -f packaging/compose.yml exec -T vault rm -f "$staged_archive"' },
+            { code: 'rm -r "$backup_dir"' },
             {
               p: "L'archive contient l'identité, les éléments et les pièces jointes chiffrés, ainsi que le destinataire public, la version du format de stockage et le secret TOTP en clair si le TOTP est configuré. Utilisez la même version de Keyfold pour le serveur et la sauvegarde, sur un système de fichiers local compatible avec flock. Pendant la capture, Keyfold attend avant de publier, remplacer ou supprimer une pièce jointe. Pour chiffrer toute l’archive et vérifier une copie privée hors site, consultez https://github.com/dev-toolings/keyfold/blob/main/packaging/README.md#encrypted-offsite-recovery",
             },

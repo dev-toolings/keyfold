@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"filippo.io/age"
+	"golang.org/x/term"
 
 	"keyfold/internal/api"
 	"keyfold/internal/logger"
@@ -38,17 +39,29 @@ func main() {
 	allowedHosts := flag.String("allowed-hosts", os.Getenv("KEYFOLD_ALLOWED_HOSTS"),
 		"comma separated host names accepted besides loopback ones: the names a TLS reverse proxy answers to (default $KEYFOLD_ALLOWED_HOSTS)")
 	disableTOTP := flag.Bool("disable-totp", false, "turn the second factor off and exit (recovery, needs disk access)")
-	backup := flag.String("backup", "", "write the whole data directory to this new archive `file` and exit (a server may be running)")
+	backup := flag.String("backup", "", "write the whole data directory to this new archive `file`, or to standard output with -, and exit (a server may be running)")
 	recipient := flag.String("backup-recipient-file", "", "encrypt -backup to the age public recipient in this file")
 	restore := flag.String("restore", "", "recreate the data directory from a -backup archive `file` and exit (the directory must be missing or empty)")
 	identity := flag.String("restore-identity-file", "", "decrypt -restore with the age identity in this file")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	probe := flag.Bool("probe", false, "ask the server on the -listen address whether it is alive, then exit 0 if it is and 1 if not")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("keyfold-server", version.Display())
 		return
 	}
-	slog.SetDefault(logger.New(os.Getenv("KEYFOLD_ENV"), os.Stdout))
+	if *probe {
+		if err := probeAlive(*listen); err != nil {
+			fmt.Fprintln(os.Stderr, "keyfold-server:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	logs := os.Stdout
+	if *backup == "-" {
+		logs = os.Stderr // standard output carries the archive
+	}
+	slog.SetDefault(logger.New(os.Getenv("KEYFOLD_ENV"), logs))
 
 	if (*recipient != "" && *backup == "") || (*identity != "" && *restore == "") || (*backup != "" && *restore != "") {
 		slog.Error("use -backup-recipient-file with -backup or -restore-identity-file with -restore")
@@ -139,6 +152,30 @@ func serve(ctx context.Context, h http.Handler, ln net.Listener) error {
 	return nil
 }
 
+// probeAlive asks the server listening on addr for the loopback alive probe.
+// The container image has no shell and no HTTP client, so its health check
+// runs this binary. A listen address on every interface is reached through
+// loopback, the only client the probe answers 200 to.
+func probeAlive(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
+		host = "127.0.0.1"
+	}
+	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{}}
+	resp, err := client.Get("http://" + net.JoinHostPort(host, port) + api.AlivePath)
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("alive probe answered HTTP %d", resp.StatusCode)
+	}
+	return nil
+}
+
 // emailSetup reads KEYFOLD_OWNER_EMAIL and the KEYFOLD_SMTP_* variables. With
 // no owner email, setup keeps the install token.
 func emailSetup(o *api.Options) error {
@@ -178,7 +215,17 @@ func hostList(v string) []string {
 // before the rename: a guard against a slip of the operator, not against a
 // file made on purpose in between. A rename, unlike a hard link, works on
 // every file system a backup may go to.
+//
+// The name "-" sends the archive to standard output instead, for a caller that
+// cannot reach the server's file system, such as docker exec on an image with
+// no shell. The caller then owns the file: a failed backup leaves it cut short.
 func backupTo(dir, file, recipientFile string) error {
+	if file == "-" {
+		if term.IsTerminal(int(os.Stdout.Fd())) {
+			return errors.New("standard output is a terminal: redirect the archive to a file")
+		}
+		return writeArchive(dir, os.Stdout, recipientFile)
+	}
 	taken := func() error {
 		if _, err := os.Lstat(file); err == nil {
 			return fmt.Errorf("%s exists: a backup never writes over a file", file)

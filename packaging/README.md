@@ -1,8 +1,9 @@
 # Deploying Keyfold
 
 For a container deployment on a private network, `Dockerfile` builds the web UI
-and both Go binaries. `compose.yml` runs the vault with Caddy, and `Caddyfile`
-configures HTTPS. Set `KEYFOLD_HOST` to a name of a DNS zone you control that
+and both Go binaries into an image with no base system: no shell, and a health
+check that runs `keyfold-server -probe`. `compose.yml` runs the vault with
+Caddy, and `Caddyfile` configures HTTPS. Set `KEYFOLD_HOST` to a name of a DNS zone you control that
 resolves to the host from your devices. Restrict access to TCP port 443 to the
 private network.
 

@@ -36,8 +36,10 @@ import (
 // DefaultMaxBlob is the attachment size limit when none is given.
 const DefaultMaxBlob = 100 << 20
 
+// AlivePath is the loopback-only probe that keyfold-server -probe asks.
+const AlivePath = "/api/v1/alive"
+
 const (
-	alivePath    = "/api/v1/alive"
 	maxBody      = 1 << 20
 	challengeTTL = 60 * time.Second
 	// maxChallenges bounds the memory held by unanswered challenges, which
@@ -179,7 +181,7 @@ func newServer(st *store.Store) *server {
 
 func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET "+alivePath, alive)
+	mux.HandleFunc("GET "+AlivePath, alive)
 	mux.HandleFunc("GET /api/v1/status", s.limitCalls(s.status))
 	mux.HandleFunc("POST /api/v1/init", s.limitCalls(s.initVault))
 	mux.HandleFunc("POST /api/v1/setup/email", s.limitCalls(s.setupEmail))
