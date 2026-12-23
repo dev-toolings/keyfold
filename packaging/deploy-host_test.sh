@@ -30,13 +30,15 @@ STUB
 cat > "$fixture/stubs/go" <<'STUB'
 #!/bin/sh
 set -eu
-version=${3#*Version=}
+# A deployed binary must not depend on the directory it was built in.
+[ "$2" = -trimpath ] || { echo 'go stub: expected go build -trimpath' >&2; exit 98; }
+version=${4#*Version=}
 commit=${version##*Commit=}
 version=${version%% *}
-case $5 in */kf) name=kf ;; *) name=keyfold-server ;; esac
+case $6 in */kf) name=kf ;; *) name=keyfold-server ;; esac
 if [ "${SCENARIO:-}" = staged-wrong ]; then commit=ccccccc; fi
-printf '#!/bin/sh\nprintf "%%s\\n" "%s %s (commit %s)"\n' "$name" "$version" "$commit" > "$5"
-chmod +x "$5"
+printf '#!/bin/sh\nprintf "%%s\\n" "%s %s (commit %s)"\n' "$name" "$version" "$commit" > "$6"
+chmod +x "$6"
 STUB
 cat > "$fixture/stubs/bunx" <<'STUB'
 #!/bin/sh
