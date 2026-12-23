@@ -94,7 +94,7 @@ Register it in Claude Code, from this directory, after `make build`:
 claude mcp add keyfold -- "$PWD/bin/kf" mcp
 ```
 
-[Connect an AI agent](agents.md) gives the registration for Codex and Cursor
+[Connect an AI agent](agents.md) gives the registration for Codex and Grok Build (formerly Cursor)
 too, in both modes.
 
 ## Deposit mode: no unlock, no read

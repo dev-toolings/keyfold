@@ -70,7 +70,7 @@ You need a running server with a vault ([docs/server.md](docs/server.md)) and
 1. In the web UI, open the AI page and create a deposit key. The page shows the
    `KEYFOLD_DEPOSIT_KEY` value once.
 2. Register `kf mcp -deposit` in your agent. This is the Claude Code command;
-   [docs/agents.md](docs/agents.md) has Codex and Cursor, and says where each
+   [docs/agents.md](docs/agents.md) has Codex and Grok Build (formerly Cursor), and says where each
    tool keeps the key.
 
    ```sh
@@ -115,7 +115,7 @@ To run the server, follow the [self-hosting guide](https://keyfold.pulseview.app
 - [CLI](docs/cli.md): every `kf` command, with the SSH agent, the git credential helper and the proxy.
 - [Web UI](docs/web-ui.md): pages, item sheets, attachments, dashboard, item formats, data directory.
 - [MCP server](docs/mcp.md): the `kf` functions an agent can call, and deposit mode.
-- [Connect an AI agent](docs/agents.md): Claude Code, Codex and Cursor.
+- [Connect an AI agent](docs/agents.md): Claude Code, Codex and Grok Build (formerly Cursor).
 - [Security](docs/security.md): second factor (TOTP) and security model.
 - [Threat model](docs/threat-model.md): what each actor can and cannot do, and the known limits.
 - [Backup and restore](docs/backup.md): archives, scheduled backup, restore drill.

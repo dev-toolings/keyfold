@@ -79,14 +79,16 @@ allowed key with the item name as its comment.
 
 - The default socket is `ssh-<key>.sock` in the directory of the `kf` agent
   socket (the one `kf unlock` describes above), in a `0700` directory with mode
-  `0600`. `-socket PATH` sets another path.
+  `0600`. `-socket PATH` sets another path: its directory must already belong
+  to you with mode `0700`. `kf` checks it and never creates or changes it.
 - Each list or sign request reads the vault through the unlocked `kf` agent.
   The SSH agent holds no private key between two requests. After `kf lock`, or
   when the unlock time ends, listing returns no key and signing fails, with no
   restart. Serving starts whether the vault is unlocked or not.
 - `-add <name>` and `-remove <name>` set and clear the agent flag of one SSH
-  key item (`ssh_key.agent`) and change nothing else. `-list` prints
-  `<name>` and `<fingerprint>` separated by a tab, never a private key.
+  key item (`ssh_key.agent`) and change nothing else, not even its update
+  date. `-list` prints `<name>` and `<fingerprint>` separated by a tab, sorted
+  by name, never a private key.
 
 What it refuses:
 
@@ -95,7 +97,8 @@ What it refuses:
   fails.
 - A key stored with a passphrase. `-add` sets the flag and warns on stderr that
   the key is not served, `-list` shows a third column `encrypted, not served`,
-  and serving warns once on stderr with the item name.
+  and serving warns once on stderr with the item name. A stored key that
+  cannot be parsed is treated the same way, with `unusable key, not served`.
 - A second `kf ssh-agent` on a socket where a live one answers. The stale
   socket of a dead one is replaced.
 
@@ -103,13 +106,17 @@ Exit codes: 0 after SIGINT or SIGTERM (the socket is removed), and 0 for
 `-add`, `-remove` and `-list`. Exit 1 with `kf: ...` on stderr when no item has
 that name, the item holds no SSH key, the vault is locked on `-add`, `-remove`
 or `-list` (`no running agent: run kf unlock`), a live agent already answers
-on the socket, or more than one of `-add`, `-remove`, `-list` is given.
+on the socket, or more than one of `-add`, `-remove`, `-list` is given, alone
+or with `-socket`.
 
 Limits: while the vault is unlocked, the agent signs for any process of the
 same user and asks nothing before a signature. The agent flag of the item is
 your consent. With agent forwarding (`ssh -A`), the remote host can ask for
 signatures too. Each request lists and decrypts the items again, twice per SSH
-connection. The [threat model](threat-model.md) says more.
+connection. While the vault is locked, the SSH library writes one log line on
+stderr per refused request; it holds no secret. This agent is tested with the
+Go SSH agent client, not yet against every OpenSSH version. The
+[threat model](threat-model.md) says more.
 
 ## Git credential helper
 
@@ -124,19 +131,24 @@ Git then calls `kf git-credential get|store|erase` and writes `key=value`
 lines on its stdin, up to an empty line or the end.
 
 - `get` reads `protocol`, `host` (with its port when present) and `username`.
-  An item matches when its kind is `login` or `token` and one of its addresses
-  has the scheme and host git asks for, compared in lower case. When git gives
-  a username, only items with that username match.
+  An item matches when its kind is `login` or `token`, its value is not empty
+  and one of its addresses has the scheme and host git asks for, compared in
+  lower case. The host must be the same text, port included: an address
+  `https://host:443` does not match `host`, and an address without a scheme
+  never matches. When git gives a username, only items with that username
+  match. A request without a protocol or a host prints nothing, exit 0.
 - One match: prints `username=<u>` when the item has one, then
   `password=<value>`, exit 0.
 - No match: prints nothing, exit 0. Git asks the next helper or the user.
 - Several matches: nothing on stdout,
   `kf: several items match <protocol>://<host>: <names>` on stderr, exit 1.
-- `store` and `erase` read stdin, drop it, and exit 0. The vault is unchanged.
+- `store` and `erase` read stdin, drop it, and exit 0, even when the vault is
+  locked. The vault is unchanged.
 
 What it refuses: `get` when stdout is a terminal, like `kf get` (exit 1); an
-unknown action (exit 2, with the usage); a locked vault (exit 1, nothing on
-stdout).
+unknown action (exit 2, with one usage line); `get` on a locked vault (exit 1,
+nothing on stdout); a username or value that holds a line break, which git
+cannot take (exit 1, nothing on stdout).
 
 Limits: the helper only reads. A credential git got from elsewhere is never
 saved in the vault. The match uses the scheme and the host, not the repository

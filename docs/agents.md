@@ -2,7 +2,8 @@
 
 `kf mcp` is an MCP server on stdin/stdout. It gives an agent two tools,
 `search` and `execute`, described in [MCP server for AI agents](mcp.md). This
-page shows how to register it in Claude Code, Codex and Cursor.
+page shows how to register it in Claude Code, Codex and Grok Build (the
+editor named Cursor until 30 November 2026).
 
 There are two modes. Start with deposit mode: it needs no unlocked vault on the
 machine where the agent runs.
@@ -90,7 +91,7 @@ variable.
 Source: <https://developers.openai.com/codex/mcp> ("Configure with the CLI"
 and "Configure with config.toml"), read on 2026-12-23.
 
-### Cursor
+### Grok Build (formerly Cursor)
 
 Edit `~/.cursor/mcp.json` (every project) or `.cursor/mcp.json` in one project:
 
@@ -161,7 +162,7 @@ args = ["mcp"]
 KEYFOLD_SERVER = "https://vault.example.com"
 ```
 
-### Cursor
+### Grok Build (formerly Cursor)
 
 ```json
 {
