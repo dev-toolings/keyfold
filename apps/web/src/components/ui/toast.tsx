@@ -3,6 +3,7 @@ import { CircleAlert, CircleCheck, X } from "lucide-react";
 import { Toast as ToastPrimitive } from "radix-ui";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useT } from "@/i18n";
 
 type ToastKind = "success" | "error";
 type Notify = (kind: ToastKind, message: string) => void;
@@ -10,6 +11,7 @@ type Notify = (kind: ToastKind, message: string) => void;
 const ToastContext = createContext<Notify | null>(null);
 
 function ToastProvider({ children }: { children: ReactNode }) {
+  const t = useT();
   const [toast, setToast] = useState<{ id: number; kind: ToastKind; message: string } | null>(null);
   const success = toast?.kind === "success";
   const Icon = success ? CircleCheck : CircleAlert;
@@ -47,7 +49,7 @@ function ToastProvider({ children }: { children: ReactNode }) {
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label="Fermer la notification"
+                aria-label={t.common.closeNotification}
                 className="text-muted-foreground pointer-coarse:size-11"
               >
                 <X aria-hidden="true" />

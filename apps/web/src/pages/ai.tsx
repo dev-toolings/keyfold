@@ -18,13 +18,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { errorMessage } from "@/lib/labels";
+import { useT } from "@/i18n";
+import { errorMessage, formatShortDate } from "@/lib/labels";
 import * as vault from "@/vault";
 import { useVault } from "@/vault-context";
 
-const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeStyle: "short" });
-
 export function AiPage() {
+  const t = useT();
   return (
     <div className="mx-auto container flex max-w-2xl flex-col gap-4">
       <DepositsCard />
@@ -32,12 +32,11 @@ export function AiPage() {
       <Card>
         <CardHeader>
           <CardTitle>
-            <h2>Accès complet (coffre déverrouillé)</h2>
+            <h2>{t.ai.fullAccess}</h2>
           </CardTitle>
           <CardDescription>
-            Ce mode ajoute la fonction <code>kf.vaultHealth</code> et vérifie les doublons de valeur à l'import, mais il
-            lit le coffre : déverrouillez-le avec <code>{`kf -server ${window.location.origin} unlock`}</code> avant
-            chaque session.
+            {t.ai.fullAccessAdds} <code>kf.vaultHealth</code> {t.ai.fullAccessReads}{" "}
+            <code>{`kf -server ${window.location.origin} unlock`}</code> {t.ai.fullAccessBefore}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -52,6 +51,7 @@ export function AiPage() {
 
 /** Deposits whose name already holds another value: the owner decides, the agent never does. */
 function DepositsCard() {
+  const t = useT();
   const { depositConflicts, depositsAdded, resolveDeposit, error } = useVault();
   const [busy, setBusy] = useState<string | null>(null);
   if (depositConflicts.length === 0 && depositsAdded.length === 0) return null;
@@ -66,16 +66,15 @@ function DepositsCard() {
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Dépôts des agents</h2>
+          <h2>{t.ai.deposits}</h2>
         </CardTitle>
         <CardDescription>
           {depositsAdded.length > 0 && (
             <span role="status" className="block wrap-anywhere">
-              Ajoutés à l'ouverture du coffre : {depositsAdded.join(", ")}.
+              {t.ai.depositsAdded(depositsAdded.join(", "))}
             </span>
           )}
-          {depositConflicts.length > 0 &&
-            "Ces dépôts portent le nom d'un élément qui a une autre valeur. Un agent ou une clé volée peut tenter de remplacer un vrai secret : vérifiez avant de remplacer."}
+          {depositConflicts.length > 0 && t.ai.conflictsText}
         </CardDescription>
       </CardHeader>
       {depositConflicts.length > 0 && (
@@ -93,37 +92,35 @@ function DepositsCard() {
                   <div className="min-w-0 text-sm">
                     <p className="font-medium wrap-anywhere">{c.item.name}</p>
                     <p className="text-muted-foreground wrap-anywhere">
-                      Déposé par la clé « {c.keyName} », le {dateFormat.format(new Date(c.created))}
+                      {t.ai.depositedBy(c.keyName, formatShortDate(c.created))}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
                         <Button size="sm" variant="outline" disabled={busy === key}>
-                          Remplacer
+                          {t.ai.replace}
                         </Button>
                       </AlertDialogTrigger>
                       <AlertDialogContent>
                         <AlertDialogHeader>
-                          <AlertDialogTitle className="wrap-anywhere">Remplacer « {c.item.name} » ?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            Ce que « {c.keyName} » a déposé remplace la valeur et les champs qu'il renseigne (note,
-                            identifiant, projet, adresses, champs, clé SSH). L'ancienne valeur reste dans l'historique
-                            de l'élément.
-                          </AlertDialogDescription>
+                          <AlertDialogTitle className="wrap-anywhere">
+                            {t.ai.replaceTitle(c.item.name)}
+                          </AlertDialogTitle>
+                          <AlertDialogDescription>{t.ai.replaceText(c.keyName)}</AlertDialogDescription>
                         </AlertDialogHeader>
                         <AlertDialogFooter>
-                          <AlertDialogCancel>Annuler</AlertDialogCancel>
-                          <AlertDialogAction onClick={() => choose(c, "replace")}>Remplacer</AlertDialogAction>
+                          <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
+                          <AlertDialogAction onClick={() => choose(c, "replace")}>{t.ai.replace}</AlertDialogAction>
                         </AlertDialogFooter>
                       </AlertDialogContent>
                     </AlertDialog>
                     <Button size="sm" variant="outline" disabled={busy === key} onClick={() => choose(c, "keep-both")}>
-                      Garder les deux
+                      {t.ai.keepBoth}
                     </Button>
                     <Button size="sm" variant="ghost" disabled={busy === key} onClick={() => choose(c, "reject")}>
                       {busy === key && <LoaderCircle aria-hidden="true" className="animate-spin" />}
-                      Refuser
+                      {t.ai.reject}
                     </Button>
                   </div>
                 </li>
@@ -138,6 +135,7 @@ function DepositsCard() {
 
 /** Keys that let an agent deposit items and list names without unlocking the vault. */
 function DepositKeysCard() {
+  const t = useT();
   const notify = useToast();
   const [keys, setKeys] = useState<vault.DepositKeyInfo[] | null>(null);
   const [error, setError] = useState("");
@@ -162,7 +160,7 @@ function DepositKeysCard() {
     e.preventDefault();
     const trimmed = name.trim();
     if (!trimmed) {
-      setNameError("Donnez un nom à la clé, par exemple « Claude Code PC ».");
+      setNameError(t.ai.keyNameRequired);
       e.currentTarget.querySelector<HTMLInputElement>("#deposit-key-name")?.focus();
       return;
     }
@@ -188,7 +186,7 @@ function DepositKeysCard() {
     setError("");
     try {
       await vault.revokeDepositKey(key.id);
-      notify("success", `Clé « ${key.name} » révoquée.`);
+      notify("success", t.ai.keyRevoked(key.name));
       await load();
     } catch (err) {
       setError(errorMessage(err));
@@ -203,12 +201,12 @@ function DepositKeysCard() {
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Clés de dépôt</h2>
+          <h2>{t.ai.depositKeys}</h2>
         </CardTitle>
         <CardDescription>
-          Une clé de dépôt laisse un agent IA (<code>kf mcp -deposit</code>) ajouter des secrets et lister les noms,
-          sans déverrouiller le coffre. Elle ne peut lire aucune valeur. Ses dépôts entrent dans le coffre à votre
-          prochaine ouverture : un nouveau nom est ajouté, un nom déjà pris attend votre choix ci-dessus.
+          {t.ai.depositKeysAgent}
+          <code>kf mcp -deposit</code>
+          {t.ai.depositKeysText}
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -219,15 +217,13 @@ function DepositKeysCard() {
         )}
         {created && command && (
           <div role="status" className="grid gap-2 rounded-lg border p-3">
-            <p className="text-sm font-medium wrap-anywhere">
-              Clé « {created.name} » créée. Copiez-la maintenant : elle ne sera plus affichée.
-            </p>
+            <p className="text-sm font-medium wrap-anywhere">{t.ai.keyCreated(created.name)}</p>
             <pre className="overflow-x-auto rounded-lg bg-muted p-3 font-mono text-xs">
               <code>{command}</code>
             </pre>
             <p className="text-sm text-muted-foreground">
-              <code>kf</code> doit être dans le <code>PATH</code>. Si ce serveur utilise un certificat privé, ajoutez{" "}
-              <code>-e SSL_CERT_DIR=</code> suivi du dossier qui contient son certificat racine.
+              <code>kf</code> {t.ai.pathMustHold} <code>PATH</code>
+              {t.ai.pathPrivateCertificate} <code>-e SSL_CERT_DIR=</code> {t.ai.pathCertificateFolder}
             </p>
             <div className="flex flex-wrap gap-2">
               <Button
@@ -235,14 +231,14 @@ function DepositKeysCard() {
                 variant="outline"
                 onClick={async () => {
                   await navigator.clipboard.writeText(command);
-                  notify("success", "Commande copiée.");
+                  notify("success", t.ai.commandCopied);
                 }}
               >
                 <Copy aria-hidden="true" />
-                Copier la commande
+                {t.ai.copyCommand}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setCreated(null)}>
-                J'ai copié la clé
+                {t.ai.keyCopied}
               </Button>
             </div>
           </div>
@@ -252,7 +248,7 @@ function DepositKeysCard() {
             <Skeleton className="h-16" />
           )
         ) : keys.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Aucune clé de dépôt.</p>
+          <p className="text-sm text-muted-foreground">{t.ai.noKey}</p>
         ) : (
           <ul className="grid gap-2">
             {keys.map((k) => (
@@ -261,27 +257,25 @@ function DepositKeysCard() {
                   <KeyRound aria-hidden="true" className="size-4 shrink-0" />
                   <div className="min-w-0">
                     <p className="font-medium wrap-anywhere">{k.name}</p>
-                    <p className="text-muted-foreground">Créée le {dateFormat.format(new Date(k.created))}</p>
+                    <p className="text-muted-foreground">{t.ai.createdOn(formatShortDate(k.created))}</p>
                   </div>
                 </div>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
-                    <Button size="sm" variant="ghost" aria-label={`Révoquer la clé ${k.name}`}>
+                    <Button size="sm" variant="ghost" aria-label={t.ai.revokeKey(k.name)}>
                       <Trash aria-hidden="true" />
-                      Révoquer
+                      {t.ai.revoke}
                     </Button>
                   </AlertDialogTrigger>
                   <AlertDialogContent>
                     <AlertDialogHeader>
-                      <AlertDialogTitle className="wrap-anywhere">Révoquer « {k.name} » ?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        L'agent qui l'utilise ne peut plus déposer ni lister. Ses dépôts en attente sont supprimés.
-                      </AlertDialogDescription>
+                      <AlertDialogTitle className="wrap-anywhere">{t.ai.revokeTitle(k.name)}</AlertDialogTitle>
+                      <AlertDialogDescription>{t.ai.revokeText}</AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
-                      <AlertDialogCancel>Annuler</AlertDialogCancel>
+                      <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
                       <AlertDialogAction variant="destructive" onClick={() => revoke(k)}>
-                        Révoquer
+                        {t.ai.revoke}
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -292,7 +286,7 @@ function DepositKeysCard() {
         )}
         <form noValidate onSubmit={create} className="flex flex-col gap-2 sm:flex-row sm:items-end">
           <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <Label htmlFor="deposit-key-name">Nom de la nouvelle clé</Label>
+            <Label htmlFor="deposit-key-name">{t.ai.newKeyName}</Label>
             <Input
               id="deposit-key-name"
               maxLength={64}
@@ -306,7 +300,7 @@ function DepositKeysCard() {
           </div>
           <Button type="submit" size="sm" disabled={busy}>
             {busy && <LoaderCircle aria-hidden="true" className="animate-spin" />}
-            Créer la clé
+            {t.ai.createKey}
           </Button>
         </form>
       </CardContent>

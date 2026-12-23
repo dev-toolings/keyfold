@@ -15,6 +15,7 @@ import {
 import { FieldError } from "@/components/ui/field-error";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useT } from "@/i18n";
 import { distinctLabels } from "@/lib/classification";
 import { errorMessage } from "@/lib/labels";
 
@@ -60,6 +61,7 @@ function ProjectForm({
   onSaving: (value: boolean) => void;
   onDone: () => void;
 }) {
+  const t = useT();
   const [draft, setDraft] = useState<ProjectDraft>({ name: "", specialty: "", languages: [], tags: [] });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -73,7 +75,7 @@ function ProjectForm({
     if (busy) return;
     const name = draft.name.trim();
     if (!name) {
-      setNameError("Saisissez le nom du projet.");
+      setNameError(t.common.projectNameRequired);
       nameInput.current?.focus();
       return;
     }
@@ -104,10 +106,8 @@ function ProjectForm({
       className="flex max-h-[calc(100dvh-4rem)] min-w-0 flex-col gap-4"
     >
       <DialogHeader className="shrink-0 pr-8">
-        <DialogTitle>Nouveau projet</DialogTitle>
-        <DialogDescription>
-          Renseignez le nom du projet et les informations qui vous aideront à le retrouver.
-        </DialogDescription>
+        <DialogTitle>{t.projectDialog.title}</DialogTitle>
+        <DialogDescription>{t.projectDialog.description}</DialogDescription>
       </DialogHeader>
       <fieldset
         disabled={busy}
@@ -115,7 +115,7 @@ function ProjectForm({
       >
         <div className="flex flex-col gap-2">
           <Label htmlFor="project-name" isRequired>
-            Nom
+            {t.common.name}
           </Label>
           <Input
             id="project-name"
@@ -133,7 +133,7 @@ function ProjectForm({
           <FieldError id="project-name" error={nameError} />
         </div>
         <div className="flex flex-col gap-2">
-          <Label htmlFor="project-specialty">Spécialité</Label>
+          <Label htmlFor="project-specialty">{t.classification.specialty}</Label>
           <Input
             id="project-specialty"
             autoComplete="off"
@@ -146,8 +146,8 @@ function ProjectForm({
           onChange={(languages) => setDraft({ ...draft, languages })}
         />
         <ClassificationListField
-          label="Tags"
-          singular="Tag"
+          label={t.classification.tags}
+          singular={t.projectDialog.tag}
           values={draft.tags}
           onChange={(tags) => setDraft({ ...draft, tags })}
         />
@@ -166,11 +166,11 @@ function ProjectForm({
           onClick={onCancel}
           disabled={busy}
         >
-          Annuler
+          {t.common.cancel}
         </Button>
         <Button type="submit" size="sm" className="pointer-coarse:min-h-11" disabled={busy}>
           {busy && <LoaderCircle aria-hidden="true" className="animate-spin" />}
-          Créer le projet
+          {t.projectDialog.create}
         </Button>
       </DialogFooter>
     </form>

@@ -1,24 +1,7 @@
-// French labels and formatters shared by the pages.
+// Icons and formatters shared by the pages. The texts come from the catalog of the language shown.
 import { Braces, IdCard, Key, KeyRound, type LucideIcon, StickyNote, Terminal } from "lucide-react";
-import type { Filter, Kind } from "@/vault";
-
-export const KIND_LABELS: Record<Kind, string> = {
-  login: "Identifiant",
-  token: "Jeton d'API",
-  note: "Note",
-  identity: "Identité",
-  "ssh-key": "Clé SSH",
-  "ssh-passphrase": "Phrase de passe SSH",
-};
-
-export const KIND_PLURALS: Record<Kind, string> = {
-  login: "Identifiants",
-  token: "Jetons d'API",
-  note: "Notes",
-  identity: "Identités",
-  "ssh-key": "Clés SSH",
-  "ssh-passphrase": "Phrases SSH",
-};
+import { t } from "@/i18n";
+import type { Kind } from "@/vault";
 
 export const KIND_ICONS: Record<Kind, LucideIcon> = {
   login: KeyRound,
@@ -29,65 +12,63 @@ export const KIND_ICONS: Record<Kind, LucideIcon> = {
   "ssh-passphrase": Terminal,
 };
 
-export const FILTER_LABELS: Record<Filter, string> = {
-  stale: "À renouveler",
-  reused: "Réutilisé",
-  short: "Court",
-  weak: "Faible",
-  no2fa: "Sans 2FA",
-};
-
-/** Label of the main secret, by kind. */
-export const VALUE_LABELS: Record<Kind, string> = {
-  login: "Mot de passe",
-  token: "Jeton",
-  note: "Contenu",
-  identity: "Valeur",
-  "ssh-key": "Valeur",
-  "ssh-passphrase": "Phrase de passe",
-};
-
-const SIZE_UNITS = ["Ko", "Mo", "Go", "To"];
-
-/** "512 o", "1,2 Mo", "48,3 Go": the largest unit that keeps the number at 1 or more. */
+/** "512 B", "1.2 MB", "48.3 GB": the largest unit that keeps the number at 1 or more. */
 export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} o`;
+  const { size } = t();
+  if (bytes < 1024) return size.bytes(bytes);
   let n = bytes / 1024;
   let unit = 0;
-  while (n >= 1024 && unit < SIZE_UNITS.length - 1) {
+  while (n >= 1024 && unit < size.units.length - 1) {
     n /= 1024;
     unit++;
   }
-  return `${formatNumber(n)} ${SIZE_UNITS[unit]}`;
+  return `${formatNumber(n)} ${size.units[unit]}`;
 }
 
 export function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : "Erreur inconnue.";
+  return e instanceof Error ? e.message : t().common.unknownError;
 }
 
-/** "1 élément", "3 éléments". */
-export function plural(n: number, one: string, many: string): string {
-  return `${formatNumber(n)} ${n > 1 ? many : one}`;
-}
-
-const numberFormat = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 1 });
 export function formatNumber(n: number): string {
-  return numberFormat.format(n);
+  return t().number(n);
 }
 
-const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" });
+function buildFormats(locale: string, monthYear: "2-digit" | "numeric") {
+  return {
+    date: new Intl.DateTimeFormat(locale, { dateStyle: "long", timeStyle: "short" }),
+    shortDate: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }),
+    month: new Intl.DateTimeFormat(locale, { month: "short", year: monthYear }),
+    relative: new Intl.RelativeTimeFormat(locale, { numeric: "auto" }),
+  };
+}
+
+/** The Intl formatters of the language shown, built once per language. */
+const formats = new Map<string, ReturnType<typeof buildFormats>>();
+function intl() {
+  const { locale, monthYear } = t();
+  let built = formats.get(locale);
+  if (!built) {
+    built = buildFormats(locale, monthYear);
+    formats.set(locale, built);
+  }
+  return built;
+}
+
 export function formatDate(iso: string): string {
-  return dateFormat.format(new Date(iso));
+  return intl().date.format(new Date(iso));
 }
 
-const monthFormat = new Intl.DateTimeFormat("fr-FR", { month: "short", year: "2-digit" });
-/** "2026-03" to "mars 26". */
+/** A date with its month shortened, for list rows. */
+export function formatShortDate(iso: string): string {
+  return intl().shortDate.format(new Date(iso));
+}
+
+/** "2026-03" to "Mar 2026". */
 export function formatMonth(key: string): string {
   const [y, m] = key.split("-").map(Number);
-  return monthFormat.format(new Date(y, m - 1, 1));
+  return intl().month.format(new Date(y, m - 1, 1));
 }
 
-const relativeFormat = new Intl.RelativeTimeFormat("fr", { numeric: "auto" });
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["year", 31_536_000],
   ["month", 2_592_000],
@@ -95,11 +76,11 @@ const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ["hour", 3_600],
   ["minute", 60],
 ];
-/** "il y a 3 jours", "hier", "à l'instant". */
+/** "3 days ago", "yesterday", "just now". */
 export function formatRelative(iso: string, now: Date): string {
   const seconds = (new Date(iso).getTime() - now.getTime()) / 1000;
   for (const [unit, size] of UNITS) {
-    if (Math.abs(seconds) >= size) return relativeFormat.format(Math.round(seconds / size), unit);
+    if (Math.abs(seconds) >= size) return intl().relative.format(Math.round(seconds / size), unit);
   }
-  return "à l'instant";
+  return t().common.justNow;
 }

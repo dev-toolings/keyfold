@@ -14,6 +14,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/i18n";
 import { LANGUAGE_ALIASES, PROGRAMMING_LANGUAGES } from "@/lib/programming-languages";
 
 export function ProgrammingLanguageField({
@@ -23,13 +24,14 @@ export function ProgrammingLanguageField({
   values: string[];
   onChange: (values: string[]) => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
 
   return (
     <fieldset className="flex min-w-0 flex-col gap-2">
-      <legend className="mb-2 text-sm font-medium">Langages</legend>
+      <legend className="mb-2 text-sm font-medium">{t.classification.languages}</legend>
       {values.length > 0 && (
-        <ul className="flex flex-wrap gap-1" aria-label="Langages du projet">
+        <ul className="flex flex-wrap gap-1" aria-label={t.languageField.projectLanguages}>
           {values.map((language) => (
             <li key={language}>
               <Badge variant="secondary" size="sm">
@@ -43,7 +45,7 @@ export function ProgrammingLanguageField({
         <DialogTrigger asChild>
           <Button type="button" variant="outline" size="sm" className="self-start pointer-coarse:min-h-11">
             <Plus aria-hidden="true" />
-            {values.length > 0 ? "Modifier les langages" : "Ajouter un langage"}
+            {values.length > 0 ? t.languageField.edit : t.languageField.add}
           </Button>
         </DialogTrigger>
         <DialogContent className="w-[calc(100%-2rem)] gap-0 sm:max-w-md">
@@ -55,6 +57,7 @@ export function ProgrammingLanguageField({
 }
 
 function LanguagePicker({ initialValues, onApply }: { initialValues: string[]; onApply: (values: string[]) => void }) {
+  const t = useT();
   const [selected, setSelected] = useState(initialValues);
   const [query, setQuery] = useState("");
   const rowId = useId();
@@ -65,8 +68,8 @@ function LanguagePicker({ initialValues, onApply }: { initialValues: string[]; o
   return (
     <div className="flex max-h-[calc(100dvh-4rem)] min-w-0 flex-col gap-4">
       <DialogHeader className="shrink-0 pr-8">
-        <DialogTitle>Langages de programmation</DialogTitle>
-        <DialogDescription>Sélectionnez les langages utilisés dans ce projet.</DialogDescription>
+        <DialogTitle>{t.languageField.title}</DialogTitle>
+        <DialogDescription>{t.languageField.description}</DialogDescription>
       </DialogHeader>
       <div className="flex min-h-0 flex-col rounded-lg border">
         <div className="relative shrink-0 border-b">
@@ -76,8 +79,8 @@ function LanguagePicker({ initialValues, onApply }: { initialValues: string[]; o
           />
           <Input
             type="search"
-            aria-label="Rechercher un langage"
-            placeholder="Rechercher un langage…"
+            aria-label={t.languageField.search}
+            placeholder={t.languageField.searchPlaceholder}
             className="h-10 border-0 pl-9"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -113,22 +116,22 @@ function LanguagePicker({ initialValues, onApply }: { initialValues: string[]; o
           </ul>
         ) : (
           <p role="status" className="p-3 text-sm text-muted-foreground">
-            Aucun langage trouvé.
+            {t.languageField.none}
           </p>
         )}
       </div>
       <DialogFooter className="shrink-0 flex-row flex-wrap items-center justify-end">
         <span role="status" className="mr-auto text-xs text-muted-foreground">
-          {selected.length} sélectionné{selected.length > 1 ? "s" : ""}
+          {t.languageField.selected(selected.length)}
         </span>
         <DialogClose asChild>
           <Button type="button" size="sm" variant="outline" className="pointer-coarse:min-h-11">
-            Annuler
+            {t.common.cancel}
           </Button>
         </DialogClose>
         <DialogClose asChild>
           <Button type="button" size="sm" className="pointer-coarse:min-h-11" onClick={() => onApply(selected)}>
-            Valider
+            {t.languageField.apply}
           </Button>
         </DialogClose>
       </DialogFooter>
