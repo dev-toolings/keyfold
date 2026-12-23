@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useSidebar } from "@/components/ui/sidebar";
-import { KIND_ICONS, KIND_LABELS } from "@/lib/labels";
+import { useT } from "@/i18n";
+import { KIND_ICONS } from "@/lib/labels";
 import { matchesVaultQuery } from "@/lib/vault-search";
 import type { Item } from "@/vault";
 import { useVault } from "@/vault-context";
@@ -24,6 +25,7 @@ export function VaultSearch({
   onOpenEntry: (item: Item) => boolean;
   onShowResults: (query: string) => void;
 }) {
+  const t = useT();
   const { entries, error, loading } = useVault();
   const { setOpenMobile } = useSidebar();
   const navigate = useNavigate();
@@ -33,7 +35,7 @@ export function VaultSearch({
   const previousFocus = useRef<HTMLElement | null>(null);
   const openingEntry = useRef(false);
   const search = query.trim();
-  const matches = useMemo(() => entries.filter(matchesVaultQuery(search)), [entries, search]);
+  const matches = useMemo(() => entries.filter(matchesVaultQuery(search, t.kinds)), [entries, search, t.kinds]);
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
@@ -80,32 +82,28 @@ export function VaultSearch({
           if (!openingEntry.current) previousFocus.current?.focus();
         }}
       >
-        <DialogDescription className="sr-only">
-          Recherchez un élément par nom, identifiant, projet, spécialité, langage ou tag.
-        </DialogDescription>
-        <Command label="Recherche du coffre" loop shouldFilter={false} vimBindings={false}>
+        <DialogDescription className="sr-only">{t.search.description}</DialogDescription>
+        <Command label={t.search.label} loop shouldFilter={false} vimBindings={false}>
           <DialogTitle ref={titleRef} tabIndex={-1} className="sr-only">
-            Rechercher dans le coffre
+            {t.shell.searchVault}
           </DialogTitle>
           <div className="flex items-center gap-2.5 border-b px-4 pr-11">
             <Search aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
             <Command.Input
               value={query}
               onValueChange={setQuery}
-              placeholder="Rechercher dans le coffre…"
+              placeholder={t.search.placeholder}
               className="h-12 w-full min-w-0 bg-transparent text-base outline-none placeholder:text-muted-foreground md:text-sm"
             />
           </div>
           <Command.List className="max-h-[min(24rem,55dvh)] overflow-y-auto overscroll-contain p-2">
             {loading ? (
-              <Command.Loading className="px-3 py-5 text-center text-muted-foreground">Chargement…</Command.Loading>
+              <Command.Loading className="px-3 py-5 text-center text-muted-foreground">
+                {t.common.loading}
+              </Command.Loading>
             ) : (
               <Command.Empty className="px-3 py-5 text-center text-muted-foreground">
-                {error && entries.length === 0
-                  ? "Le coffre est indisponible."
-                  : search
-                    ? "Aucun élément trouvé."
-                    : "Le coffre est vide."}
+                {error && entries.length === 0 ? t.search.unavailable : search ? t.search.noItem : t.search.empty}
               </Command.Empty>
             )}
             {matches.slice(0, PREVIEW_LIMIT).map(({ id, item }) => {
@@ -125,7 +123,7 @@ export function VaultSearch({
                     <span className="truncate">{item.name}</span>
                     {item.project && <span className="truncate text-xs text-muted-foreground">{item.project}</span>}
                   </span>
-                  <span className="shrink-0 text-xs text-muted-foreground">{KIND_LABELS[item.kind]}</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{t.kinds[item.kind]}</span>
                 </Command.Item>
               );
             })}
@@ -139,22 +137,22 @@ export function VaultSearch({
                 className={itemClass}
               >
                 <ArrowRight aria-hidden="true" className="text-muted-foreground" />
-                <span>Voir tous les résultats</span>
+                <span>{t.search.allResults}</span>
               </Command.Item>
             )}
           </Command.List>
           <div className="hidden items-center gap-4 border-t px-4 py-2 text-xs text-muted-foreground md:pointer-fine:flex">
-            <span>Tab pour saisir</span>
+            <span>{t.search.tabToType}</span>
             <span className="flex items-center gap-1.5">
               <ArrowUp aria-hidden="true" className="size-3" />
               <ArrowDown aria-hidden="true" className="size-3" />
-              Naviguer
+              {t.search.navigate}
             </span>
             <span className="flex items-center gap-1.5">
               <CornerDownLeft aria-hidden="true" className="size-3" />
-              Ouvrir
+              {t.common.open}
             </span>
-            <span className="ml-auto">Échap pour fermer</span>
+            <span className="ml-auto">{t.search.escToClose}</span>
           </div>
         </Command>
       </DialogContent>

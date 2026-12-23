@@ -74,6 +74,21 @@ commands:
                              unlock, with the deposit key in
                              $KEYFOLD_DEPOSIT_KEY: new items wait for review in
                              the web UI
+  ssh-agent [-socket PATH]   serve the SSH keys allowed for the agent on a
+                             Unix socket and print the SSH_AUTH_SOCK line;
+                             keys are read on each request, so kf lock stops it
+  ssh-agent -add <name> | -remove <name> | -list
+                             allow or refuse an SSH key item for the agent,
+                             or list the allowed ones with their fingerprint
+  git-credential get|store|erase
+                             git credential helper: get answers from the one
+                             login or token item whose address matches;
+                             store and erase change nothing
+  proxy [-listen 127.0.0.1:0] [-- cmd args]
+                             forward requests to the upstreams declared in
+                             proxy.json, adding the vault credential; a client
+                             only holds a throwaway token. With a command,
+                             run it with the addresses in its environment
 
 The server URL defaults to $KEYFOLD_SERVER, then http://127.0.0.1:8717.
 For remote init, set $KEYFOLD_INSTALL_TOKEN to the install token from the server log.
@@ -157,6 +172,12 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 		err = cmdRekey(c, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 	case "mcp":
 		err = mcp.Run(c, rest)
+	case "ssh-agent":
+		err = cmdSSHAgent(c, rest, stdout, stderr)
+	case "git-credential":
+		code, err = cmdGitCredential(c, rest, stdin, stdout, stderr)
+	case "proxy":
+		code, err = cmdProxy(c, rest, stdin, stdout, stderr)
 	default:
 		fs.Usage()
 		return 2

@@ -1,7 +1,7 @@
 // Short product summary for answer engines, built from the page content so it cannot drift.
 import { CONTENT } from "@/content/landing";
 import { PAGES } from "@/content/pages";
-import { PAGE_URL, plainText, README_URL } from "@/lib/llms";
+import { DOCS_URL, PAGE_URL, plainText, README_URL } from "@/lib/llms";
 import { docPath } from "@/lib/seo";
 import { REPO_URL, SITE_URL } from "@/lib/site";
 
@@ -34,7 +34,8 @@ export function GET(): Response {
     "## Source and documentation",
     "",
     `- [GitHub repository](${REPO_URL}): Go server, CLI, MCP server and web UI source code`,
-    `- [README](${README_URL}): install, CLI commands, MCP tools, security model, what is not done`,
+    `- [README](${README_URL}): what Keyfold is, quickstart for an AI agent, install, what is not done`,
+    `- [Documentation](${DOCS_URL}): server, CLI commands, MCP tools, agent setup, security model, threat model, backup and restore`,
     "",
     "## Optional",
     "",

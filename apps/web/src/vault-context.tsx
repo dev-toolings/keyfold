@@ -2,6 +2,7 @@
 // unlocked) sends the user back to /personal/unlock and remembers the current page.
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+import { t } from "@/i18n";
 import { classificationKey } from "@/lib/classification";
 import { errorMessage } from "@/lib/labels";
 import {
@@ -152,7 +153,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       await vault.refreshCatalogs(listing.entries);
     } catch (e) {
       if (e instanceof vault.LockedError) throw e;
-      setError(`Catalogue des clés de dépôt non mis à jour : ${errorMessage(e)}`);
+      setError(t().vaultErrors.catalogNotUpdated(errorMessage(e)));
     }
     return listing;
   }, []);
@@ -167,15 +168,13 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         const report = await vault.processDeposits(listing.entries);
         if (report.reload) await reload();
         if (report.incomplete) {
-          setError(
-            "Des dépôts des agents attendent encore : un élément du coffre est illisible (voir l'état du système). Réglez-le, puis rouvrez le coffre pour les traiter.",
-          );
+          setError(t().vaultErrors.depositsWaiting);
         }
         setDepositsAdded(report.added);
         setDepositConflicts(report.conflicts);
       } catch (e) {
         if (e instanceof vault.LockedError) throw e;
-        setError(`Dépôts des agents non traités : ${errorMessage(e)}`);
+        setError(t().vaultErrors.depositsNotProcessed(errorMessage(e)));
       }
     },
     [reload],
@@ -197,9 +196,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     const listing = await vault.listItems();
     setUnreadable(listing.unreadable);
     if (listing.unreadable.length > 0) {
-      throw new Error(
-        "Coffre en lecture seule tant qu'un élément est illisible. Le détail est dans l'état du système.",
-      );
+      throw new Error(t().vaultErrors.readOnly);
     }
     return listing;
   }, []);
@@ -220,7 +217,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
             target.id !== id &&
             classificationKey(target.item.project ?? "") !== classificationKey(draft.project)
           ) {
-            throw new Error("Ce nom existe déjà dans une autre vue du coffre. Choisissez un autre nom.");
+            throw new Error(t().vaultErrors.nameInOtherView);
           }
           const stamp = new Date().toISOString();
           // Keep fields outside the form from the original item or the overwrite target.
@@ -243,9 +240,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
             const current = fresh.find((e) => e.id === saved);
             const nameTarget = vault.selectSaveTarget(pageEntries, fresh, id, item.name);
             if (current?.etag !== target?.etag || nameTarget?.id !== target?.id) {
-              throw new vault.ConflictError(
-                "Le coffre a changé depuis cet envoi. Impossible de confirmer l'enregistrement. Les pièces jointes sont conservées.",
-              );
+              throw new vault.ConflictError(t().vaultErrors.changedSinceSend);
             }
           }
           try {
@@ -259,7 +254,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
               return null;
             });
             if (!listing || !confirmsWrite(listing.entries, write)) {
-              throw new Error("Impossible de confirmer l'enregistrement. Les pièces jointes sont conservées.");
+              throw new Error(t().vaultErrors.cannotConfirmSave);
             }
           }
         }
@@ -286,7 +281,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
             setEntries((current) => current.filter((entry) => entry.id !== edited.id));
           }
         } catch (e) {
-          warnings.push(`L'ancienne copie n'a pas pu être supprimée. ${errorMessage(e)}`);
+          warnings.push(t().vaultErrors.oldCopyNotDeleted(errorMessage(e)));
         }
         try {
           const listing = await reload();
@@ -295,9 +290,9 @@ export function VaultProvider({ children }: { children: ReactNode }) {
             for (const id of dropped) if (!referenced.has(id)) await vault.deleteAttachment(id);
           }
         } catch (e) {
-          warnings.push(`Impossible d'actualiser complètement le coffre. ${errorMessage(e)}`);
+          warnings.push(t().vaultErrors.refreshIncomplete(errorMessage(e)));
         }
-        if (warnings.length) setError(`Enregistrement confirmé. ${warnings.join(" ")}`);
+        if (warnings.length) setError(t().vaultErrors.saveConfirmed(warnings.join(" ")));
         return saved;
       }),
     [entries, run, reload, writable],
@@ -310,7 +305,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         const key = classificationKey(fields.name);
         if (fresh.projects.some(({ project }) => project.name_key === key)) {
           setProjects(fresh.projects);
-          throw new Error("Un projet porte déjà ce nom.");
+          throw new Error(t().vaultErrors.projectNameTaken);
         }
         const now = new Date().toISOString();
         const project: vault.Project = {
@@ -342,7 +337,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         const target = fresh.projects.find((entry) => entry.project.name_key === key);
         if (target && target.id !== id) {
           await reload();
-          throw new Error("Ce projet a changé. Vérifiez son contenu avant de réessayer.");
+          throw new Error(t().vaultErrors.projectChanged);
         }
         try {
           for (const entry of fresh.entries) {
@@ -356,9 +351,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
           if (error instanceof vault.LockedError) throw error;
           await reload();
           if (detached > 0) {
-            throw new Error(
-              `Éléments déplacés dans « Sans projet » : ${detached}. Réessayez pour terminer. ${errorMessage(error)}`,
-            );
+            throw new Error(t().vaultErrors.itemsDetached(detached, errorMessage(error)));
           }
           throw error;
         }
@@ -367,7 +360,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
           remaining.projects.some(({ project }) => project.name_key === key) ||
           remaining.entries.some(({ item }) => classificationKey(item.project ?? "") === key)
         ) {
-          throw new Error("Le projet a changé pendant la suppression. Vérifiez son contenu avant de réessayer.");
+          throw new Error(t().vaultErrors.projectChangedDuringDelete);
         }
       } catch (error) {
         if (error instanceof vault.LockedError) {
@@ -383,12 +376,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     async (name: string, newName: string, id?: string) => {
       const nextName = newName.trim();
       const nextKey = classificationKey(nextName);
-      if (!nextName) throw new Error("Saisissez le nom du projet.");
+      if (!nextName) throw new Error(t().common.projectNameRequired);
       try {
         const fresh = await writable();
         const pending = readProjectRename(name);
         if (pending && pending.destination !== nextName) {
-          throw new Error("Reprenez d’abord le renommage en cours ou oubliez sa reprise.");
+          throw new Error(t().vaultErrors.resumeRenameFirst);
         }
         const rename = pending ?? newProjectRename(fresh.entries, name, nextName, id);
         let start: ReturnType<typeof inspectProjectRename>;
@@ -434,7 +427,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
           verified = await reload();
         } catch (error) {
           if (error instanceof vault.LockedError) throw error;
-          throw new ProjectRenameUnverified(`Impossible de vérifier l’état du renommage. ${errorMessage(error)}`);
+          throw new ProjectRenameUnverified(t().vaultErrors.renameUnverified(errorMessage(error)));
         }
         const result = inspectProjectRename(verified, name, rename);
         if (!result.done) {
@@ -442,17 +435,15 @@ export function VaultProvider({ children }: { children: ReactNode }) {
           rename.projectMoved = result.projectAtDestination;
           rememberProjectRename(name, rename);
           if (writeError instanceof vault.ConflictError) {
-            throw new Error(
-              "Une modification simultanée a interrompu le renommage. Vérifiez le projet avant de reprendre.",
-            );
+            throw new Error(t().vaultErrors.renameInterrupted);
           }
-          throw writeError ?? new Error("Le renommage est incomplet. Vérifiez le projet avant de reprendre.");
+          throw writeError ?? new Error(t().vaultErrors.renameIncomplete);
         }
         if (pending || !start.done) {
           try {
             forgetProjectRename(name);
           } catch (error) {
-            setError(`Projet renommé. ${errorMessage(error)}`);
+            setError(t().vaultErrors.projectRenamed(errorMessage(error)));
           }
         }
       } catch (error) {

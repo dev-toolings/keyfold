@@ -25,6 +25,23 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
 - Tag-triggered release workflow for binary archives, checksums and container images.
 - `kf move` files items under a project and an environment without touching
   their values, and creates a missing project as the web UI does.
+- `kf ssh-agent` serves the SSH key items allowed for the agent to `ssh`, with
+  no key file on disk. Keys are read on each request, so `kf lock` stops it.
+  `-add`, `-remove` and `-list` choose which keys it serves.
+- `kf git-credential` is a git credential helper: `get` answers from the one
+  login or token item whose address matches; `store` and `erase` change nothing.
+- `kf proxy` forwards requests to the upstreams declared in `proxy.json` and
+  adds the vault credential on the way out. The calling program holds a
+  throwaway token only. `kf proxy -- cmd` runs a command with the local
+  addresses and that token in its environment.
+- The web UI is available in English and French. It follows the browser
+  language (French when it comes first, else English) and Settings changes it
+  without a reload.
+- `docs/agents.md` shows how to register `kf mcp` in Claude Code, Codex and
+  Grok Build (formerly Cursor), and `docs/threat-model.md` says what each actor
+  can and cannot do.
+- Fuzz targets for the four import formats, the `kf://` reference parser and
+  the env file parser, run by `make fuzz`.
 
 ### Changed
 
@@ -50,6 +67,10 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
   `keyfold-server` and `kf`. The API client of the Go clients is in
   `internal/client`, the MCP server `kf mcp` runs in `internal/mcp`.
 - Daily systemd backup timer with local rotation, keeping up to 14 archives by default.
+- The README is one screen of pitch, quickstart and install. The reference
+  moved to one file per topic under `docs/`, which release archives now carry.
+- The Go binaries are built with `-trimpath`, so a build no longer depends on
+  its directory, and CI builds `kf` from two directories and compares them.
 
 ### Security
 

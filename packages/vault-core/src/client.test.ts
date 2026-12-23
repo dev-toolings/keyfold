@@ -32,7 +32,7 @@ test.each([
       { error: "X-Install-Token is required and must match the install token in the server log" },
       { status: 403 },
     ),
-    message: "Jeton d'installation manquant ou incorrect. Il figure dans le journal du serveur au premier démarrage.",
+    message: "Install token missing or wrong. The server log shows it at the first start.",
     isTokenError: true,
   },
   {
@@ -47,7 +47,7 @@ test.each([
       status: 403,
       headers: { "Content-Type": "text/plain; charset=utf-8" },
     }),
-    message: "erreur serveur 403",
+    message: "server error 403",
     isTokenError: false,
   },
 ])("vault creation handles $name", async ({ response, message, isTokenError }) => {
@@ -80,7 +80,7 @@ test("unlock retries a wrong password with the identity already downloaded using
     .mockResolvedValueOnce(Response.json([]));
   try {
     const client = new VaultClient();
-    await expect(client.unlock("wrong-password", "123456")).rejects.toThrow("Mot de passe incorrect.");
+    await expect(client.unlock("wrong-password", "123456")).rejects.toThrow("Wrong password.");
     expect(client.isUnlocked()).toBe(false);
     expect(client.hasDownloadedIdentity()).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -239,7 +239,7 @@ test("a renamed project is rewritten in place under its ETag", async () => {
     updated_at: "2026-01-01T00:00:00Z",
   };
   const renamed: Project = { ...project, name: "Fake-Project", updated_at: "2026-01-02T00:00:00Z" };
-  await expect(new VaultClient().saveProject({ id: "0a", project }, renamed)).rejects.toThrow("Rechargez le coffre");
+  await expect(new VaultClient().saveProject({ id: "0a", project }, renamed)).rejects.toThrow("Reload the vault");
 
   const identity = await generateX25519Identity();
   const recipient = await identityToRecipient(identity);

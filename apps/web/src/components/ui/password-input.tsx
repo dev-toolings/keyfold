@@ -3,6 +3,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { type ComponentProps, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/i18n";
 
 type PasswordInputProps = Omit<ComponentProps<typeof Input>, "type"> & {
   id: string;
@@ -11,6 +12,7 @@ type PasswordInputProps = Omit<ComponentProps<typeof Input>, "type"> & {
 };
 
 export function PasswordInput({ id, label, disabled, className, variant = "default", ...props }: PasswordInputProps) {
+  const t = useT();
   const [shown, setShown] = useState(false);
   const Icon = shown ? EyeOff : Eye;
   const compact = variant === "compact";
@@ -35,7 +37,7 @@ export function PasswordInput({ id, label, disabled, className, variant = "defau
         variant="ghost"
         size={compact ? "icon-xs" : "icon-sm"}
         disabled={disabled}
-        aria-label={`${shown ? "Masquer" : "Afficher"} ${label}`}
+        aria-label={shown ? t.common.hideSecret(label) : t.common.showSecret(label)}
         aria-controls={id}
         onClick={() => setShown((visible) => !visible)}
         className={

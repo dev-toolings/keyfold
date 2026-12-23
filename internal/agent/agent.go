@@ -133,6 +133,42 @@ func Listen(server string) (net.Listener, error) {
 	return l, nil
 }
 
+// ErrSocketInUse means a live process already answers on the socket.
+var ErrSocketInUse = errors.New("a running process already answers on this socket")
+
+// SiblingPath returns the path of another socket for server, in the directory
+// of its agent socket: <prefix>-<key>.sock, with the key of SocketPath.
+func SiblingPath(server, prefix string) string {
+	return filepath.Join(filepath.Dir(SocketPath(server)), prefix+"-"+serverKey(server)+".sock")
+}
+
+// ListenAt creates the socket (0600) at path, under the directory rules of
+// Listen. With create, the directory is made or set to 0700 as Listen does;
+// without it, the directory must already comply: a path the user chose is
+// checked, never changed. A stale socket file is replaced; one where a
+// process answers is left alone and ListenAt returns ErrSocketInUse.
+func ListenAt(path string, create bool) (net.Listener, error) {
+	dir, err := ownDir(filepath.Dir(path), create)
+	if err != nil {
+		return nil, err
+	}
+	path = filepath.Join(dir, filepath.Base(path))
+	if c, err := net.DialTimeout("unix", path, 5*time.Second); err == nil {
+		c.Close()
+		return nil, ErrSocketInUse
+	}
+	os.Remove(path) // stale socket from a process that did not exit cleanly
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		l.Close()
+		return nil, err
+	}
+	return l, nil
+}
+
 // Serve answers "identity" and "lock" requests until the TTL ends or a lock
 // request arrives. Closing the listener removes the socket file.
 func Serve(l net.Listener, identity string, ttl time.Duration) {

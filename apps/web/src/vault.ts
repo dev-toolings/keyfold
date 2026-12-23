@@ -12,6 +12,7 @@ import {
   type VaultSession,
 } from "@keyfold/vault-core";
 
+import { t } from "@/i18n";
 import { clearSession, loadSession, saveSession } from "@/lib/session-store";
 
 export * from "@keyfold/vault-core";
@@ -43,7 +44,7 @@ class WebVaultClient extends VaultClient {
       return await new Promise<string | null>((resolve, reject) => {
         worker.onmessage = ({ data }: MessageEvent<string | null>) => resolve(data);
         worker.onerror = worker.onmessageerror = () => {
-          reject(new Error("Le déchiffrement du coffre a échoué. Réessayez."));
+          reject(new Error(t().common.decryptFailed));
         };
         worker.postMessage({ wrappedIdentity, password });
       });

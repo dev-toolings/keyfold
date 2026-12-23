@@ -270,7 +270,7 @@ const security: DocPage = {
 
 const cli: DocPage = {
   key: "cli",
-  updated: "2026-11-26",
+  updated: "2026-12-23",
   content: {
     en: {
       slug: "cli",
@@ -354,6 +354,18 @@ const cli: DocPage = {
                   [
                     "`kf rekey`",
                     "Converts a vault made before hybrid keys to a hybrid post-quantum key. Run it again to resume after an interruption, then `kf unlock` on every device.",
+                  ],
+                  [
+                    "`kf ssh-agent [-socket PATH]`",
+                    "Serves the SSH keys you allowed on a Unix socket, so `ssh` signs with a key kept in the vault. Keys are read on each request: `kf lock` stops it. `-add <name>`, `-remove <name>` and `-list` choose which SSH key items it serves.",
+                  ],
+                  [
+                    "`kf git-credential get|store|erase`",
+                    "Git credential helper. `get` answers from the one login or token item whose address has the scheme and host git asks for. `store` and `erase` change nothing.",
+                  ],
+                  [
+                    "`kf proxy [-listen 127.0.0.1:0] [-- cmd]`",
+                    "Forwards requests to the upstreams you declared in `proxy.json` and adds the vault credential on the way out. The calling program holds a throwaway token only.",
                   ],
                 ],
               },
@@ -470,6 +482,18 @@ const cli: DocPage = {
                   [
                     "`kf rekey`",
                     "Convertit un coffre créé avant les clés hybrides vers une clé hybride post-quantique. Relancez-la pour reprendre après une interruption, puis `kf unlock` sur chaque appareil.",
+                  ],
+                  [
+                    "`kf ssh-agent [-socket PATH]`",
+                    "Sert sur un socket Unix les clés SSH que vous avez autorisées : `ssh` signe avec une clé gardée dans le coffre. Les clés sont lues à chaque requête : `kf lock` l'arrête. `-add <nom>`, `-remove <nom>` et `-list` choisissent les clés SSH servies.",
+                  ],
+                  [
+                    "`kf git-credential get|store|erase`",
+                    "Assistant d'identifiants pour git. `get` répond avec le seul identifiant ou jeton dont l'adresse a le schéma et l'hôte demandés par git. `store` et `erase` ne modifient rien.",
+                  ],
+                  [
+                    "`kf proxy [-listen 127.0.0.1:0] [-- cmd]`",
+                    "Transmet les requêtes vers les services déclarés dans `proxy.json` et ajoute l'identifiant du coffre à la sortie. Le programme appelant ne détient qu'un jeton jetable.",
                   ],
                 ],
               },
@@ -688,7 +712,7 @@ const mcp: DocPage = {
 
 const selfHosting: DocPage = {
   key: "self-hosting",
-  updated: "2026-11-26",
+  updated: "2026-12-23",
   content: {
     en: {
       slug: "self-hosting",
@@ -847,7 +871,7 @@ const selfHosting: DocPage = {
             },
             { code: 'keyfold-server -data "$backup_dir/new" -restore "$backup_dir/vault.tar"' },
             {
-              p: "Start the restored copy on a separate loopback port. Unlock the isolated copy with the original master password and authenticator. Run `kf verify` on that copy and compare the record count with an independent inventory. Exit 3 means the check is incomplete. Shut down the drill and remove the restored copy when done. The full README procedure is at https://github.com/dev-toolings/keyfold/blob/main/README.md#restore-drill",
+              p: "Start the restored copy on a separate loopback port. Unlock the isolated copy with the original master password and authenticator. Run `kf verify` on that copy and compare the record count with an independent inventory. Exit 3 means the check is incomplete. Shut down the drill and remove the restored copy when done. The full procedure is at https://github.com/dev-toolings/keyfold/blob/main/docs/backup.md#restore-drill",
             },
           ],
         },
@@ -1040,7 +1064,7 @@ const selfHosting: DocPage = {
             },
             { code: 'keyfold-server -data "$backup_dir/new" -restore "$backup_dir/vault.tar"' },
             {
-              p: "Démarrez la copie restaurée sur un autre port en boucle locale. Déverrouillez la copie isolée avec le mot de passe principal et l’application d’authentification d’origine. Lancez `kf verify` sur cette copie et comparez le nombre de fiches à un inventaire indépendant. Le code de sortie 3 indique une vérification incomplète. Arrêtez le serveur de test et supprimez la copie restaurée à la fin. La procédure complète du README est à l'adresse https://github.com/dev-toolings/keyfold/blob/main/README.md#restore-drill",
+              p: "Démarrez la copie restaurée sur un autre port en boucle locale. Déverrouillez la copie isolée avec le mot de passe principal et l’application d’authentification d’origine. Lancez `kf verify` sur cette copie et comparez le nombre de fiches à un inventaire indépendant. Le code de sortie 3 indique une vérification incomplète. Arrêtez le serveur de test et supprimez la copie restaurée à la fin. La procédure complète est à l'adresse https://github.com/dev-toolings/keyfold/blob/main/docs/backup.md#restore-drill",
             },
           ],
         },

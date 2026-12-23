@@ -5,7 +5,8 @@ import { Badge } from "@/components/reui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
-import { errorMessage, FILTER_LABELS, formatNumber, formatRelative, formatSize, plural } from "@/lib/labels";
+import { useT } from "@/i18n";
+import { errorMessage, formatNumber, formatRelative, formatSize } from "@/lib/labels";
 import {
   FILTERS,
   type Filter,
@@ -20,17 +21,16 @@ import {
 } from "@/vault";
 import { useVault } from "@/vault-context";
 
-/** What each indicator checks, as kf.vaultHealth (MCP) documents it. */
-const RULES: Record<Filter, string> = {
-  stale: `Non modifiés depuis plus de ${STALE_DAYS} jours`,
-  reused: "Même secret qu'un autre élément",
-  short: `Mots de passe de moins de ${SHORT_LENGTH} caractères`,
-  weak: `Force estimée sous ${WEAK_BITS} bits`,
-  no2fa: "Sites sans secret de double authentification",
-};
-
 export function HealthPage() {
+  const t = useT();
   const { unreadable, flags } = useVault();
+  const rules: Record<Filter, string> = {
+    stale: t.health.rules.stale(STALE_DAYS),
+    reused: t.health.rules.reused,
+    short: t.health.rules.short(SHORT_LENGTH),
+    weak: t.health.rules.weak(WEAK_BITS),
+    no2fa: t.health.rules.no2fa,
+  };
   const [server, setServer] = useState<ServerHealth | null>(null);
   const [inventory, setInventory] = useState<{ listing: Listing | null; files: string[] | null } | null>(null);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
@@ -79,15 +79,15 @@ export function HealthPage() {
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight">État du système</h2>
+          <h2 className="text-xl font-semibold tracking-tight">{t.pages.health.title}</h2>
           <p className="text-sm text-muted-foreground">
-            Serveur, données chiffrées et indicateurs du coffre.
-            {checkedAt && ` Dernière réponse du serveur ${formatRelative(checkedAt.toISOString(), new Date())}.`}
+            {t.health.subtitle}
+            {checkedAt && ` ${t.health.lastAnswer(formatRelative(checkedAt.toISOString(), new Date()))}`}
           </p>
         </div>
         <Button size="sm" variant="outline" onClick={check} disabled={busy}>
           {busy ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
-          Revérifier
+          {t.health.recheck}
         </Button>
       </div>
 
@@ -96,7 +96,7 @@ export function HealthPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-destructive">
               <TriangleExclamationPoint className="size-4" />
-              Serveur injoignable ou en erreur
+              {t.health.serverError}
             </CardTitle>
             <CardDescription>{error}</CardDescription>
           </CardHeader>
@@ -108,20 +108,18 @@ export function HealthPage() {
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <TriangleExclamationPoint className="size-4" aria-hidden="true" />
-              {plural(unreadableItems.length, "élément illisible", "éléments illisibles")}
+              {t.health.unreadableItems(unreadableItems.length)}
             </CardTitle>
             <CardDescription>
-              <code className="font-mono break-all">{unreadableItems.map((id) => `items/${id}.age`).join(", ")}</code>.
-              Fichier abîmé, ou format plus récent que cette application. Mettez d'abord Keyfold à jour : un format plus
-              récent redevient lisible. Sinon, restaurez une sauvegarde. Supprimer le fichier sur le serveur efface
-              l'élément pour de bon. En attendant, le coffre est en lecture seule.
+              <code className="font-mono break-all">{unreadableItems.map((id) => `items/${id}.age`).join(", ")}</code>.{" "}
+              {t.health.unreadableText}
             </CardDescription>
           </CardHeader>
         </Card>
       )}
 
       <section className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium">Serveur</h3>
+        <h3 className="text-sm font-medium">{t.health.server}</h3>
         {!server && !error ? (
           <div className="grid gap-3 md:grid-cols-3">
             {[0, 1, 2, 3, 4, 5].map((i) => (
@@ -132,76 +130,74 @@ export function HealthPage() {
           server && (
             <div className="grid gap-3 md:grid-cols-3">
               <Kpi
-                label="Serveur"
+                label={t.health.server}
                 value={`API ${server.api}`}
                 ok
-                helper={`En ligne, démarré ${formatRelative(new Date(Date.now() - server.uptime_seconds * 1000).toISOString(), new Date())}`}
+                helper={t.health.online(
+                  formatRelative(new Date(Date.now() - server.uptime_seconds * 1000).toISOString(), new Date()),
+                )}
               />
               <Kpi
-                label="Fichiers chiffrés du coffre"
+                label={t.health.encryptedFiles}
                 value={formatNumber(server.items)}
                 ok={Boolean(listing && server.items === decryptedCount)}
                 helper={
                   listing
                     ? unreadableItems.length > 0
-                      ? `${formatNumber(decryptedCount)} déchiffrés ici, ${plural(unreadableItems.length, "illisible", "illisibles")}. Le détail est en haut de cette page.`
+                      ? t.health.decryptedWithUnreadable(decryptedCount, unreadableItems.length)
                       : server.items === decryptedCount
-                        ? `${plural(listing.entries.length, "élément", "éléments")} et ${plural(listing.projects.length, "fiche projet", "fiches projet")} déchiffrés dans ce navigateur`
-                        : "Le total du serveur diffère de l'inventaire. Revérifiez."
+                        ? t.health.decryptedHere(listing.entries.length, listing.projects.length)
+                        : t.health.totalDiffers
                     : busy
-                      ? "Lecture de l'inventaire en cours…"
-                      : "Impossible de lire l'inventaire des éléments. Revérifiez."
+                      ? t.health.readingInventory
+                      : t.health.inventoryUnreadable
                 }
               />
               <Kpi
-                label="Pièces jointes"
+                label={t.common.attachments}
                 value={formatNumber(server.blobs)}
                 ok={Boolean(complete && missing === 0 && unreferenced === 0)}
                 helper={
                   <>
-                    {formatSize(server.blob_bytes)} au total, {formatSize(server.max_blob)} au plus par fichier.{" "}
+                    {t.health.attachmentSizes(formatSize(server.blob_bytes), formatSize(server.max_blob))}{" "}
                     {busy
-                      ? "Vérification en cours…"
+                      ? t.health.checking
                       : !complete
-                        ? "Vérification incomplète. Les inventaires doivent être lisibles et correspondre aux totaux du serveur."
+                        ? t.health.checkIncomplete
                         : missing || unreferenced
-                          ? `${plural(missing, "pièce jointe manquante", "pièces jointes manquantes")}, ${plural(unreferenced, "fichier sans référence", "fichiers sans référence")}.`
-                          : "Toutes les pièces jointes référencées sont présentes. Le contenu est vérifié au téléchargement."}
+                          ? t.health.attachmentGaps(missing, unreferenced)
+                          : t.health.attachmentsOk}
                   </>
                 }
               />
               <Kpi
-                label="Espace disque libre"
+                label={t.health.freeSpace}
                 value={formatSize(server.free_bytes)}
                 ok={server.free_bytes > server.max_blob}
-                helper={
-                  server.free_bytes > server.max_blob
-                    ? "Sur le disque du répertoire de données"
-                    : "Moins que la taille maximale d'une pièce jointe"
-                }
+                helper={server.free_bytes > server.max_blob ? t.health.onDataDisk : t.health.lessThanMaxBlob}
               />
               <Kpi
-                label="Double authentification"
-                value={server.totp ? "Active" : "Inactive"}
+                label={t.common.twoFactor}
+                value={server.totp ? t.common.on : t.common.off}
                 ok={server.totp}
                 helper={
                   server.totp ? (
-                    "Un code est demandé pour télécharger l'identité"
+                    t.health.codeRequired
                   ) : (
                     <>
-                      L'identité chiffrée se télécharge sans code.{" "}
+                      {t.health.noCode}{" "}
                       <Link to="/personal/settings" className="underline">
-                        L'activer
+                        {t.health.enableIt}
                       </Link>
                     </>
                   )
                 }
               />
               <Kpi
-                label="Sessions ouvertes"
+                label={t.health.sessions}
                 value={formatNumber(server.sessions)}
                 ok
-                helper="Navigateurs et CLI déverrouillés, celle-ci comprise"
+                helper={t.health.sessionsHelper}
               />
             </div>
           )
@@ -209,22 +205,18 @@ export function HealthPage() {
       </section>
 
       <section className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium">Indicateurs du coffre</h3>
+        <h3 className="text-sm font-medium">{t.health.indicators}</h3>
         {unreadable.length > 0 && (
-          <p className="text-sm text-muted-foreground">
-            Calculés sur les éléments lisibles seulement :{" "}
-            {plural(unreadable.length, "élément illisible n'est pas compté", "éléments illisibles ne sont pas comptés")}
-            .
-          </p>
+          <p className="text-sm text-muted-foreground">{t.health.readableOnly(unreadable.length)}</p>
         )}
         <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-5">
           {FILTERS.map((f) => (
             <Link key={f} to={`/personal/vault?filter=${f}`} className="rounded-xl outline-none focus-visible:ring-2">
               <Kpi
-                label={FILTER_LABELS[f]}
+                label={t.filters[f]}
                 value={formatNumber(flags[f].size)}
                 ok={flags[f].size === 0}
-                helper={RULES[f]}
+                helper={rules[f]}
               />
             </Link>
           ))}
@@ -235,6 +227,7 @@ export function HealthPage() {
 }
 
 function Kpi({ label, value, helper, ok }: { label: string; value: string; helper: ReactNode; ok: boolean }) {
+  const t = useT();
   return (
     <Card className="h-full gap-2 py-4">
       <CardHeader className="px-4">
@@ -248,7 +241,8 @@ function Kpi({ label, value, helper, ok }: { label: string; value: string; helpe
               </Badge>
             ) : (
               <Badge variant="warning-light" size="sm">
-                <TriangleExclamationPoint />À voir
+                <TriangleExclamationPoint />
+                {t.health.toCheck}
               </Badge>
             )}
           </span>

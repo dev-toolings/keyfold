@@ -23,6 +23,7 @@ import {
   type ProjectEntry,
   upgrade,
 } from "./item";
+import { messages } from "./messages";
 
 /** Thrown when the session is gone (lock, expiry). */
 export class LockedError extends Error {}
@@ -58,9 +59,7 @@ export function selectSaveTarget(
     if (holder.item.name !== name) continue;
     const entry = entries.find((e) => e.id === holder.id);
     if (!entry) {
-      throw new ConflictError(
-        "Un élément portant ce nom a été ajouté ou renommé ailleurs entre-temps : rechargez la page et recommencez.",
-      );
+      throw new ConflictError(messages().nameTaken);
     }
     if (!target || entry.id === editedId) target = entry;
   }
@@ -174,47 +173,43 @@ export class VaultClient {
     const res = await fetch(this.baseURL + path, { method, headers, body });
     if (res.status === 401 && identity !== null) {
       if (this.identity === identity) this.setSession(null);
-      throw new LockedError("session expirée");
+      throw new LockedError(messages().sessionExpired);
     }
     if (res.status === 404 && path === "/api/v1/status") {
       // A server started before the API moved under /api/v1 answers 404 here.
-      throw new Error("Le serveur du coffre ne connaît pas cette version de l'API. Relancez-le (make dev).");
+      throw new Error(messages().apiVersionUnknown);
     }
     if (res.status === 412) {
-      throw new ConflictError("Cet élément a été modifié ailleurs entre-temps : rechargez la page et recommencez.");
+      throw new ConflictError(messages().itemChangedElsewhere);
     }
     if (res.status === 413) {
-      throw new Error("Pièce jointe trop volumineuse pour ce serveur (option -max-blob).");
+      throw new Error(messages().attachmentTooLarge);
     }
     if (res.status === 429) {
-      throw new Error("Trop de codes incorrects : réessayez dans 15 minutes.");
+      throw new Error(messages().tooManyCodes);
     }
     if (!res.ok) {
       const e = (await res.json().catch(() => ({}))) as { error?: string };
       if (res.status === 403 && path === "/api/v1/init" && e.error?.includes("X-Install-Token")) {
-        throw new InstallTokenError(
-          "Jeton d'installation manquant ou incorrect. Il figure dans le journal du serveur au premier démarrage.",
-        );
+        throw new InstallTokenError(messages().installTokenRefused);
       }
       if (path.startsWith("/api/v1/setup/")) {
-        if (e.error === "wrong code") throw new Error("Code incorrect.");
+        if (e.error === "wrong code") throw new Error(messages().wrongCode);
         if (e.error === "no valid code, ask for a new one") {
-          throw new Error("Ce code n'est plus valable : demandez-en un nouveau.");
+          throw new Error(messages().codeNoLongerValid);
         }
       }
       if (res.status === 403 && path === "/api/v1/init" && e.error?.includes("owner email")) {
         this.setupToken = null;
-        throw new InstallTokenError("La vérification par email a expiré : demandez un nouveau code.");
+        throw new InstallTokenError(messages().emailCheckExpired);
       }
       if (res.status === 403 && e.error === "wrong owner email") {
-        throw new Error("Email incorrect.");
+        throw new Error(messages().wrongEmail);
       }
       if (res.status === 403 && e.error?.includes("TOTP")) {
-        throw new Error(
-          e.error === "TOTP code required" ? "Code de double authentification requis." : "Code incorrect.",
-        );
+        throw new Error(e.error === "TOTP code required" ? messages().totpCodeRequired : messages().wrongCode);
       }
-      throw new Error(e.error ?? `erreur serveur ${res.status}`);
+      throw new Error(e.error ?? messages().serverError(res.status));
     }
     return res;
   }
@@ -258,7 +253,7 @@ export class VaultClient {
   /** First run: creates the identity, uploads it wrapped, then unlocks. */
   async create(password: string, installToken?: string): Promise<void> {
     if ([...password].length < MIN_MASTER_PASSWORD_LENGTH) {
-      throw new Error(`Le mot de passe principal doit faire au moins ${MIN_MASTER_PASSWORD_LENGTH} caractères.`);
+      throw new Error(messages().masterPasswordTooShort(MIN_MASTER_PASSWORD_LENGTH));
     }
     const id = await generateHybridIdentity();
     const wrapped = await wrapIdentity(id, password);
@@ -298,10 +293,10 @@ export class VaultClient {
     const r = this.downloaded;
     const id = await this.unwrapIdentityForUnlock(r.identity, password);
     if (id === null) {
-      throw new Error("Mot de passe incorrect.");
+      throw new Error(messages().wrongPassword);
     }
     if ((await identityToRecipient(id)) !== r.recipient) {
-      throw new Error("L'identité ne correspond pas au coffre.");
+      throw new Error(messages().identityMismatch);
     }
     const ch = await this.api<{ id: string; ciphertext: string }>("POST", "/api/v1/challenge");
     const answer = await decrypt(fromBase64(ch.ciphertext), id);
@@ -321,18 +316,18 @@ export class VaultClient {
    */
   async changePassword(current: string, next: string, code?: string): Promise<void> {
     if ([...next].length < MIN_MASTER_PASSWORD_LENGTH) {
-      throw new Error(`Le nouveau mot de passe doit faire au moins ${MIN_MASTER_PASSWORD_LENGTH} caractères.`);
+      throw new Error(messages().newPasswordTooShort(MIN_MASTER_PASSWORD_LENGTH));
     }
     const r = await this.api<Wrapped>("GET", "/api/v1/identity");
     let id: string;
     try {
       id = await unwrapIdentity(fromBase64(r.identity), current);
     } catch {
-      throw new Error("Mot de passe actuel incorrect.");
+      throw new Error(messages().wrongCurrentPassword);
     }
     const wrapped = await wrapIdentity(id, next);
     if ((await identityToRecipient(await unwrapIdentity(wrapped, next))) !== r.recipient) {
-      throw new Error("Le nouveau fichier d'identité ne correspond pas au coffre : rien n'a été changé.");
+      throw new Error(messages().newIdentityMismatch);
     }
     await this.api("PUT", "/api/v1/identity", { identity: toBase64(wrapped), code: code ?? "" });
   }
@@ -375,8 +370,8 @@ export class VaultClient {
   async prepareItemSave(entry: Entry | null, item: Item): Promise<PreparedItemSave> {
     const identity = this.identity;
     const recipient = this.recipient;
-    if (!identity || !recipient) throw new LockedError("session expirée");
-    if (entry && !entry.etag) throw new Error("Rechargez le coffre avant de modifier cet élément.");
+    if (!identity || !recipient) throw new LockedError(messages().sessionExpired);
+    if (entry && !entry.etag) throw new Error(messages().reloadBeforeItemChange);
     const id = entry?.id ?? randomId();
     const ciphertext = await encryptItem(item, recipient);
     const etag = await sha256Hex(ciphertext);
@@ -385,7 +380,7 @@ export class VaultClient {
       id,
       etag,
       write: async () => {
-        if (this.identity !== identity) throw new LockedError("session expirée");
+        if (this.identity !== identity) throw new LockedError(messages().sessionExpired);
         return this.storeRecord(id, ciphertext, headers);
       },
     };
@@ -393,21 +388,21 @@ export class VaultClient {
 
   /** Stores a project as its own encrypted record in the vault. */
   async createProject(project: Project): Promise<string> {
-    if (!isProject(project)) throw new Error("Fiche projet invalide.");
+    if (!isProject(project)) throw new Error(messages().invalidProject);
     const ct = await encryptBytes(new TextEncoder().encode(JSON.stringify(project)), this.recipient as string);
     return this.storeRecord(randomId(), ct);
   }
 
   /** Rewrites a project record as it was read: refused if the server copy changed since. */
   async saveProject(entry: ProjectEntry, project: Project): Promise<string> {
-    if (!entry.etag) throw new Error("Rechargez le coffre avant de modifier ce projet.");
-    if (!isProject(project)) throw new Error("Fiche projet invalide.");
+    if (!entry.etag) throw new Error(messages().reloadBeforeProjectChange);
+    if (!isProject(project)) throw new Error(messages().invalidProject);
     const ct = await encryptBytes(new TextEncoder().encode(JSON.stringify(project)), this.recipient as string);
     return this.storeRecord(entry.id, ct, { "If-Match": entry.etag });
   }
 
   async deleteProject(entry: ProjectEntry): Promise<void> {
-    if (!entry.etag) throw new Error("Rechargez le coffre avant de supprimer ce projet.");
+    if (!entry.etag) throw new Error(messages().reloadBeforeProjectDelete);
     await this.api("DELETE", `/api/v1/items/${entry.id}`, undefined, { "If-Match": entry.etag });
   }
 
@@ -536,7 +531,7 @@ export class VaultClient {
   async resolveDeposit(c: DepositConflict, choice: DepositChoice, entries: Entry[]): Promise<void> {
     const raw = await this.api<RawDeposit[]>("GET", "/api/v1/deposits");
     const d = raw.find((r) => r.keyId === c.keyId && r.id === c.id);
-    if (!d) throw new GoneDepositError("Ce dépôt n'existe plus : sa clé a été révoquée ou il a déjà été traité.");
+    if (!d) throw new GoneDepositError(messages().depositGone);
     const item = choice === "reject" ? null : await this.depositItem(d);
     const stamp = new Date().toISOString();
     if (choice === "replace" && item) {
@@ -589,7 +584,7 @@ export class VaultClient {
   async listAttachmentIds(): Promise<string[]> {
     const ids = await this.api<unknown>("GET", "/api/v1/blobs");
     if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string" && /^[0-9a-f]{32}$/.test(id))) {
-      throw new Error("L'inventaire des pièces jointes reçu du serveur est invalide.");
+      throw new Error(messages().invalidAttachmentList);
     }
     return ids;
   }
@@ -598,7 +593,7 @@ export class VaultClient {
   async downloadAttachment(ref: BlobRef): Promise<Uint8Array> {
     const res = await this.send("GET", `/api/v1/blobs/${ref.id}`);
     const data = await decrypt(new Uint8Array(await res.arrayBuffer()), this.identity as string);
-    if ((await sha256Hex(data)) !== ref.sha256) throw new Error(`La pièce jointe « ${ref.name} » est altérée.`);
+    if ((await sha256Hex(data)) !== ref.sha256) throw new Error(messages().attachmentAltered(ref.name));
     return data;
   }
 

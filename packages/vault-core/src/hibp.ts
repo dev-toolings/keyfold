@@ -2,6 +2,8 @@
 // (k-anonymity): only the first 5 hex characters of the value's SHA-1 leave
 // the device. Off unless the user turns it on.
 
+import { messages } from "./messages";
+
 export const HIBP_RANGE_URL = "https://api.pwnedpasswords.com/range/";
 
 /** Number of times value appears in known breaches; 0 when absent. */
@@ -14,7 +16,7 @@ export async function pwnedCount(value: string, fetchFn: typeof fetch = fetch): 
   const suffix = hex.slice(5);
   // Add-Padding makes every answer about the same size, so its length tells nothing.
   const res = await fetchFn(HIBP_RANGE_URL + prefix, { headers: { "Add-Padding": "true" } });
-  if (!res.ok) throw new Error(`Have I Been Pwned a répondu ${res.status}.`);
+  if (!res.ok) throw new Error(messages().hibpStatus(res.status));
   for (const line of (await res.text()).split("\n")) {
     const [s, n] = line.trim().split(":");
     if (s === suffix) return Number(n);

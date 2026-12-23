@@ -3,6 +3,8 @@ import { REPO_URL, SITE_URL } from "@/lib/site";
 
 export const PAGE_URL = { fr: `${SITE_URL}/`, en: `${SITE_URL}/en` };
 export const README_URL = `${REPO_URL}/blob/main/README.md`;
+// The reference left the README for one file per topic under docs/.
+export const DOCS_URL = `${REPO_URL}/blob/main/docs`;
 
 // Page titles end with a period; Markdown headings read better without it.
 export function heading(title: string): string {

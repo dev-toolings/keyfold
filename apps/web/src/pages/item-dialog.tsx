@@ -54,17 +54,16 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { useT } from "@/i18n";
 import {
   CLASSIFICATION_FIELDS,
-  CLASSIFICATION_LABELS,
   classificationKey,
   classificationValues,
-  ENVIRONMENT_LABELS,
   groupVaultProjects,
 } from "@/lib/classification";
 import { CLEAR_SECONDS, copySecret, copyText } from "@/lib/clipboard";
 import { itemFormSchema, OPTIONAL_VALUE_KINDS } from "@/lib/form-validation";
-import { FILTER_LABELS, formatDate, formatSize, KIND_ICONS, KIND_LABELS, plural, VALUE_LABELS } from "@/lib/labels";
+import { formatDate, formatSize, KIND_ICONS } from "@/lib/labels";
 import type { ItemDialogOutlet } from "@/pages/vault";
 import {
   ageDays,
@@ -91,6 +90,7 @@ import {
 import { type Draft, type ItemSaveState, toDraft, useVault } from "@/vault-context";
 
 export function ItemDialog() {
+  const t = useT();
   const { id } = useParams();
   const { entries, loading } = useVault();
   const navigate = useNavigate();
@@ -148,15 +148,15 @@ export function ItemDialog() {
           <ItemView key={entry.id} entry={entry} onEdit={() => setEditing(entry)} onDeleted={close} />
         ) : (
           <DialogHeader className="shrink-0 pr-10">
-            <DialogTitle>{loading ? "Chargement…" : "Élément introuvable"}</DialogTitle>
-            <DialogDescription>{loading ? "Lecture du coffre." : "Il a peut-être été supprimé."}</DialogDescription>
+            <DialogTitle>{loading ? t.common.loading : t.item.notFound}</DialogTitle>
+            <DialogDescription>{loading ? t.item.readingVault : t.item.maybeDeleted}</DialogDescription>
           </DialogHeader>
         )}
         <DialogClose asChild>
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Fermer"
+            aria-label={t.common.close}
             className="absolute top-[calc(0.5rem+env(safe-area-inset-top))] right-[calc(0.5rem+env(safe-area-inset-right))] pointer-coarse:size-11 sm:top-2 sm:right-2"
           >
             <X aria-hidden="true" />
@@ -184,6 +184,7 @@ function ItemHeader({
   description: string;
   item: Pick<Item, "kind" | "environment" | "project" | "folder" | "favorite">;
 }) {
+  const t = useT();
   const Icon = KIND_ICONS[item.kind];
   return (
     <DialogHeader className="shrink-0 pr-10">
@@ -194,7 +195,7 @@ function ItemHeader({
       <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span className="flex items-center gap-2">
           <Icon className="size-4" aria-hidden="true" />
-          {KIND_LABELS[item.kind]}
+          {t.kinds[item.kind]}
         </span>
         {item.environment && <EnvironmentBadge environment={item.environment} size="sm" />}
         {item.project && (
@@ -207,13 +208,14 @@ function ItemHeader({
             {item.folder}
           </span>
         )}
-        {item.favorite && <Star className="size-3.5 fill-current text-amber-500" aria-label="Favori" />}
+        {item.favorite && <Star className="size-3.5 fill-current text-amber-500" aria-label={t.common.favorite} />}
       </div>
     </DialogHeader>
   );
 }
 
 function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => void; onDeleted: () => void }) {
+  const t = useT();
   const { entries, flags, now, remove, save, download, error } = useVault();
   const { item } = entry;
   const classification = CLASSIFICATION_FIELDS.flatMap((field) => {
@@ -228,16 +230,16 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
       .map((e) => e.item.name) ?? [];
 
   const reasons: Record<Filter, string> = {
-    stale: `Non modifié depuis ${plural(ageDays(item.updated_at, now), "jour", "jours")} (plus de ${STALE_DAYS}).`,
-    reused: `Même valeur que : ${sharedWith.join(", ")}.`,
-    short: `${plural([...item.value].length, "caractère", "caractères")}, moins de ${SHORT_LENGTH}.`,
-    weak: `Force estimée : ${Math.round(strengthBits(item.value))} bits, moins de ${WEAK_BITS}.`,
-    no2fa: "Ce site a une adresse mais aucun secret de double authentification n'est enregistré.",
+    stale: t.item.reasons.stale(ageDays(item.updated_at, now), STALE_DAYS),
+    reused: t.item.reasons.reused(sharedWith.join(", ")),
+    short: t.item.reasons.short([...item.value].length, SHORT_LENGTH),
+    weak: t.item.reasons.weak(Math.round(strengthBits(item.value)), WEAK_BITS),
+    no2fa: t.item.reasons.no2fa,
   };
 
   return (
     <>
-      <ItemHeader title={item.name} description={`Modifié le ${formatDate(item.updated_at)}`} item={item} />
+      <ItemHeader title={item.name} description={t.item.modifiedOn(formatDate(item.updated_at))} item={item} />
 
       <div className="-m-1 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain p-1">
         {error && (
@@ -245,19 +247,19 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
             {error}
           </p>
         )}
-        {item.username && <CopyRow label="Identifiant" value={item.username} />}
+        {item.username && <CopyRow label={t.common.username} value={item.username} />}
         {(item.value || !OPTIONAL_VALUE_KINDS.includes(item.kind)) && (
-          <CopyRow label={VALUE_LABELS[item.kind]} value={item.value} secret />
+          <CopyRow label={t.valueLabels[item.kind]} value={item.value} secret />
         )}
         {item.totp && <TotpRow spec={item.totp} />}
 
         {(classification.length > 0 || item.environment) && (
           <section className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">Classement</h3>
+            <h3 className="text-sm font-medium">{t.item.classification}</h3>
             <dl className="grid gap-2 sm:grid-cols-2">
               {classification.map(({ field, values }) => (
                 <div key={field} className="min-w-0">
-                  <dt className="text-xs text-muted-foreground">{CLASSIFICATION_LABELS[field]}</dt>
+                  <dt className="text-xs text-muted-foreground">{t.classification[field]}</dt>
                   <dd className="flex flex-wrap gap-1 pt-1">
                     {values.map((value) => (
                       <Badge key={value} variant="secondary" className="max-w-full">
@@ -269,7 +271,7 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
               ))}
               {item.environment && (
                 <div>
-                  <dt className="text-xs text-muted-foreground">Environnement</dt>
+                  <dt className="text-xs text-muted-foreground">{t.common.environment}</dt>
                   <dd className="pt-1">
                     <EnvironmentBadge environment={item.environment} />
                   </dd>
@@ -281,7 +283,7 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
 
         {item.urls && item.urls.length > 0 && (
           <section className="flex flex-col gap-2">
-            <Label>{item.urls.length > 1 ? "Adresses" : "Adresse"}</Label>
+            <Label>{item.urls.length > 1 ? t.item.addresses : t.item.address}</Label>
             <ul className="flex flex-col gap-1 text-sm">
               {item.urls.map((u) => (
                 <li key={u} className="break-all">
@@ -310,20 +312,20 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
 
         {item.ssh_key && (
           <>
-            <CopyRow label="Clé publique SSH" value={item.ssh_key.public} />
-            {item.ssh_key.fingerprint && <CopyRow label="Empreinte" value={item.ssh_key.fingerprint} />}
-            <CopyRow label="Clé privée SSH" value={item.ssh_key.private} secret />
+            <CopyRow label={t.item.sshPublicKey} value={item.ssh_key.public} />
+            {item.ssh_key.fingerprint && <CopyRow label={t.item.fingerprint} value={item.ssh_key.fingerprint} />}
+            <CopyRow label={t.item.sshPrivateKey} value={item.ssh_key.private} secret />
           </>
         )}
 
         {active.length > 0 && (
           <section className="flex flex-col gap-2">
-            <Label>État</Label>
+            <Label>{t.common.status}</Label>
             <ul className="flex flex-col gap-2">
               {active.map((f) => (
                 <li key={f} className="flex items-start gap-2 text-sm">
                   <Badge variant={f === "reused" ? "destructive-light" : "warning-light"} size="sm" className="mt-0.5">
-                    {FILTER_LABELS[f]}
+                    {t.filters[f]}
                   </Badge>
                   <span className="min-w-0 wrap-anywhere text-muted-foreground">{reasons[f]}</span>
                 </li>
@@ -334,14 +336,14 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
 
         {item.note && (
           <section className="flex flex-col gap-2">
-            <Label>Note</Label>
+            <Label>{t.common.note}</Label>
             <p className="text-sm wrap-anywhere whitespace-pre-wrap">{item.note}</p>
           </section>
         )}
 
         {item.attachments && item.attachments.length > 0 && (
           <section className="flex flex-col gap-2">
-            <Label>Pièces jointes</Label>
+            <Label>{t.common.attachments}</Label>
             <ul className="flex flex-col gap-1">
               {item.attachments.map((a) => (
                 <li key={a.id} className="flex items-center gap-2 text-sm">
@@ -352,7 +354,7 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
                     variant="ghost"
                     size="icon-sm"
                     onClick={() => download(a)}
-                    aria-label={`Télécharger ${a.name}`}
+                    aria-label={t.item.download(a.name)}
                   >
                     <Download />
                   </Button>
@@ -364,16 +366,16 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
 
         {item.history && item.history.length > 0 && (
           <section className="flex flex-col gap-2">
-            <Label>Valeurs précédentes</Label>
+            <Label>{t.item.previousValues}</Label>
             <ul className="flex flex-col gap-1">
               {item.history.map((h) => (
                 <li key={`${h.changed_at}-${h.value}`} className="flex items-center gap-2 text-sm">
-                  <span className="flex-1 text-muted-foreground">Remplacée le {formatDate(h.changed_at)}</span>
+                  <span className="flex-1 text-muted-foreground">{t.item.replacedOn(formatDate(h.changed_at))}</span>
                   <Button
                     variant="ghost"
                     size="icon-sm"
                     onClick={() => copySecret(h.value)}
-                    aria-label="Copier cette valeur"
+                    aria-label={t.item.copyThisValue}
                   >
                     <Copy />
                   </Button>
@@ -383,7 +385,7 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
                     onClick={() => save(entry.id, { ...toDraft(item), value: h.value })}
                   >
                     <RotateCcw />
-                    Restaurer
+                    {t.item.restore}
                   </Button>
                 </li>
               ))}
@@ -393,11 +395,11 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
 
         <Separator />
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-          <dt className="text-muted-foreground">Type</dt>
-          <dd>{KIND_LABELS[item.kind]}</dd>
-          <dt className="text-muted-foreground">Créé le</dt>
+          <dt className="text-muted-foreground">{t.common.type}</dt>
+          <dd>{t.kinds[item.kind]}</dd>
+          <dt className="text-muted-foreground">{t.item.created}</dt>
           <dd>{formatDate(createdAt(item))}</dd>
-          <dt className="text-muted-foreground">Modifié le</dt>
+          <dt className="text-muted-foreground">{t.item.modified}</dt>
           <dd>{formatDate(item.updated_at)}</dd>
         </dl>
       </div>
@@ -407,32 +409,30 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
           <AlertDialogTrigger asChild>
             <Button variant="destructive" size="sm">
               <Trash />
-              Supprimer
+              {t.common.delete}
             </Button>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle className="wrap-anywhere">Supprimer « {item.name} » ?</AlertDialogTitle>
-              <AlertDialogDescription>
-                L'élément et ses pièces jointes sont effacés du coffre. Cette action ne peut pas être annulée.
-              </AlertDialogDescription>
+              <AlertDialogTitle className="wrap-anywhere">{t.item.deleteTitle(item.name)}</AlertDialogTitle>
+              <AlertDialogDescription>{t.item.deleteText}</AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Annuler</AlertDialogCancel>
+              <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 onClick={async () => {
                   if (await remove(entry.id)) onDeleted();
                 }}
               >
-                Supprimer
+                {t.common.delete}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
         <Button size="sm" onClick={onEdit}>
           <Pencil />
-          Modifier
+          {t.item.edit}
         </Button>
       </DialogFooter>
     </>
@@ -441,6 +441,7 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
 
 /** A labelled value with a copy button. A secret is masked until shown, and cleared from the clipboard later. */
 function CopyRow({ label, value, secret = false }: { label: string; value: string; secret?: boolean }) {
+  const t = useT();
   const [shown, setShown] = useState(!secret);
   const [copied, setCopied] = useState(false);
 
@@ -463,26 +464,23 @@ function CopyRow({ label, value, secret = false }: { label: string; value: strin
             variant="ghost"
             size="icon-sm"
             onClick={() => setShown(!shown)}
-            aria-label={shown ? `Masquer : ${label}` : `Afficher : ${label}`}
+            aria-label={shown ? t.item.hide(label) : t.item.show(label)}
           >
             {shown ? <EyeOff /> : <Eye />}
           </Button>
         )}
-        <Button variant="ghost" size="icon-sm" onClick={copy} aria-label={`Copier : ${label}`}>
+        <Button variant="ghost" size="icon-sm" onClick={copy} aria-label={t.item.copy(label)}>
           {copied ? <Check /> : <Copy />}
         </Button>
       </div>
-      {copied && (
-        <p className="text-xs text-muted-foreground">
-          Copié dans le presse-papiers{secret && `, effacé dans ${CLEAR_SECONDS} s`}.
-        </p>
-      )}
+      {copied && <p className="text-xs text-muted-foreground">{t.item.copied(secret ? CLEAR_SECONDS : null)}</p>}
     </section>
   );
 }
 
 /** The current TOTP code and the seconds it has left, refreshed every second. */
 function TotpRow({ spec }: { spec: string }) {
+  const t = useT();
   const [state, setState] = useState<{ code: string; remaining: number } | null>(null);
   const [invalid, setInvalid] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -504,21 +502,21 @@ function TotpRow({ spec }: { spec: string }) {
   if (invalid) {
     return (
       <section className="flex flex-col gap-2">
-        <Label>Double authentification</Label>
-        <p className="text-sm text-destructive">Le secret TOTP enregistré est invalide.</p>
+        <Label>{t.common.twoFactor}</Label>
+        <p className="text-sm text-destructive">{t.item.totpInvalid}</p>
       </section>
     );
   }
   return (
     <section className="flex flex-col gap-2">
-      <Label>Code de double authentification</Label>
+      <Label>{t.common.twoFactorCode}</Label>
       <div className="flex items-center gap-2 rounded-lg border bg-muted/40 p-1 pl-3">
         <code className="flex-1 font-mono text-lg tracking-[0.3em]">{state?.code ?? "······"}</code>
         <span className="text-xs text-muted-foreground tabular-nums">{state ? `${state.remaining} s` : ""}</span>
         <Button
           variant="ghost"
           size="icon-sm"
-          aria-label="Copier le code"
+          aria-label={t.item.copyCode}
           onClick={async () => {
             if (!state) return;
             await copySecret(state.code);
@@ -546,6 +544,7 @@ function ItemForm({
   onDone: (id: string) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const { entries, projects: projectEntries, save, createProject, attach, error } = useVault();
   const [initialDraft] = useState<Draft>(() => ({
     ...toDraft(entry?.item),
@@ -603,9 +602,7 @@ function ItemForm({
   };
   const validation = showFieldErrors ? itemFormSchema.safeParse(fields) : undefined;
   const fieldErrors = validation && !validation.success ? z.treeifyError(validation.error).properties : undefined;
-  const nameError =
-    fieldErrors?.name?.errors[0] ??
-    (crossProjectClash ? "Ce nom est déjà pris dans le coffre. Choisissez un autre nom." : undefined);
+  const nameError = fieldErrors?.name?.errors[0] ?? (crossProjectClash ? t.item.nameTaken : undefined);
   const valueError = fieldErrors?.value?.errors[0];
   const valueRequired = !OPTIONAL_VALUE_KINDS.includes(draft.kind);
 
@@ -695,21 +692,17 @@ function ItemForm({
 
   return (
     <form noValidate onSubmit={submit} className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
-      <ItemHeader
-        title={entry ? "Modifier l'élément" : "Nouvel élément"}
-        description="Tout est chiffré dans ce navigateur avant l'envoi."
-        item={draft}
-      />
+      <ItemHeader title={entry ? t.item.editTitle : t.common.newItem} description={t.item.formText} item={draft} />
       <fieldset
         className="-m-1 min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-py-1 p-1"
         disabled={busy || saveUnconfirmed}
       >
         <div className="grid gap-5 sm:grid-cols-2 sm:gap-6">
-          <section className="flex min-w-0 flex-col gap-4" aria-label="Contenu">
-            <h3 className="text-sm font-semibold">Contenu</h3>
+          <section className="flex min-w-0 flex-col gap-4" aria-label={t.item.content}>
+            <h3 className="text-sm font-semibold">{t.item.content}</h3>
             <div className="flex flex-col gap-2">
               <Label htmlFor="item-name" isRequired>
-                Nom
+                {t.common.name}
               </Label>
               <Input
                 id="item-name"
@@ -721,13 +714,11 @@ function ItemForm({
               />
               <FieldError id="item-name" error={nameError} />
               {clash && !crossProjectClash && (
-                <p className="text-xs wrap-anywhere text-muted-foreground">
-                  « {name} » existe déjà : l'enregistrement remplacera cet élément.
-                </p>
+                <p className="text-xs wrap-anywhere text-muted-foreground">{t.item.willReplace(name)}</p>
               )}
             </div>
             <div className="flex flex-col gap-2">
-              <Label htmlFor="item-kind">Type</Label>
+              <Label htmlFor="item-kind">{t.common.type}</Label>
               <Select value={draft.kind} onValueChange={(v) => set({ kind: v as Kind })}>
                 <SelectTrigger id="item-kind" className="w-full">
                   <SelectValue />
@@ -735,7 +726,7 @@ function ItemForm({
                 <SelectContent>
                   {KINDS.map((k) => (
                     <SelectItem key={k} value={k}>
-                      {KIND_LABELS[k]}
+                      {t.kinds[k]}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -744,7 +735,7 @@ function ItemForm({
 
             {draft.kind === "login" && (
               <div className="flex flex-col gap-2">
-                <Label htmlFor="item-username">Identifiant</Label>
+                <Label htmlFor="item-username">{t.common.username}</Label>
                 <Input
                   id="item-username"
                   autoComplete="off"
@@ -757,7 +748,7 @@ function ItemForm({
 
             <div className="flex flex-col gap-2">
               <Label htmlFor="item-value" isRequired={valueRequired}>
-                {VALUE_LABELS[draft.kind]}
+                {t.valueLabels[draft.kind]}
               </Label>
               {draft.kind === "note" ? (
                 <Textarea
@@ -789,7 +780,7 @@ function ItemForm({
                       variant="ghost"
                       size="icon-xs"
                       onClick={() => setShown(!shown)}
-                      aria-label={shown ? "Masquer la valeur" : "Afficher la valeur"}
+                      aria-label={shown ? t.item.hideValue : t.item.showValue}
                       className="absolute top-1/2 right-1.5 -translate-y-1/2"
                     >
                       {shown ? <EyeOff /> : <Eye />}
@@ -798,7 +789,7 @@ function ItemForm({
                   {GENERATED_KINDS.includes(draft.kind) && (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <Button type="button" variant="outline" size="icon" aria-label="Générer une valeur">
+                        <Button type="button" variant="outline" size="icon" aria-label={t.item.generate}>
                           <WandSparkles />
                         </Button>
                       </DropdownMenuTrigger>
@@ -813,7 +804,7 @@ function ItemForm({
                             setShown(true);
                           }}
                         >
-                          Mot de passe (24 caractères)
+                          {t.item.generatePassword}
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onSelect={() => {
@@ -821,7 +812,7 @@ function ItemForm({
                             setShown(true);
                           }}
                         >
-                          Phrase de passe (6 mots)
+                          {t.item.generatePassphrase}
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
@@ -831,9 +822,11 @@ function ItemForm({
               <FieldError id="item-value" error={valueError} />
               {(draft.kind === "login" || draft.kind === "ssh-passphrase") && draft.value && (
                 <p className="text-xs text-muted-foreground">
-                  {plural([...draft.value].length, "caractère", "caractères")}, force estimée{" "}
-                  {Math.round(strengthBits(draft.value))} bits
-                  {strengthBits(draft.value) < WEAK_BITS && ` : sera signalé comme faible (moins de ${WEAK_BITS})`}
+                  {t.item.strength(
+                    [...draft.value].length,
+                    Math.round(strengthBits(draft.value)),
+                    strengthBits(draft.value) < WEAK_BITS ? WEAK_BITS : null,
+                  )}
                 </p>
               )}
             </div>
@@ -841,7 +834,7 @@ function ItemForm({
             {draft.kind === "login" && (
               <>
                 <div className="flex flex-col gap-2">
-                  <Label>Adresses</Label>
+                  <Label>{t.item.addresses}</Label>
                   {draft.urls.map((u, i) => {
                     const id = `item-url-${i}`;
                     const urlError = fieldErrors?.urls?.items?.[i]?.errors[0];
@@ -852,7 +845,7 @@ function ItemForm({
                           <Input
                             id={id}
                             type="url"
-                            aria-label={`Adresse ${i + 1}`}
+                            aria-label={t.item.addressNumber(i + 1)}
                             aria-invalid={!!urlError}
                             aria-describedby={urlError ? `${id}-error` : undefined}
                             placeholder="https://"
@@ -863,7 +856,7 @@ function ItemForm({
                             type="button"
                             variant="ghost"
                             size="icon"
-                            aria-label={`Retirer l'adresse ${i + 1}`}
+                            aria-label={t.item.removeAddress(i + 1)}
                             onClick={() => set({ urls: draft.urls.filter((_, j) => j !== i) })}
                           >
                             <X />
@@ -881,16 +874,16 @@ function ItemForm({
                     onClick={() => set({ urls: [...draft.urls, ""] })}
                   >
                     <Plus />
-                    Ajouter une adresse
+                    {t.item.addAddress}
                   </Button>
                 </div>
                 <div className="flex flex-col gap-2">
-                  <Label htmlFor="item-totp">Double authentification (TOTP)</Label>
+                  <Label htmlFor="item-totp">{t.item.totpField}</Label>
                   <Input
                     id="item-totp"
                     autoComplete="off"
                     spellCheck={false}
-                    placeholder="otpauth://totp/… ou secret base32"
+                    placeholder={t.item.totpPlaceholder}
                     value={draft.totp}
                     onChange={(e) => set({ totp: e.target.value })}
                     className="font-mono"
@@ -899,11 +892,11 @@ function ItemForm({
               </>
             )}
           </section>
-          <section className="flex min-w-0 flex-col gap-4 sm:border-l sm:pl-6" aria-label="Organisation">
-            <h3 className="text-sm font-semibold">Organisation</h3>
+          <section className="flex min-w-0 flex-col gap-4 sm:border-l sm:pl-6" aria-label={t.item.organization}>
+            <h3 className="text-sm font-semibold">{t.item.organization}</h3>
             <div className="grid gap-4 lg:grid-cols-2">
               <div className="flex min-w-0 flex-col gap-2">
-                <Label htmlFor="item-project">Projet</Label>
+                <Label htmlFor="item-project">{t.classification.project}</Label>
                 <div className="flex min-w-0 items-center gap-2">
                   <Select
                     value={selectedProject}
@@ -915,13 +908,13 @@ function ItemForm({
                     >
                       <SelectValue>
                         <span className="truncate">
-                          {projectOptions.get(selectedProject) ?? (draft.project.trim() || "Sans projet")}
+                          {projectOptions.get(selectedProject) ?? (draft.project.trim() || t.common.noProject)}
                         </span>
                       </SelectValue>
                     </SelectTrigger>
                     <SelectContent position="popper" align="start" className="w-(--radix-select-trigger-width)">
                       <SelectItem value="none" className="pointer-coarse:min-h-11">
-                        Sans projet
+                        {t.common.noProject}
                       </SelectItem>
                       {[...projectOptions].map(([value, name]) => (
                         <SelectItem key={value} value={value} className="wrap-anywhere pointer-coarse:min-h-11">
@@ -936,8 +929,8 @@ function ItemForm({
                         type="button"
                         variant="outline"
                         size="icon"
-                        aria-label="Créer un projet"
-                        title="Créer un projet"
+                        aria-label={t.common.createProject}
+                        title={t.common.createProject}
                         className="shrink-0 pointer-coarse:size-11"
                       >
                         <Plus aria-hidden="true" />
@@ -951,7 +944,7 @@ function ItemForm({
                 </div>
               </div>
               <div className="flex min-w-0 flex-col gap-2">
-                <Label htmlFor="item-environment">Environnement</Label>
+                <Label htmlFor="item-environment">{t.common.environment}</Label>
                 <Select
                   value={draft.environment ?? "none"}
                   onValueChange={(value) =>
@@ -963,11 +956,11 @@ function ItemForm({
                   </SelectTrigger>
                   <SelectContent position="popper" align="start">
                     <SelectItem value="none" className="pointer-coarse:min-h-11">
-                      Sans environnement
+                      {t.common.noEnvironment}
                     </SelectItem>
                     {ENVIRONMENTS.map((environment) => (
                       <SelectItem key={environment} value={environment} className="pointer-coarse:min-h-11">
-                        {ENVIRONMENT_LABELS[environment]}
+                        {t.environments[environment]}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -977,19 +970,19 @@ function ItemForm({
 
             {draft.kind !== "note" && (
               <div className="flex flex-col gap-2">
-                <Label htmlFor="item-note">Note</Label>
+                <Label htmlFor="item-note">{t.common.note}</Label>
                 <Textarea id="item-note" value={draft.note} onChange={(e) => set({ note: e.target.value })} rows={3} />
               </div>
             )}
 
             <div className="flex flex-col gap-2">
-              <Label>Champs personnalisés</Label>
+              <Label>{t.item.customFields}</Label>
               {draft.fields.map((f, i) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their position
                 <div key={i} className="flex items-center gap-1">
                   <Input
-                    aria-label={`Nom du champ ${i + 1}`}
-                    placeholder="Nom"
+                    aria-label={t.item.fieldName(i + 1)}
+                    placeholder={t.common.name}
                     value={f.name}
                     onChange={(e) =>
                       set({ fields: draft.fields.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })
@@ -997,8 +990,8 @@ function ItemForm({
                     className="w-1/3"
                   />
                   <Input
-                    aria-label={`Valeur du champ ${i + 1}`}
-                    placeholder="Valeur"
+                    aria-label={t.item.fieldValue(i + 1)}
+                    placeholder={t.item.value}
                     type={f.hidden ? "password" : "text"}
                     autoComplete="off"
                     value={f.value}
@@ -1012,7 +1005,7 @@ function ItemForm({
                     variant="ghost"
                     size="icon"
                     aria-pressed={Boolean(f.hidden)}
-                    aria-label={f.hidden ? `Champ ${i + 1} masqué : le rendre visible` : `Masquer le champ ${i + 1}`}
+                    aria-label={f.hidden ? t.item.fieldHidden(i + 1) : t.item.hideField(i + 1)}
                     onClick={() =>
                       set({
                         fields: draft.fields.map((x, j) => (j === i ? { ...x, hidden: !x.hidden || undefined } : x)),
@@ -1025,7 +1018,7 @@ function ItemForm({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    aria-label={`Retirer le champ ${i + 1}`}
+                    aria-label={t.item.removeField(i + 1)}
                     onClick={() => set({ fields: draft.fields.filter((_, j) => j !== i) })}
                   >
                     <X />
@@ -1040,12 +1033,12 @@ function ItemForm({
                 onClick={() => set({ fields: [...draft.fields, { name: "", value: "" }] })}
               >
                 <Plus />
-                Ajouter un champ
+                {t.item.addField}
               </Button>
             </div>
 
             <div className="flex flex-col gap-2">
-              <Label htmlFor="item-folder">Dossier</Label>
+              <Label htmlFor="item-folder">{t.item.folder}</Label>
               <Input
                 id="item-folder"
                 list="item-folders"
@@ -1060,7 +1053,7 @@ function ItemForm({
             </div>
 
             <div className="flex flex-col gap-2">
-              <Label>Pièces jointes</Label>
+              <Label>{t.common.attachments}</Label>
               {draft.attachments.map((a) => (
                 <div key={a.id} className="flex items-center gap-2 text-sm">
                   <Paperclip className="size-4 shrink-0 text-muted-foreground" />
@@ -1070,7 +1063,7 @@ function ItemForm({
                     type="button"
                     variant="ghost"
                     size="icon-sm"
-                    aria-label={`Retirer ${a.name}`}
+                    aria-label={t.item.remove(a.name)}
                     onClick={() => removeAttachment(a)}
                   >
                     <X />
@@ -1093,7 +1086,7 @@ function ItemForm({
                 onClick={() => fileInput.current?.click()}
               >
                 {uploading ? <LoaderCircle className="animate-spin" /> : <Paperclip />}
-                {uploading ? "Chiffrement et envoi…" : "Joindre un fichier"}
+                {uploading ? t.item.uploading : t.item.attach}
               </Button>
             </div>
           </section>
@@ -1106,8 +1099,7 @@ function ItemForm({
       )}
       {saveUnconfirmed && (
         <p role="status" className="shrink-0 text-sm text-muted-foreground">
-          Vous pouvez vérifier le dernier envoi ou fermer ce formulaire. Les pièces jointes de cet envoi sont
-          conservées.
+          {t.item.unconfirmed}
         </p>
       )}
       <DialogFooter className="shrink-0 flex-row flex-wrap items-center rounded-none sm:rounded-b-xl">
@@ -1121,7 +1113,7 @@ function ItemForm({
           onClick={() => set({ favorite: !draft.favorite })}
         >
           <Star aria-hidden="true" />
-          Favori
+          {t.common.favorite}
         </Button>
         <div className="ml-auto flex flex-wrap justify-end gap-2">
           <Button
@@ -1135,7 +1127,7 @@ function ItemForm({
               else onCancel();
             }}
           >
-            Annuler
+            {t.common.cancel}
           </Button>
           <Button
             type="submit"
@@ -1144,7 +1136,7 @@ function ItemForm({
             disabled={busy || uploading || (!saveUnconfirmed && crossProjectClash)}
           >
             {busy && <LoaderCircle className="animate-spin" />}
-            {saveUnconfirmed ? "Vérifier et réessayer" : "Enregistrer"}
+            {saveUnconfirmed ? t.item.checkAndRetry : t.item.save}
           </Button>
         </div>
       </DialogFooter>
@@ -1167,11 +1159,11 @@ function ItemForm({
           }}
         >
           <AlertDialogHeader>
-            <AlertDialogTitle>Abandonner les modifications ?</AlertDialogTitle>
-            <AlertDialogDescription>Les modifications non enregistrées seront perdues.</AlertDialogDescription>
+            <AlertDialogTitle>{t.item.discardTitle}</AlertDialogTitle>
+            <AlertDialogDescription>{t.item.discardText}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Continuer la saisie</AlertDialogCancel>
+            <AlertDialogCancel>{t.item.keepEditing}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={busy || uploading}
@@ -1182,7 +1174,7 @@ function ItemForm({
                 else onCancel();
               }}
             >
-              Abandonner
+              {t.item.discard}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

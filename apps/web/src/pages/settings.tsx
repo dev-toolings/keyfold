@@ -10,26 +10,28 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FieldError, focusFirstInvalidField } from "@/components/ui/field-error";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { t as catalog, useLang, useT } from "@/i18n";
 import { newMasterPasswordSchema, totpCodeSchema } from "@/lib/form-validation";
 import { errorMessage } from "@/lib/labels";
-import { hibpEnabled, setHibpEnabled } from "@/lib/preferences";
+import { hibpEnabled, LANGS, setHibpEnabled } from "@/lib/preferences";
 import * as vault from "@/vault";
 
 const passwordSchema = z
   .object({
-    current: z.string().min(1, "Saisissez le mot de passe actuel."),
+    current: z.string().min(1, { error: () => catalog().settings.currentRequired }),
     next: newMasterPasswordSchema,
-    confirm: z.string().min(1, "Confirmez le nouveau mot de passe."),
+    confirm: z.string().min(1, { error: () => catalog().settings.confirmNewRequired }),
     code: totpCodeSchema.optional(),
   })
   .refine(({ next, confirm }) => next === confirm, {
     path: ["confirm"],
-    message: "Les nouveaux mots de passe ne correspondent pas.",
+    error: () => catalog().settings.newMismatch,
   });
 
-/** Master password and TOTP. Reached from the bottom of the sidebar. */
+/** Master password, TOTP, known breaches and language. Reached from the bottom of the sidebar. */
 export function SettingsPage() {
   const [totp, setTotp] = useState<boolean | null>(null);
   const [error, setError] = useState("");
@@ -57,6 +59,7 @@ export function SettingsPage() {
           <PasswordCard totp={totp} />
           <TotpCard totp={totp} onChange={setTotp} />
           <HibpCard />
+          <LanguageCard />
         </div>
       )}
     </div>
@@ -76,10 +79,11 @@ function CodeField({
   disabled: boolean;
   onChange: (v: string) => void;
 }) {
+  const t = useT();
   return (
     <div className="flex flex-col gap-2">
       <Label htmlFor={id} isRequired>
-        Code de double authentification
+        {t.common.twoFactorCode}
       </Label>
       <TotpCodeInput
         id={id}
@@ -95,6 +99,7 @@ function CodeField({
 }
 
 function PasswordCard({ totp }: { totp: boolean }) {
+  const t = useT();
   const notify = useToast();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -109,7 +114,7 @@ function PasswordCard({ totp }: { totp: boolean }) {
     if (!result.success) {
       setFieldErrors(z.flattenError(result.error).fieldErrors);
       focusFirstInvalidField(e.currentTarget);
-      notify("error", "Corrigez les champs signalés.");
+      notify("error", t.settings.fixFields);
       return;
     }
     setFieldErrors({});
@@ -120,7 +125,7 @@ function PasswordCard({ totp }: { totp: boolean }) {
       setNext("");
       setConfirm("");
       setCode("");
-      notify("success", "Mot de passe principal changé.");
+      notify("success", t.settings.passwordChanged);
     } catch (err) {
       notify("error", errorMessage(err));
     } finally {
@@ -131,21 +136,18 @@ function PasswordCard({ totp }: { totp: boolean }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Mot de passe principal</CardTitle>
-        <CardDescription>
-          Les éléments ne sont pas rechiffrés : seule l'identité du coffre l'est, avec le nouveau mot de passe. Une
-          ancienne copie du dossier de données s'ouvre toujours avec l'ancien.
-        </CardDescription>
+        <CardTitle>{t.common.masterPassword}</CardTitle>
+        <CardDescription>{t.settings.passwordText}</CardDescription>
       </CardHeader>
       <CardContent>
         <form noValidate onSubmit={submit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <Label htmlFor="current" isRequired>
-              Mot de passe actuel
+              {t.settings.current}
             </Label>
             <PasswordInput
               id="current"
-              label="le mot de passe actuel"
+              label={t.settings.currentSecret}
               autoComplete="current-password"
               aria-required="true"
               disabled={busy}
@@ -162,11 +164,11 @@ function PasswordCard({ totp }: { totp: boolean }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-2">
               <Label htmlFor="next" isRequired>
-                Nouveau mot de passe
+                {t.settings.next}
               </Label>
               <PasswordInput
                 id="next"
-                label="le nouveau mot de passe"
+                label={t.settings.nextSecret}
                 autoComplete="new-password"
                 aria-required="true"
                 disabled={busy}
@@ -182,11 +184,11 @@ function PasswordCard({ totp }: { totp: boolean }) {
             </div>
             <div className="flex flex-col gap-2">
               <Label htmlFor="next-confirm" isRequired>
-                Confirmation
+                {t.settings.confirmation}
               </Label>
               <PasswordInput
                 id="next-confirm"
-                label="la confirmation du nouveau mot de passe"
+                label={t.settings.confirmationSecret}
                 autoComplete="new-password"
                 aria-required="true"
                 disabled={busy}
@@ -202,7 +204,7 @@ function PasswordCard({ totp }: { totp: boolean }) {
             </div>
           </div>
           <p id="next-hint" className="text-xs text-muted-foreground">
-            {vault.MIN_MASTER_PASSWORD_LENGTH} caractères au moins.
+            {t.settings.minLength(vault.MIN_MASTER_PASSWORD_LENGTH)}
           </p>
           {totp && (
             <CodeField
@@ -218,7 +220,7 @@ function PasswordCard({ totp }: { totp: boolean }) {
           )}
           <Button type="submit" disabled={busy} className="self-end">
             {busy && <LoaderCircle className="animate-spin" />}
-            Changer le mot de passe
+            {t.settings.changePassword}
           </Button>
         </form>
       </CardContent>
@@ -227,6 +229,7 @@ function PasswordCard({ totp }: { totp: boolean }) {
 }
 
 function TotpCard({ totp, onChange }: { totp: boolean; onChange: (enabled: boolean) => void }) {
+  const t = useT();
   const notify = useToast();
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -238,7 +241,7 @@ function TotpCard({ totp, onChange }: { totp: boolean; onChange: (enabled: boole
     if (!result.success) {
       setError(result.error.issues[0].message);
       focusFirstInvalidField(e.currentTarget);
-      notify("error", "Corrigez le code de double authentification.");
+      notify("error", t.common.fixTwoFactorCode);
       return;
     }
     setBusy(true);
@@ -246,7 +249,7 @@ function TotpCard({ totp, onChange }: { totp: boolean; onChange: (enabled: boole
     try {
       await vault.totpDisable(result.data);
       setCode("");
-      notify("success", "Double authentification désactivée.");
+      notify("success", t.settings.totpDisabled);
       onChange(false);
     } catch (err) {
       notify("error", errorMessage(err));
@@ -259,23 +262,20 @@ function TotpCard({ totp, onChange }: { totp: boolean; onChange: (enabled: boole
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between gap-3">
-          <CardTitle>Double authentification</CardTitle>
+          <CardTitle>{t.common.twoFactor}</CardTitle>
           {totp ? (
             <Badge variant="success-light">
               <ShieldCheck />
-              Active
+              {t.common.on}
             </Badge>
           ) : (
             <Badge variant="outline">
               <ShieldOff />
-              Inactive
+              {t.common.off}
             </Badge>
           )}
         </div>
-        <CardDescription>
-          Un code à usage unique, en plus du mot de passe, pour ouvrir le coffre dans le navigateur et avec kf unlock.
-          Téléphone perdu : keyfold-server -disable-totp sur la machine du serveur.
-        </CardDescription>
+        <CardDescription>{t.settings.totpText}</CardDescription>
       </CardHeader>
       <CardContent>
         {totp ? (
@@ -292,7 +292,7 @@ function TotpCard({ totp, onChange }: { totp: boolean; onChange: (enabled: boole
             />
             <Button type="submit" variant="destructive" disabled={busy} className="self-end">
               {busy && <LoaderCircle className="animate-spin" />}
-              Désactiver
+              {t.settings.disable}
             </Button>
           </form>
         ) : (
@@ -305,17 +305,14 @@ function TotpCard({ totp, onChange }: { totp: boolean; onChange: (enabled: boole
 
 /** Opt-in check of passwords against Have I Been Pwned, off by default. */
 function HibpCard() {
+  const t = useT();
   const [on, setOn] = useState(hibpEnabled);
   const notify = useToast();
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Fuites connues (Have I Been Pwned)</CardTitle>
-        <CardDescription>
-          Le tableau de bord peut comparer vos mots de passe aux fuites publiées. Pour chacun, ce navigateur envoie à
-          api.pwnedpasswords.com les 5 premiers caractères de son empreinte SHA-1, jamais le mot de passe : le service
-          voit votre adresse IP et ces préfixes. Désactivé par défaut.
-        </CardDescription>
+        <CardTitle>{t.settings.hibpTitle}</CardTitle>
+        <CardDescription>{t.settings.hibpText}</CardDescription>
       </CardHeader>
       <CardContent>
         <div className="flex items-center gap-2">
@@ -327,16 +324,57 @@ function HibpCard() {
               try {
                 setHibpEnabled(enabled);
                 setOn(enabled);
-                notify("success", enabled ? "Vérification des fuites activée." : "Vérification des fuites désactivée.");
+                notify("success", enabled ? t.settings.hibpOn : t.settings.hibpOff);
               } catch {
-                notify("error", "Impossible d’enregistrer la préférence de vérification des fuites.");
+                notify("error", t.settings.hibpSaveFailed);
               }
             }}
           />
           <Label htmlFor="hibp-enabled" className="cursor-pointer py-2">
-            Autoriser la vérification des fuites connues
+            {t.settings.hibpAllow}
           </Label>
         </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+/** Language of the interface: the choice applies at once and is kept in the browser. */
+function LanguageCard() {
+  const t = useT();
+  const { lang, setLang } = useLang();
+  const notify = useToast();
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle id="language-title">{t.settings.language}</CardTitle>
+        <CardDescription>{t.settings.languageText}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <RadioGroup
+          aria-labelledby="language-title"
+          className="gap-0"
+          value={lang}
+          onValueChange={(value) => {
+            const next = LANGS.find((known) => known === value);
+            if (!next) return;
+            try {
+              setLang(next);
+            } catch {
+              // The language already changed: the message is read in the new one.
+              notify("error", catalog().settings.languageSaveFailed);
+            }
+          }}
+        >
+          {LANGS.map((option) => (
+            <div key={option} className="flex items-center gap-2">
+              <RadioGroupItem id={`language-${option}`} value={option} />
+              <Label htmlFor={`language-${option}`} lang={option} className="cursor-pointer py-2">
+                {t.languages[option]}
+              </Label>
+            </div>
+          ))}
+        </RadioGroup>
       </CardContent>
     </Card>
   );

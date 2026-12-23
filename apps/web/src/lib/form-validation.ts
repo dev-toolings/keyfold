@@ -1,33 +1,36 @@
 import { KINDS, type Kind, MIN_MASTER_PASSWORD_LENGTH } from "@keyfold/vault-core";
 import { z } from "zod";
+import { t } from "@/i18n";
+
+// Each message is read when a check fails, so it is in the language shown at that time.
 
 export const totpCodeSchema = z
   .string()
   .trim()
-  .regex(/^[0-9]{6}$/, "Saisissez le code à 6 chiffres.");
+  .regex(/^[0-9]{6}$/, { error: () => t().validation.totpCode });
 
 export const setupEmailSchema = z
   .string()
   .trim()
-  .min(1, "Saisissez l'adresse email du propriétaire.")
-  .pipe(z.email("Saisissez une adresse email valide."));
+  .min(1, { error: () => t().validation.ownerEmail })
+  .pipe(z.email({ error: () => t().validation.email }));
 
-const masterPasswordSchema = z.string().min(1, "Saisissez le mot de passe principal.");
+const masterPasswordSchema = z.string().min(1, { error: () => t().validation.masterPassword });
 
 export const newMasterPasswordSchema = masterPasswordSchema.refine(
   (password) => !password || [...password].length >= MIN_MASTER_PASSWORD_LENGTH,
-  `Le mot de passe doit faire au moins ${MIN_MASTER_PASSWORD_LENGTH} caractères.`,
+  { error: () => t().validation.passwordTooShort(MIN_MASTER_PASSWORD_LENGTH) },
 );
 
 export const createVaultSchema = z
   .object({
     password: newMasterPasswordSchema,
-    confirm: z.string().min(1, "Confirmez le mot de passe principal."),
+    confirm: z.string().min(1, { error: () => t().validation.confirmMasterPassword }),
     installToken: z.string().trim(),
   })
   .refine(({ password, confirm }) => !password || !confirm || password === confirm, {
     path: ["confirm"],
-    message: "Les mots de passe ne correspondent pas.",
+    error: () => t().validation.passwordMismatch,
   });
 
 export const unlockVaultSchema = z.object({
@@ -41,16 +44,19 @@ export const OPTIONAL_VALUE_KINDS: Kind[] = ["identity", "ssh-key"];
 const itemAddressSchema = z
   .string()
   .trim()
-  .pipe(z.union([z.literal(""), z.url()], "Saisissez une adresse URL valide."));
+  .pipe(z.union([z.literal(""), z.url()], { error: () => t().validation.url }));
 
 export const itemFormSchema = z
   .object({
-    name: z.string().trim().min(1, "Saisissez le nom de l'élément."),
+    name: z
+      .string()
+      .trim()
+      .min(1, { error: () => t().validation.itemName }),
     kind: z.enum(KINDS),
     value: z.string(),
     urls: z.array(itemAddressSchema),
   })
   .refine(({ kind, value }) => value !== "" || OPTIONAL_VALUE_KINDS.includes(kind), {
     path: ["value"],
-    message: "Renseignez ce champ.",
+    error: () => t().validation.required,
   });

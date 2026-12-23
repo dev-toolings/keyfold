@@ -2,6 +2,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
 import { ToastProvider } from "./components/ui/toast";
+import { I18nProvider } from "./i18n";
 import { restoreSession } from "./vault";
 
 // Read by the focus-visible variant in index.css. Typing in a text field and a
@@ -21,8 +22,10 @@ window.addEventListener(
 // The routes read isUnlocked() as they render: take back a stored session first.
 restoreSession().finally(() =>
   createRoot(document.getElementById("root") as HTMLElement).render(
-    <ToastProvider>
-      <App />
-    </ToastProvider>,
+    <I18nProvider>
+      <ToastProvider>
+        <App />
+      </ToastProvider>
+    </I18nProvider>,
   ),
 );
