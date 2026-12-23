@@ -14,6 +14,19 @@ This cannot recover an already missing file or coordinate external writers.
 Only a completed archive gets the requested name and mode `0600`. A killed
 capture may leave a `.partial` file. Retry with an unused name.
 
+`-backup -` writes the archive to standard output and the log to standard
+error, for a caller that cannot reach the server's file system. The container
+image has no shell, so a Compose backup stages nothing in the volume:
+
+```sh
+docker compose -f packaging/compose.yml exec -T vault \
+    keyfold-server -data /data -backup - > vault.tar.partial &&
+    chmod 600 vault.tar.partial && mv vault.tar.partial vault.tar
+```
+
+A failed backup leaves `vault.tar.partial` cut short: delete it. Keyfold
+refuses to write the archive to a terminal, so keep `-T`.
+
 `-restore` needs a missing or empty directory: it never writes over a vault. It
 refuses an archive cut short, and a failed restore leaves nothing behind. It
 also takes a layout 1 archive, which the next server start imports.

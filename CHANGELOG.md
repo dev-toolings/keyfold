@@ -2,6 +2,22 @@
 
 This changelog follows Keep a Changelog and uses Semantic Versioning.
 
+## [0.1.1] - 2026-12-23
+
+### Added
+
+- `keyfold-server -probe` asks the server on the `-listen` address for the
+  loopback alive probe and exits 0 or 1. It is the container health check.
+- `keyfold-server -backup -` writes the archive to standard output and the log
+  to standard error. It refuses a terminal.
+
+### Changed
+
+- The container image has no base system: it holds the two binaries, the CA
+  bundle and the web UI. BusyBox and its `wget` are gone, and so is the shell,
+  so `docker exec` runs only `keyfold-server` and `kf`. A Compose backup uses
+  `-backup -` and no longer stages the archive in the `/data` volume.
+
 ## [0.1.0] - 2026-12-23
 
 ### Added

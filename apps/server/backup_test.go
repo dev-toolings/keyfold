@@ -163,3 +163,67 @@ func TestEncryptedBackupRoundTrip(t *testing.T) {
 		t.Fatal("a failed restore was published")
 	}
 }
+
+// swapStdout points os.Stdout at f for the length of the test.
+func swapStdout(t *testing.T, f *os.File) {
+	t.Helper()
+	stdout := os.Stdout
+	os.Stdout = f
+	t.Cleanup(func() { os.Stdout = stdout })
+}
+
+func TestBackupToStandardOutputRestores(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	data := filepath.Join(dir, "data")
+	st, err := store.Open(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Init([]byte("fake-identity"), "age1fake"); err != nil {
+		t.Fatal(err)
+	}
+	piped := filepath.Join(dir, "piped.tar")
+	out, err := os.Create(piped)
+	if err != nil {
+		t.Fatal(err)
+	}
+	swapStdout(t, out)
+	if err := backupTo(data, "-", ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat("-"); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("-backup - made a file named -: %v", err)
+	}
+	if err := restoreFrom(filepath.Join(dir, "restored"), piped, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := store.Open(filepath.Join(dir, "restored")); err != nil || !got.Initialized() {
+		t.Errorf("the restored directory holds no vault: %v", err)
+	}
+}
+
+func TestBackupToStandardOutputRefusesATerminal(t *testing.T) {
+	terminal, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
+	if err != nil {
+		t.Skip("no pseudo-terminal here:", err)
+	}
+	defer terminal.Close()
+	dir := t.TempDir()
+	st, err := store.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.Init([]byte("fake-identity"), "age1fake"); err != nil {
+		t.Fatal(err)
+	}
+	swapStdout(t, terminal)
+	if err := backupTo(dir, "-", ""); err == nil {
+		t.Error("the archive was written to a terminal")
+	}
+}

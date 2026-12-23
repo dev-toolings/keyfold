@@ -33,7 +33,10 @@ the host or client is not loopback or if the request has a forwarding header.
 A direct loopback request to a loopback host with no forwarding headers gets
 HTTP 200 with `{"alive":true}`, without a session or a rate limit. The probe
 reports only that the server responds and is suitable for a container health
-check or a local watchdog.
+check or a local watchdog. `keyfold-server -probe` sends that request to the
+`-listen` address (through `127.0.0.1` when the address is on every interface)
+and exits 0 on HTTP 200, 1 otherwise. The container image has no shell and no
+HTTP client, so its health check runs that command on the default port 8717.
 
 `make site-build` builds the public product site (`apps/site`: landing pages,
 `llms.txt` and `llms-full.txt`, no vault) as static files into `apps/site/out`;
