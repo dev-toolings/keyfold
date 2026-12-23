@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -377,18 +378,28 @@ func TestProxyWritesNoRequestData(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, sp.stderr)
 	}
 	restore()
-	// The test vault runs in this process and logs its own requests there.
+	// The test vault runs in this process and logs its own requests there,
+	// at any level and for any path: another program of the machine that
+	// probes local ports gets a 404 from it, logged as a warning.
 	all, _ := os.ReadFile(std.Name())
-	leaked := regexp.MustCompile(`(?m)^.* INFO http request method=\S+ path=/api/v1/.*\n`).ReplaceAll(all, nil)
+	leaked := regexp.MustCompile(`(?m)^.* (INFO|WARN|ERROR) http request method=\S+ path=\S+ status=.*\n`).ReplaceAll(all, nil)
 
-	line := regexp.MustCompile(`^(GET|POST) (fake-api|-) \d{3} \d+(\.\d+)?(ms|s)$`)
+	// A handler writes its line after its answer, so the line of one request
+	// can land after the line of the next: the lines are compared as a set.
+	line := regexp.MustCompile(`^((GET|POST) (fake-api|-) \d{3}) \d+(\.\d+)?(ms|s)$`)
+	var got []string
 	for i, l := range lines {
-		if !line.MatchString(l) || i >= len(want) || !strings.HasPrefix(l, want[i]+" ") {
-			t.Errorf("stderr line %d is %q, want %q and a duration", i, l, want)
+		m := line.FindStringSubmatch(l)
+		if m == nil {
+			t.Errorf("stderr line %d is %q, want method, alias, status and a duration", i, l)
+			continue
 		}
+		got = append(got, m[1])
 	}
-	if len(lines) != len(want) {
-		t.Errorf("stderr has %d line(s), want %d:\n%s", len(lines), len(want), sp.stderr)
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("stderr lines: %q, want %q:\n%s", got, want, sp.stderr)
 	}
 	if len(leaked) != 0 {
 		t.Errorf("something was written outside kf's stdout and stderr:\n%s", leaked)
