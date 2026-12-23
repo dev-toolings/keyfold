@@ -53,7 +53,7 @@ export const PAGE_LABELS: Record<Lang, Labels> = {
 
 const security: DocPage = {
   key: "security",
-  updated: "2026-11-11",
+  updated: "2026-12-23",
   content: {
     en: {
       slug: "security",
@@ -154,6 +154,7 @@ const security: DocPage = {
                 "`packaging/` includes a container, a Compose example with Caddy and a systemd unit. The backup timer keeps local archives. Copying them off the machine is up to the operator.",
                 "Changing the master password re-wraps the same identity: items are not re-encrypted, and an older copy of the data directory still opens with the old password.",
                 "The breach check against Have I Been Pwned is off by default. Once allowed in Settings, it runs on request and sends only the first 5 characters of each password's SHA-1.",
+                "The threat model in the repository says what each actor can and cannot do (the server, a network attacker, a thief of a backup, a local process, an AI agent, a script on the web UI origin) and lists every known limit: https://github.com/dev-toolings/keyfold/blob/main/docs/threat-model.md",
               ],
             },
           ],
@@ -259,6 +260,7 @@ const security: DocPage = {
                 "`packaging/` fournit un conteneur, un exemple Compose avec Caddy et une unité systemd. Le minuteur de sauvegarde conserve des archives locales. Leur copie hors de la machine revient à l'opérateur.",
                 "Changer le mot de passe principal ré-enveloppe la même identité : les éléments ne sont pas rechiffrés, et une ancienne copie du dossier de données s'ouvre toujours avec l'ancien mot de passe.",
                 "La vérification des fuites auprès de Have I Been Pwned est désactivée par défaut. Une fois autorisée dans les Paramètres, elle s'exécute à la demande et n'envoie que les 5 premiers caractères du SHA-1 de chaque mot de passe.",
+                "Le modèle de menace du dépôt (en anglais) dit ce que chaque acteur peut et ne peut pas faire (le serveur, un attaquant réseau, le voleur d'une sauvegarde, un processus local, un agent IA, un script sur l'origine de l'interface web) et liste chaque limite connue : https://github.com/dev-toolings/keyfold/blob/main/docs/threat-model.md",
               ],
             },
           ],
@@ -285,7 +287,13 @@ const cli: DocPage = {
           id: "install",
           title: "How do I install kf and reach the server?",
           blocks: [
-            { p: "`kf` builds for Linux and macOS. Build the binary from the repository:" },
+            {
+              p: "`kf` runs on Linux and macOS. Each release at https://github.com/dev-toolings/keyfold/releases has one archive per platform, `keyfold_<tag>_<os>_<arch>.tar.gz`, and a `checksums.txt` file. Download both into one directory, check the archive, then extract it:",
+            },
+            { code: "sha256sum -c --ignore-missing checksums.txt\ntar -xzf keyfold_<tag>_linux_amd64.tar.gz" },
+            {
+              p: "Each archive also carries a signed build provenance attestation. `gh attestation verify <archive> --repo dev-toolings/keyfold` checks that it came out of this repository's release workflow. To build from source instead:",
+            },
             { code: "go build -o bin/kf ./apps/cli" },
             {
               p: "The server URL comes from the `-server` flag, then the `KEYFOLD_SERVER` environment variable, then `http://127.0.0.1:8717`. A URL that is not a loopback address must start with `https://`.",
@@ -413,7 +421,13 @@ const cli: DocPage = {
           id: "installation",
           title: "Comment installer kf et joindre le serveur ?",
           blocks: [
-            { p: "`kf` se compile pour Linux et macOS. Compilez le binaire depuis le dépôt :" },
+            {
+              p: "`kf` fonctionne sous Linux et macOS. Chaque version publiée sur https://github.com/dev-toolings/keyfold/releases propose une archive par plateforme, `keyfold_<tag>_<os>_<arch>.tar.gz`, et un fichier `checksums.txt`. Téléchargez les deux dans le même dossier, vérifiez l'archive, puis extrayez-la :",
+            },
+            { code: "sha256sum -c --ignore-missing checksums.txt\ntar -xzf keyfold_<tag>_linux_amd64.tar.gz" },
+            {
+              p: "Chaque archive porte aussi une attestation de provenance signée. `gh attestation verify <archive> --repo dev-toolings/keyfold` vérifie qu'elle sort bien du workflow de release de ce dépôt. Pour compiler depuis les sources à la place :",
+            },
             { code: "go build -o bin/kf ./apps/cli" },
             {
               p: "L'adresse du serveur vient de l'option `-server`, puis de la variable d'environnement `KEYFOLD_SERVER`, puis de `http://127.0.0.1:8717`. Une adresse qui n'est pas en boucle locale doit commencer par `https://`.",
@@ -533,7 +547,7 @@ const cli: DocPage = {
 
 const mcp: DocPage = {
   key: "mcp",
-  updated: "2026-11-26",
+  updated: "2026-12-23",
   content: {
     en: {
       slug: "mcp",
@@ -605,6 +619,9 @@ const mcp: DocPage = {
             },
             { code: 'claude mcp add keyfold -- "$PWD/bin/kf" mcp' },
             {
+              p: "For Codex and Grok Build (the editor named Cursor until 30 November 2026), the repository's `docs/agents.md` gives the same registration in both modes and says where each tool stores the deposit key: https://github.com/dev-toolings/keyfold/blob/main/docs/agents.md",
+            },
+            {
               p: "Deposit mode: `kf mcp -deposit` serves the same two tools with a deposit key created on the AI page of the web UI instead of the unlocked vault. `kf.generateItem`, `kf.importEnv` and `kf.importFile` encrypt new items for the vault's public key and deposit them; `kf.listItems` reads a catalog of names the web UI writes for the key; `kf.vaultHealth` does not exist. No unlock, and the key cannot read any value. Deposits stay outside the vault until you open it in the web UI: a new name is added, a name whose item does not already hold the deposit waits for your choice (replace, keep both, refuse).",
             },
           ],
@@ -617,6 +634,10 @@ const mcp: DocPage = {
               p: "Through the command line, not through a tool. `kf run` starts a program with the secrets in its environment, never in argv or on disk, and `kf inject` fills a config template (a file written with `-o` gets mode `0600`).",
             },
             { code: "kf run -env DB_PASSWORD=kf://prod-db/password -- ./server" },
+            {
+              p: "A program started with `kf run` holds the secret and can print it. When it must only use one, `kf proxy -- command` starts it with a local address and a throwaway token: the proxy adds the vault credential to its API calls on the way out, for the upstreams you declared in `proxy.json`. On a machine where the vault is unlocked, a program that runs commands can still call `kf get` itself.",
+            },
+            { code: "kf proxy -- ./agent" },
           ],
         },
       ],
@@ -691,6 +712,9 @@ const mcp: DocPage = {
             },
             { code: 'claude mcp add keyfold -- "$PWD/bin/kf" mcp' },
             {
+              p: "Pour Codex et Grok Build (l'éditeur appelé Cursor jusqu'au 30 novembre 2026), le fichier `docs/agents.md` du dépôt donne le même enregistrement dans les deux modes et indique où chaque outil garde la clé de dépôt : https://github.com/dev-toolings/keyfold/blob/main/docs/agents.md",
+            },
+            {
               p: "Mode dépôt : `kf mcp -deposit` sert les deux mêmes outils avec une clé de dépôt créée sur la page IA de l'interface web au lieu du coffre déverrouillé. `kf.generateItem`, `kf.importEnv` et `kf.importFile` chiffrent les nouveaux éléments pour la clé publique du coffre et les déposent ; `kf.listItems` lit un catalogue des noms que l'interface web écrit pour la clé ; `kf.vaultHealth` n'existe pas. Pas de déverrouillage, et la clé ne peut lire aucune valeur. Les dépôts restent hors du coffre jusqu'à ce que vous l'ouvriez dans l'interface web : un nouveau nom est ajouté, un nom dont l'élément ne contient pas déjà le dépôt attend votre choix (remplacer, garder les deux, refuser).",
             },
           ],
@@ -703,6 +727,10 @@ const mcp: DocPage = {
               p: "Par la ligne de commande, pas par un outil. `kf run` lance un programme avec les secrets dans son environnement, jamais dans argv ni sur le disque, et `kf inject` remplit un modèle de configuration (un fichier écrit avec `-o` reçoit le mode `0600`).",
             },
             { code: "kf run -env DB_PASSWORD=kf://prod-db/password -- ./server" },
+            {
+              p: "Un programme lancé avec `kf run` détient le secret et peut l'afficher. Quand il doit seulement s'en servir, `kf proxy -- commande` le lance avec une adresse locale et un jeton jetable : le proxy ajoute l'identifiant du coffre à ses appels d'API à la sortie, pour les services que vous avez déclarés dans `proxy.json`. Sur une machine où le coffre est déverrouillé, un programme qui lance des commandes peut toutefois appeler `kf get` lui-même.",
+            },
+            { code: "kf proxy -- ./agent" },
           ],
         },
       ],
@@ -737,10 +765,10 @@ const selfHosting: DocPage = {
           title: "How do I install Keyfold?",
           blocks: [
             {
-              p: "Find the source and releases at https://github.com/dev-toolings/keyfold. When a version tag is pushed, `.github/workflows/release.yml` publishes GitHub release archives named `keyfold_<tag>_<os>_<arch>.tar.gz` and `checksums.txt`. Choose `linux` or `darwin` and `amd64` or `arm64`. All archives include `kf`. Linux archives also include `keyfold-server`, the built `web/` directory and `packaging/`. The workflow publishes `ghcr.io/dev-toolings/keyfold:<version>` for Linux, with the leading `v` removed from the release tag.",
+              p: "Find the source and releases at https://github.com/dev-toolings/keyfold. When a version tag is pushed, `.github/workflows/release.yml` publishes GitHub release archives named `keyfold_<tag>_<os>_<arch>.tar.gz` and `checksums.txt`. Choose `linux` or `darwin` and `amd64` or `arm64`. All archives include `kf`. Linux archives also include `keyfold-server`, the built `web/` directory and `packaging/`. The workflow publishes `ghcr.io/dev-toolings/keyfold:<version>` for Linux, with the leading `v` removed from the release tag. The first release is `v0.1.0`. Check an archive with `sha256sum -c --ignore-missing checksums.txt`; each archive and the image also carry a signed build provenance attestation, checked with `gh attestation verify`.",
             },
             {
-              p: "With Docker, use `packaging/compose.yml` and the adjacent `Caddyfile`. Set the `vault` service's `image` to the tagged GHCR image. Until a release exists, run `make image` from a clone and keep the kit's local image reference. If the printed tag differs from `dev`, set `VERSION` to the part after `keyfold:`. Keep the same Compose project for setup and updates so it reuses the `vault-data` volume mounted at `/data`.",
+              p: "With Docker, use `packaging/compose.yml` and the adjacent `Caddyfile`. Set the `vault` service's `image` to the tagged GHCR image, `ghcr.io/dev-toolings/keyfold:0.1.0` for the first release. If the registry refuses the pull, run `make image` from a clone and keep the kit's local image reference. If the printed tag differs from `dev`, set `VERSION` to the part after `keyfold:`. Keep the same Compose project for setup and updates so it reuses the `vault-data` volume mounted at `/data`.",
             },
             {
               p: "With systemd, put `keyfold-server` at `/usr/local/bin/keyfold-server`, the contents of the built web UI in `/usr/local/share/keyfold/web` and `packaging/keyfold.service` at `/etc/systemd/system/keyfold.service`. The unit keeps the vault in `/var/lib/keyfold`. Put `kf` on the command path of the devices that need it. To build from a clone with Go and Bun installed, run `make install`, `make build` and `make web-build`. Use the binaries from `bin/` and the UI from `apps/web/dist`.",
@@ -928,10 +956,10 @@ const selfHosting: DocPage = {
           title: "Comment installer Keyfold ?",
           blocks: [
             {
-              p: "Le code source et les versions publiées sont disponibles sur https://github.com/dev-toolings/keyfold. Lorsqu'un tag de version est poussé, `.github/workflows/release.yml` publie sur GitHub des archives nommées `keyfold_<tag>_<os>_<arch>.tar.gz` et le fichier `checksums.txt`. Choisissez `linux` ou `darwin`, puis `amd64` ou `arm64`. Toutes les archives incluent `kf`. Celles pour Linux contiennent aussi `keyfold-server`, le dossier `web/` compilé et `packaging/`. Le workflow publie `ghcr.io/dev-toolings/keyfold:<version>` pour Linux en retirant le `v` initial du tag.",
+              p: "Le code source et les versions publiées sont disponibles sur https://github.com/dev-toolings/keyfold. Lorsqu'un tag de version est poussé, `.github/workflows/release.yml` publie sur GitHub des archives nommées `keyfold_<tag>_<os>_<arch>.tar.gz` et le fichier `checksums.txt`. Choisissez `linux` ou `darwin`, puis `amd64` ou `arm64`. Toutes les archives incluent `kf`. Celles pour Linux contiennent aussi `keyfold-server`, le dossier `web/` compilé et `packaging/`. Le workflow publie `ghcr.io/dev-toolings/keyfold:<version>` pour Linux en retirant le `v` initial du tag. La première version est `v0.1.0`. Vérifiez une archive avec `sha256sum -c --ignore-missing checksums.txt` ; chaque archive et l'image portent aussi une attestation de provenance signée, vérifiable avec `gh attestation verify`.",
             },
             {
-              p: "Avec Docker, utilisez `packaging/compose.yml` et le fichier `Caddyfile` du même dossier. Remplacez l'`image` du service `vault` par l'image GHCR avec son tag. Tant qu'aucune version n'a été publiée, lancez `make image` depuis un clone et gardez la référence à l'image locale du kit. Si le tag affiché diffère de `dev`, donnez à `VERSION` la valeur qui suit `keyfold:`. Gardez le même projet Compose pour la configuration et les mises à jour afin de réutiliser le volume `vault-data` monté dans `/data`.",
+              p: "Avec Docker, utilisez `packaging/compose.yml` et le fichier `Caddyfile` du même dossier. Remplacez l'`image` du service `vault` par l'image GHCR avec son tag, `ghcr.io/dev-toolings/keyfold:0.1.0` pour la première version. Si le registre refuse le téléchargement, lancez `make image` depuis un clone et gardez la référence à l'image locale du kit. Si le tag affiché diffère de `dev`, donnez à `VERSION` la valeur qui suit `keyfold:`. Gardez le même projet Compose pour la configuration et les mises à jour afin de réutiliser le volume `vault-data` monté dans `/data`.",
             },
             {
               p: "Avec systemd, placez `keyfold-server` dans `/usr/local/bin/keyfold-server`, le contenu de l'interface web compilée dans `/usr/local/share/keyfold/web` et `packaging/keyfold.service` dans `/etc/systemd/system/keyfold.service`. L'unité conserve le coffre dans `/var/lib/keyfold`. Placez `kf` dans le chemin des commandes des appareils qui l'utilisent. Pour compiler depuis un clone avec Go et Bun installés, lancez `make install`, `make build` et `make web-build`. Utilisez les binaires de `bin/` et l'interface web de `apps/web/dist`.",
