@@ -2,7 +2,7 @@
 
 This changelog follows Keep a Changelog and uses Semantic Versioning.
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-12-23
 
 ### Added
 
