@@ -277,3 +277,44 @@ func TestSSHAgentAddThenRemoveChangesOnlyTheFlag(t *testing.T) {
 		t.Error("a refused -add wrote the item")
 	}
 }
+
+// A key stored with kf set must be one the SSH agent can serve. Before, the
+// item held the key as a plain value only, and -add refused it with "has no
+// SSH key": no CLI command could make a key the agent serves.
+func TestSetSSHKeyStoresAKeyTheAgentCanServe(t *testing.T) {
+	url, st, id := kftest.SetupVault(t)
+	key, pub := fakeSSHKey(t, "")
+	var stderr bytes.Buffer
+	if code := run([]string{"-server", url, "set", "fake-cli-key", "-kind", "ssh-key"}, kftest.FileWith(t, key.Private), kftest.FileWith(t, ""), &stderr); code != 0 {
+		t.Fatalf("set: exit %d: %s", code, stderr.String())
+	}
+	if code, _, stderr := kfOut(t, url, "ssh-agent", "-add", "fake-cli-key"); code != 0 || stderr != "" {
+		t.Fatalf("-add: exit %d, stderr %q", code, stderr)
+	}
+	code, stdout, _ := kfOut(t, url, "ssh-agent", "-list")
+	if code != 0 || stdout != "fake-cli-key\t"+ssh.FingerprintSHA256(pub)+"\n" {
+		t.Fatalf("-list: exit %d, stdout %q", code, stdout)
+	}
+
+	// A new value keeps the consent already given, and kf get still prints
+	// what was set.
+	next, nextPub := fakeSSHKey(t, "")
+	if code := run([]string{"-server", url, "set", "fake-cli-key"}, kftest.FileWith(t, next.Private), kftest.FileWith(t, ""), &stderr); code != 0 {
+		t.Fatalf("second set: exit %d: %s", code, stderr.String())
+	}
+	_, it := item(t, st, id, "fake-cli-key")
+	if it.SSHKey == nil || !it.SSHKey.Agent || it.SSHKey.Fingerprint != ssh.FingerprintSHA256(nextPub) {
+		t.Fatalf("after a new value: %+v", it.SSHKey)
+	}
+	if it.Value != strings.TrimSuffix(next.Private, "\n") {
+		t.Error("kf set no longer keeps the value kf get prints")
+	}
+
+	// A value that is not a key is stored as before, without a key pair.
+	if code := run([]string{"-server", url, "set", "fake-not-a-key", "-kind", "ssh-key"}, kftest.FileWith(t, "fake-not-a-key-value\n"), kftest.FileWith(t, ""), &stderr); code != 0 {
+		t.Fatalf("set of a plain value: exit %d: %s", code, stderr.String())
+	}
+	if _, plain := item(t, st, id, "fake-not-a-key"); plain.SSHKey != nil || plain.Value != "fake-not-a-key-value" {
+		t.Errorf("a plain value: %+v", plain)
+	}
+}

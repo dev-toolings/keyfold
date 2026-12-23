@@ -9,8 +9,9 @@ no outside audit. Each statement below comes from the code or from the
 documents it links to, so you can check it.
 
 `kf ssh-agent`, `kf git-credential` and `kf proxy` are covered by Go tests
-with test clients and test upstreams. They have not been tried against every
-OpenSSH version, a real HTTPS API or a WebSocket.
+with test clients and test upstreams. On 23 December 2026 they were also tried
+with OpenSSH 10.2, the git client and two public HTTPS services, a WebSocket
+upgrade included. Other OpenSSH versions are not tried.
 
 ## What Keyfold protects
 

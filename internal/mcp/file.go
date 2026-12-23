@@ -72,7 +72,7 @@ func fileItem(in fileInput, now string) (vault.Item, error) {
 	}
 	switch in.Kind {
 	case "ssh-key":
-		it.SSHKey, err = sshKeyOf(content)
+		it.SSHKey, err = SSHKeyOf(content)
 		if err != nil {
 			return vault.Item{}, fmt.Errorf("%s: %w", in.Path, err)
 		}
@@ -127,9 +127,9 @@ func readLocalFile(path string) (string, error) {
 	return string(b), err
 }
 
-// sshKeyOf returns the key pair of a private key file. An encrypted key
+// SSHKeyOf returns the key pair of a private key file. An encrypted key
 // keeps its encryption: its public key is read from the file all the same.
-func sshKeyOf(private string) (*vault.SSHKey, error) {
+func SSHKeyOf(private string) (*vault.SSHKey, error) {
 	var pub ssh.PublicKey
 	signer, err := ssh.ParsePrivateKey([]byte(private))
 	var missing *ssh.PassphraseMissingError

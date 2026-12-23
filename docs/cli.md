@@ -67,10 +67,16 @@ SSH_ASKPASS=./askpass.sh SSH_ASKPASS_REQUIRE=force ssh-add ~/path/to/key
 file on disk. It serves only the items you allowed.
 
 ```sh
+kf set ssh.deploy -kind ssh-key < ~/.ssh/id_ed25519   # store the private key
 kf ssh-agent -add ssh.deploy     # allow this SSH key item for the agent
 kf ssh-agent -list               # one line per allowed key: name, fingerprint
 kf ssh-agent                     # serves until SIGINT or SIGTERM
 ```
+
+`kf set -kind ssh-key` reads a private key and stores it with its public key
+and fingerprint, the form the agent serves. An agent can do the same with
+`kf.importFile` ([MCP server](mcp.md)). A value that is not a private key is
+stored as a plain value, and `-add` then answers that the item has no SSH key.
 
 `kf ssh-agent` stays in the foreground: run it in its own terminal or as a user
 service. Its first line on stdout is `SSH_AUTH_SOCK=<path>; export SSH_AUTH_SOCK;`.
@@ -114,9 +120,10 @@ same user and asks nothing before a signature. The agent flag of the item is
 your consent. With agent forwarding (`ssh -A`), the remote host can ask for
 signatures too. Each request lists and decrypts the items again, twice per SSH
 connection. While the vault is locked, the SSH library writes one log line on
-stderr per refused request; it holds no secret. This agent is tested with the
-Go SSH agent client, not yet against every OpenSSH version. The
-[threat model](threat-model.md) says more.
+stderr per refused request; it holds no secret. This agent was tried with
+OpenSSH 10.2 on 23 December 2026 (`ssh-add -l`, `ssh-keygen -Y sign`, and an
+`ssh` login with an Ed25519 key and with an RSA key); other versions are not
+tried. The [threat model](threat-model.md) says more.
 
 ## Git credential helper
 
@@ -263,8 +270,9 @@ upstreams that do not echo headers. Whoever holds the token can call any
 method and path under the upstream's base path: if that API can show or
 rotate keys, so can the client. The client talks to the proxy in plain HTTP on
 loopback. It speaks HTTP to declared upstreams only and does not intercept TLS
-to other hosts. It is tested against local test upstreams, not yet against a
-real HTTPS API or a WebSocket. The [threat model](threat-model.md)
+to other hosts. It was tried on 23 December 2026 against two public HTTPS
+services, with a streamed answer and a WebSocket upgrade; the log line of an
+upgraded connection shows status 0. The [threat model](threat-model.md)
 says more.
 
 ## Items this client cannot read
