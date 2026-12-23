@@ -26,6 +26,27 @@ jobs:
           sh packaging/keyfold-backup_test.sh
           python3 -B packaging/keyfold_offsite_test.py
           sh packaging/deploy-host_test.sh
+      # The kf binary must not depend on the directory it is built in. The flags
+      # are those of the release build. cp -a keeps .git, so both builds carry
+      # the same version control stamp. The copy has its own build cache: its
+      # packages are compiled again, not taken from the first build.
+      - name: Reproducible kf binary
+        shell: bash
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          copy="$RUNNER_TEMP/keyfold-copy"
+          cp -a . "$copy"
+          ldflags="-X keyfold/internal/version.Version=dev -X keyfold/internal/version.Commit=$(git rev-parse --short=7 HEAD)"
+          go build -trimpath -ldflags "$ldflags" -o "$RUNNER_TEMP/kf-checkout" ./apps/cli
+          (cd "$copy" && GOCACHE="$RUNNER_TEMP/keyfold-copy-gocache" go build -trimpath -ldflags "$ldflags" -o "$RUNNER_TEMP/kf-copy" ./apps/cli)
+          from_checkout=$(sha256sum < "$RUNNER_TEMP/kf-checkout")
+          from_copy=$(sha256sum < "$RUNNER_TEMP/kf-copy")
+          if [[ "$from_checkout" != "$from_copy" ]]; then
+            echo "::error::kf is not reproducible: sha256 ${from_checkout%% *} built in $PWD, ${from_copy%% *} built in $copy"
+            exit 1
+          fi
+          echo "kf is reproducible: sha256 ${from_checkout%% *} from both directories"
       - name: Known vulnerabilities in Go code
         run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
       - name: Known vulnerabilities in web packages
