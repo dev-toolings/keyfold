@@ -102,6 +102,7 @@ directory, then check the archive before you open it:
 
 ```sh
 sha256sum -c --ignore-missing checksums.txt
+gh attestation verify keyfold_<tag>_linux_amd64.tar.gz --repo dev-toolings/keyfold
 tar -xzf keyfold_<tag>_linux_amd64.tar.gz
 ```
 

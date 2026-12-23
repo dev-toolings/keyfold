@@ -99,6 +99,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      # The attestation is signed with this run's identity and stored by GitHub.
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -148,6 +151,12 @@ jobs:
           sha256sum -- ./*.tar.gz > checksums.txt
       # Check again for a draft created while the builds ran.
       - *check_release_state
+      # Signed build provenance for each archive, before anything is published:
+      # gh attestation verify <archive> --repo <owner>/<repository>
+      - name: Attest the archives
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/keyfold-release/*.tar.gz
       - name: Publish GitHub release
         shell: bash
         env:
@@ -207,12 +216,16 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       packages: write
+      # The attestation is signed with this run's identity and stored by GitHub.
+      id-token: write
+      attestations: write
     steps:
       - name: Log in to GHCR
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username x-access-token --password-stdin
       - name: Publish multi-architecture image
+        id: publish
         shell: bash
         run: |
           image="ghcr.io/${REPOSITORY%%/*}/keyfold"
@@ -224,3 +237,21 @@ jobs:
           fi
           docker buildx imagetools create "${tags[@]}" \
             "$image:build-$GITHUB_RUN_ID-amd64" "$image:build-$GITHUB_RUN_ID-arm64"
+          # The digest of the index just published names the image to attest.
+          digest=$(docker buildx imagetools inspect "$image:$version" --format '{{json .Manifest}}' | jq -r .digest)
+          if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
+            printf 'Could not read the digest of %s:%s.\n' "$image" "$version" >&2
+            exit 1
+          fi
+          printf 'image=%s\ndigest=%s\n' "$image" "$digest" >> "$GITHUB_OUTPUT"
+      # Signed build provenance for the image, kept next to it in the registry:
+      # gh attestation verify oci://<image>:<version> --repo <owner>/<repository>
+      - name: Attest the image
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ steps.publish.outputs.image }}
+          subject-digest: ${{ steps.publish.outputs.digest }}
+          push-to-registry: true
+          # The storage record is an extra for organization dashboards and
+          # needs one more permission; verification does not use it.
+          create-storage-record: false
