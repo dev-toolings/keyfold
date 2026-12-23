@@ -172,11 +172,19 @@ is refused when group or others can write it: `chmod 600` it.
 ```
 
 - The alias (`openai` here) holds lower case letters, digits and `-`, 1 to 32
-  characters.
+  characters. The alias `token` is refused: its variable would be
+  `KF_PROXY_TOKEN`, the name of the token.
 - `upstream` is `https://host[:port][/base]`, or `http://` on a loopback host.
-  It takes no query, no fragment and no user info.
-- `header` is one HTTP header name. `value` is text with exactly one
-  `{{ kf://name/field }}` reference, the syntax of `kf inject`.
+  It takes no query, no fragment and no user info, and its base path is plain
+  text (no escaped character, no `.` or `..` segment).
+- `header` is one HTTP header name. Headers that describe the connection
+  (`Host`, `Connection`, `Content-Length`, `Transfer-Encoding` and the like)
+  are refused. `value` is text with exactly one `{{ kf://name/field }}`
+  reference, the syntax of `kf inject`, with no space at either end.
+- The file must declare at least one upstream. An error names the entry and
+  the reason, never the upstream or the value typed there.
+- A reference is resolved once, at start. A `totp` field would give a code
+  that stops working after 30 seconds: use a field that does not change.
 
 ### Running it
 
@@ -196,7 +204,9 @@ base64url characters (32 random bytes). It listens on a loopback address
 - With `-- cmd`, it prints nothing, runs `cmd` with those variables added to
   its environment, stops serving when `cmd` ends and exits with its code.
   `cmd` finds the local addresses and the throwaway token in its environment,
-  and no vault value.
+  and no vault value. No request line is logged in this mode: `cmd` owns the
+  terminal. As with `kf run`, the `--` is optional and `kf` handles no signal
+  while `cmd` runs.
 
 With the file above, a client sends the token where the API key would go:
 
@@ -208,41 +218,53 @@ A request to `/<alias>/<rest>` must carry, in the declared header, the declared
 value with the token in place of the reference. The header then takes the real
 value, `Host` becomes the upstream's, and the request goes to the upstream
 address followed by `/<rest>` with its query. Method, body and the other
-end-to-end headers are unchanged. Hop-by-hop headers are dropped and no
-forwarding header is added. The answer is copied as it arrives, a streamed one
-(server-sent events) included.
+end-to-end headers are unchanged. The declared header must hold exactly one
+value. Hop-by-hop headers are dropped, `Forwarded` and `X-Forwarded-*` headers
+sent by the client are removed, and none is added. The answer is copied as it
+arrives, a streamed one (server-sent events) included, with no decompression.
 
 | Status | When |
 |---|---|
-| 401 | The token is missing or wrong. The upstream is not called. |
+| 503 | The `kf` agent stopped (`kf lock` or the end of the unlock time). Body: `vault locked: run kf unlock, then restart kf proxy`. Final for this run, even after a new `kf unlock`. |
+| 400 | The path does not stay under the alias: `//host`, an absolute URL, or a `.` or `..` segment, plain or percent-encoded. The upstream is not called. |
 | 404 | The alias is unknown. |
-| 400 | The path does not stay under the alias (`//host`, `..`, an absolute URL). The upstream is not called. |
+| 401 | The token is missing or wrong. The upstream is not called. |
 | 502 | The upstream cannot be reached. |
-| 503 | The `kf` agent stopped (`kf lock` or the end of the unlock time). Body: `vault locked: run kf unlock, then restart kf proxy`. |
+
+The checks run in that order, so a caller without the token can tell a
+declared alias (401) from an unknown one (404).
 
 A redirect answered by the upstream goes back to the client as it is: the
 proxy never follows one, and only reaches the declared upstream of the alias.
 
 Within 10 seconds after the `kf` agent stops, the proxy erases the values it
-holds and answers 503. Run `kf unlock`, then start `kf proxy` again.
+holds and answers 503: it asks the agent on each request that carries the
+token, and every 5 seconds. A request accepted before the lock runs to its
+end. Run `kf unlock`, then start `kf proxy` again.
 
-The proxy logs one line per request on stderr:
-`<method> <alias> <status> <duration>`. It never writes a vault value, a
+Without a command, the proxy logs one line per request on stderr:
+`<method> <alias> <status> <duration>`, with `-` as the alias when the path
+names none and after the lock. It never writes a vault value, a
 header, a query string or a body. The throwaway token is not a vault value: it
 may be printed, and it is useless once the proxy stops.
 
 What it refuses at start (exit 1, before anything listens): no `proxy.json`;
 an invalid entry, named by its alias with the reason; a `-listen` address that
 is not loopback; an upstream that is neither HTTPS nor loopback; a locked
-vault; a reference to a missing item or field (the alias is named, never a
-value); a `cmd` that cannot be started.
+vault; a reference to a missing item or field, or to an empty value or one
+with a line break (the alias is named, never a value); a `cmd` that cannot be
+started.
 
 Limits: the proxy holds the values in memory while it runs. Any process that
 holds the throwaway token can use the credential through the proxy until it
 stops. The proxy does not read the answers: an upstream that sends a request
 header back in its answer shows the credential to the client, so declare only
-upstreams that do not echo headers. It speaks HTTP to declared upstreams only
-and does not intercept TLS to other hosts. The [threat model](threat-model.md)
+upstreams that do not echo headers. Whoever holds the token can call any
+method and path under the upstream's base path: if that API can show or
+rotate keys, so can the client. The client talks to the proxy in plain HTTP on
+loopback. It speaks HTTP to declared upstreams only and does not intercept TLS
+to other hosts. It is tested against local test upstreams, not yet against a
+real HTTPS API or a WebSocket. The [threat model](threat-model.md)
 says more.
 
 ## Items this client cannot read

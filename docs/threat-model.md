@@ -8,8 +8,9 @@ Keyfold is a vault for one person. It was written by one maintainer and has had
 no outside audit. Each statement below comes from the code or from the
 documents it links to, so you can check it.
 
-The parts about `kf ssh-agent`, `kf git-credential` and `kf proxy` are
-described from their specification.
+`kf ssh-agent`, `kf git-credential` and `kf proxy` are covered by Go tests
+with test clients and test upstreams. They have not been tried against every
+OpenSSH version, a real HTTPS API or a WebSocket.
 
 ## What Keyfold protects
 
@@ -305,7 +306,18 @@ Limits of `kf ssh-agent`:
 Limits of `kf proxy`:
 
 - It holds the resolved values in memory while it runs. It erases them within
-  10 seconds after the `kf` agent stops, then answers 503.
+  10 seconds after the `kf` agent stops, then answers 503 until it is
+  restarted. The erasure is best effort: the proxy wipes its own copies, but
+  Go offers no way to wipe the items decrypted at start or the buffers of a
+  request in flight, and a request accepted before the lock runs to its end.
+- Whoever holds the token can call any method and path under the declared
+  base path of the upstream. If that API can show, create or rotate keys, the
+  client can do it too.
+- A caller without the token learns which aliases are declared: an unknown
+  alias answers 404, a declared one 401.
+- The client talks to the proxy in plain HTTP on loopback. The proxy follows
+  the `HTTPS_PROXY` settings of its environment to reach an upstream, inside a
+  TLS tunnel.
 - Any process that holds the throwaway token can use the credential through
   the proxy until it stops. The token is in the environment of the command
   started with `kf proxy -- cmd`, or printed on stdout without a command.

@@ -85,8 +85,9 @@ packages/vault-core/  TypeScript crypto, API client, statistics, generator,
                       TOTP and breach check, shared by the TypeScript clients
 internal/        shared Go packages: vault, store, api, logger, agent,
                  client (the Go clients' API client), mcp (the kf mcp
-                 server), transfer (import and export formats), wordlist,
-                 kftest (test helpers)
+                 server), sshagent (the SSH agent of kf ssh-agent), proxy
+                 (the reverse proxy of kf proxy), transfer (import and
+                 export formats), wordlist, kftest (test helpers)
 internal/hosts/  host validation helpers, local requests and client addresses
 internal/version/ build version and commit
 packaging/       container, Compose example with Caddy, systemd units and backup timer
