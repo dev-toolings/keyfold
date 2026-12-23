@@ -324,6 +324,11 @@ func TestProxyGivesTheCommandTheTokenOnly(t *testing.T) {
 	if strings.Contains(stdout, fakeProxySecret) || strings.Contains(stderr.String(), fakeProxySecret) {
 		t.Error("the vault value reached the command or stderr")
 	}
+	// The command owns the terminal (an agent's full screen interface): a
+	// request line written there would land in the middle of its display.
+	if strings.Contains(stderr.String(), "GET fake-api") {
+		t.Errorf("kf proxy wrote a request line on the command's terminal: %q", stderr.String())
+	}
 	if seen := up.seen(); len(seen) != 1 || !strings.Contains(seen[0], "\r\nAuthorization: Bearer "+fakeProxySecret+"\r\n") {
 		t.Errorf("the upstream got: %q", seen)
 	}

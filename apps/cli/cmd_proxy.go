@@ -39,11 +39,17 @@ func cmdProxy(c *client.Client, args []string, stdin *os.File, stdout, stderr io
 		return 0, err
 	}
 	now := time.Now()
+	// With a command, that command owns the terminal: a request line would
+	// land in the middle of what it displays. The log is for kf proxy alone.
+	requestLog := stderr
+	if fs.NArg() > 0 {
+		requestLog = io.Discard
+	}
 	p, err := proxy.New(entries, func(ref string) (string, error) { return client.Resolve(items, ref, now) }, proxy.Options{
 		// Only whether the agent answers matters: the identity it answers
 		// with is dropped at once.
 		Unlocked: func() bool { _, err := agent.Identity(c.Base); return err == nil },
-		Log:      stderr,
+		Log:      requestLog,
 	})
 	c.Logout() // the session is not needed while the proxy serves
 	if err != nil {
