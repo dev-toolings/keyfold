@@ -104,8 +104,8 @@ override version_valid := $(if $(findstring $(version_newline),$(VERSION)),,$(sh
 ifeq ($(version_valid),yes)
 build: ## Build the kf and keyfold-server binaries into bin/
 	@ldflags="-X keyfold/internal/version.Version=$(VERSION) -X keyfold/internal/version.Commit=$(COMMIT)"; \
-		go build -ldflags "$$ldflags" -o bin/kf ./apps/cli && \
-		go build -ldflags "$$ldflags" -o bin/keyfold-server ./apps/server
+		go build -trimpath -ldflags "$$ldflags" -o bin/kf ./apps/cli && \
+		go build -trimpath -ldflags "$$ldflags" -o bin/keyfold-server ./apps/server
 	@printf "$(C_OK)[make] built bin/kf and bin/keyfold-server$(C_RESET)\n"
 
 image: ## Build the vault container image tagged keyfold:$(VERSION)

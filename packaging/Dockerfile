@@ -20,8 +20,8 @@ ARG VERSION=dev
 ARG COMMIT=
 ENV CGO_ENABLED=0
 RUN ldflags="-X keyfold/internal/version.Version=${VERSION} -X keyfold/internal/version.Commit=${COMMIT}"; \
-    go build -ldflags "$ldflags" -o /out/kf ./apps/cli && \
-    go build -ldflags "$ldflags" -o /out/keyfold-server ./apps/server
+    go build -trimpath -ldflags "$ldflags" -o /out/kf ./apps/cli && \
+    go build -trimpath -ldflags "$ldflags" -o /out/keyfold-server ./apps/server
 
 # BusyBox provides wget for the health check in a smaller base than Alpine.
 FROM busybox:1.37.0-musl
