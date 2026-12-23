@@ -67,10 +67,16 @@ SSH_ASKPASS=./askpass.sh SSH_ASKPASS_REQUIRE=force ssh-add ~/path/to/key
 file on disk. It serves only the items you allowed.
 
 ```sh
+kf set ssh.deploy -kind ssh-key < ~/.ssh/id_ed25519   # store the private key
 kf ssh-agent -add ssh.deploy     # allow this SSH key item for the agent
 kf ssh-agent -list               # one line per allowed key: name, fingerprint
 kf ssh-agent                     # serves until SIGINT or SIGTERM
 ```
+
+`kf set -kind ssh-key` reads a private key and stores it with its public key
+and fingerprint, the form the agent serves. An agent can do the same with
+`kf.importFile` ([MCP server](mcp.md)). A value that is not a private key is
+stored as a plain value, and `-add` then answers that the item has no SSH key.
 
 `kf ssh-agent` stays in the foreground: run it in its own terminal or as a user
 service. Its first line on stdout is `SSH_AUTH_SOCK=<path>; export SSH_AUTH_SOCK;`.

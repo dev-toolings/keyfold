@@ -28,6 +28,8 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
 - `kf ssh-agent` serves the SSH key items allowed for the agent to `ssh`, with
   no key file on disk. Keys are read on each request, so `kf lock` stops it.
   `-add`, `-remove` and `-list` choose which keys it serves.
+  `kf set -kind ssh-key` stores a private key with its public key and
+  fingerprint, so a key added from the command line can be served.
 - `kf git-credential` is a git credential helper: `get` answers from the one
   login or token item whose address matches; `store` and `erase` change nothing.
 - `kf proxy` forwards requests to the upstreams declared in `proxy.json` and

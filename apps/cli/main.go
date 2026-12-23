@@ -465,6 +465,15 @@ func cmdSet(c *client.Client, args []string, stdin *os.File, stderr io.Writer) e
 	if *kind != "" {
 		it.Kind = *kind
 	}
+	// An SSH key also gets its key pair, the form kf ssh-agent serves and
+	// the web UI shows. The consent given with ssh-agent -add stays. A value
+	// that is not a private key is stored as before.
+	if it.Kind == "ssh-key" {
+		if key, err := mcp.SSHKeyOf(value + "\n"); err == nil {
+			key.Agent = it.SSHKey != nil && it.SSHKey.Agent
+			it.SSHKey = key
+		}
+	}
 	setFlags := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
 	if setFlags["note"] {
