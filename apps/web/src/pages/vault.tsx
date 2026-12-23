@@ -68,29 +68,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useToast } from "@/components/ui/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useT } from "@/i18n";
 import {
   CLASSIFICATION_FILTER_FIELDS,
-  CLASSIFICATION_LABELS,
   type ClassificationFilters,
   classificationKey,
   classificationOptions,
-  ENVIRONMENT_LABELS,
   entriesInVaultScope,
   matchesClassification,
   type VaultScope,
   vaultScopeSearch,
 } from "@/lib/classification";
 import { CLEAR_SECONDS, copySecret } from "@/lib/clipboard";
-import {
-  errorMessage,
-  FILTER_LABELS,
-  formatDate,
-  formatRelative,
-  KIND_ICONS,
-  KIND_LABELS,
-  KIND_PLURALS,
-  plural,
-} from "@/lib/labels";
+import { errorMessage, formatDate, formatRelative, KIND_ICONS } from "@/lib/labels";
 import {
   forgetProjectRename,
   inspectProjectRename,
@@ -114,6 +104,7 @@ const column = createColumnHelper<typeof features, Row>();
 
 /** Renames the current project and its items; the form keeps its own draft and error. */
 function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newName: string) => Promise<void> }) {
+  const t = useT();
   const { entries, projects, unreadable, loading, now } = useVault();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(name);
@@ -125,7 +116,7 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
   let progress = "";
   if (open && pending && !busy) {
     if (loading || now === unverifiedAt) {
-      progress = `${pending.movedIds.length} sur ${pending.itemIds.length} déplacements ont été confirmés.`;
+      progress = t.vault.moveProgress(pending.movedIds.length, pending.itemIds.length);
     } else {
       try {
         const { moved, project, projectAtDestination } = inspectProjectRename(
@@ -133,8 +124,8 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
           name,
           pending,
         );
-        progress = `${moved.length} sur ${pending.itemIds.length} éléments portent déjà le nouveau nom.`;
-        if (project && !projectAtDestination) progress += " La fiche du projet porte encore l’ancien nom.";
+        progress = t.vault.renameProgress(moved.length, pending.itemIds.length);
+        if (project && !projectAtDestination) progress += ` ${t.vault.projectRecordOldName}`;
       } catch (error) {
         conflict = errorMessage(error);
       }
@@ -158,7 +149,7 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
       <DialogTrigger asChild>
         <Button variant="outline" size="sm">
           <Pencil aria-hidden="true" />
-          Renommer le projet
+          {t.vault.renameProject}
         </Button>
       </DialogTrigger>
       <DialogContent className="w-[calc(100%-2rem)] sm:max-w-md">
@@ -170,7 +161,7 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
             event.preventDefault();
             if (busy || conflict) return;
             if (!draft.trim()) {
-              setError("Saisissez le nom du projet.");
+              setError(t.common.projectNameRequired);
               return;
             }
             setBusy(true);
@@ -188,14 +179,12 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
           }}
         >
           <DialogHeader>
-            <DialogTitle>Renommer « {name} »</DialogTitle>
-            <DialogDescription>
-              Le projet et tous ses éléments, dans tous ses environnements, prennent le nouveau nom.
-            </DialogDescription>
+            <DialogTitle>{t.vault.renameTitle(name)}</DialogTitle>
+            <DialogDescription>{t.vault.renameText}</DialogDescription>
           </DialogHeader>
           <fieldset disabled={busy} className="flex flex-col gap-2">
             <Label htmlFor="project-rename" isRequired>
-              Nouveau nom
+              {t.vault.newName}
             </Label>
             <Input
               id="project-rename"
@@ -212,15 +201,10 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
               {progress}
             </p>
           )}
-          {pending && !busy && (
-            <p className="text-sm text-muted-foreground">
-              Si vous oubliez cette reprise, les éléments resteront dans leurs projets actuels. Vous pourrez les
-              réaffecter un par un depuis leurs fiches.
-            </p>
-          )}
+          {pending && !busy && <p className="text-sm text-muted-foreground">{t.vault.forgetHint}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>
-              {pending ? "Fermer" : "Annuler"}
+              {pending ? t.common.close : t.common.cancel}
             </Button>
             {pending && (
               <Button
@@ -238,11 +222,11 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
                   }
                 }}
               >
-                Oublier la reprise
+                {t.vault.forget}
               </Button>
             )}
             <Button type="submit" disabled={busy || Boolean(conflict)}>
-              {busy ? "Renommage en cours…" : pending ? "Reprendre" : "Renommer"}
+              {busy ? t.vault.renaming : pending ? t.vault.resume : t.vault.rename}
             </Button>
           </DialogFooter>
         </form>
@@ -252,6 +236,7 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
 }
 
 export function VaultPage() {
+  const t = useT();
   const { entries, projects, removeProject, renameProject, loading, error, flags, now } = useVault();
   const notify = useToast();
   const [deletingProject, setDeletingProject] = useState(false);
@@ -278,10 +263,10 @@ export function VaultPage() {
     vaultScope.kind === "project"
       ? vaultScope.name
       : vaultScope.kind === "unassigned"
-        ? "Sans projet"
+        ? t.common.noProject
         : kind
-          ? KIND_PLURALS[kind]
-          : "Coffre";
+          ? t.kindPlurals[kind]
+          : t.pages.vault.title;
   const filterParam = params.get("filter");
   const filter = FILTERS.includes(filterParam as Filter) ? (filterParam as Filter) : null;
   const environmentParam = params.get("environment");
@@ -324,10 +309,10 @@ export function VaultPage() {
       .filter((e) => !kind || e.item.kind === kind)
       .filter((e) => !filter || flags[filter].has(e.id))
       .filter((e) => !environmentFilter || (e.item.environment ?? "none") === environmentFilter)
-      .filter(matchesVaultQuery(query))
+      .filter(matchesVaultQuery(query, t.kinds))
       .filter(matchesClassification(filters))
       .map((e) => ({ ...e, flags: FILTERS.filter((f) => flags[f].has(e.id)) }));
-  }, [scopeEntries, kind, filter, environmentFilter, query, flags, filters]);
+  }, [scopeEntries, kind, filter, environmentFilter, query, flags, filters, t.kinds]);
 
   const open = useCallback(
     (id: string) =>
@@ -340,13 +325,13 @@ export function VaultPage() {
       column.columns([
         column.accessor((r) => r.item.name, {
           id: "name",
-          header: "Nom",
+          header: t.common.name,
           sortFn: "text",
           cell: ({ row }) => (
             <div className="flex min-w-0 flex-col">
               <span className="flex items-center gap-1.5 truncate font-medium">
                 {row.original.item.favorite && (
-                  <Star className="size-3.5 shrink-0 fill-current text-amber-500" aria-label="Favori" />
+                  <Star className="size-3.5 shrink-0 fill-current text-amber-500" aria-label={t.common.favorite} />
                 )}
                 <span className="truncate">{row.original.item.name}</span>
                 {vaultScope.kind === "all" && row.original.item.project && (
@@ -366,23 +351,23 @@ export function VaultPage() {
             </div>
           ),
         }),
-        column.accessor((r) => KIND_LABELS[r.item.kind], {
+        column.accessor((r) => t.kinds[r.item.kind], {
           id: "kind",
-          header: "Type",
+          header: t.common.type,
           sortFn: "text",
           cell: ({ row }) => {
             const Icon = KIND_ICONS[row.original.item.kind];
             return (
               <span className="flex items-center gap-2 text-muted-foreground">
                 <Icon className="size-4" />
-                {KIND_LABELS[row.original.item.kind]}
+                {t.kinds[row.original.item.kind]}
               </span>
             );
           },
         }),
         column.accessor((r) => new Date(r.item.updated_at).getTime(), {
           id: "updated",
-          header: "Modifié",
+          header: t.vault.modified,
           sortFn: "basic",
           sortDescFirst: true,
           cell: ({ row }) => (
@@ -397,18 +382,18 @@ export function VaultPage() {
         }),
         column.accessor((r) => r.flags.length, {
           id: "status",
-          header: "État",
+          header: t.common.status,
           sortFn: "basic",
           sortDescFirst: true,
           cell: ({ row }) => <StatusBadges flags={row.original.flags} />,
         }),
         column.display({
           id: "actions",
-          header: () => <span className="sr-only">Actions</span>,
+          header: () => <span className="sr-only">{t.vault.actions}</span>,
           cell: ({ row }) => <RowActions entry={row.original} onOpen={() => open(row.original.id)} />,
         }),
       ]),
-    [now, open, vaultScope.kind],
+    [now, open, vaultScope.kind, t],
   );
 
   const table = useTable({
@@ -434,7 +419,7 @@ export function VaultPage() {
             {scopeEnvironment && <EnvironmentBadge environment={scopeEnvironment} />}
           </div>
           <p className="text-sm text-muted-foreground">
-            {plural(kind && kindIsView ? counts[kind] : scopeEntries.length, "élément chiffré", "éléments chiffrés")}
+            {t.vault.encryptedItems(kind && kindIsView ? counts[kind] : scopeEntries.length)}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -450,7 +435,7 @@ export function VaultPage() {
                   { pathname: "/personal/vault", search: vaultScopeSearch({ ...vaultScope, name: newName.trim() }) },
                   { replace: true },
                 );
-                notify("success", "Projet renommé.");
+                notify("success", t.vault.projectRenamed);
               }}
             />
           )}
@@ -459,7 +444,7 @@ export function VaultPage() {
               <AlertDialogTrigger asChild>
                 <Button variant="destructive" size="sm" disabled={deletingProject}>
                   <Trash2 aria-hidden="true" />
-                  Supprimer le projet
+                  {t.vault.deleteProject}
                 </Button>
               </AlertDialogTrigger>
               <AlertDialogContent
@@ -471,14 +456,11 @@ export function VaultPage() {
                 }}
               >
                 <AlertDialogHeader>
-                  <AlertDialogTitle>Supprimer définitivement « {vaultScope.name} » ?</AlertDialogTitle>
-                  <AlertDialogDescription>
-                    Le projet est supprimé dans tous ses environnements. Ses éléments seront conservés dans « Sans
-                    projet ».
-                  </AlertDialogDescription>
+                  <AlertDialogTitle>{t.vault.deleteProjectTitle(vaultScope.name)}</AlertDialogTitle>
+                  <AlertDialogDescription>{t.vault.deleteProjectText}</AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>
-                  <AlertDialogCancel>Annuler</AlertDialogCancel>
+                  <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
                   <AlertDialogAction
                     variant="destructive"
                     disabled={deletingProject}
@@ -492,7 +474,7 @@ export function VaultPage() {
                         await removeProject(vaultScope.name, entryId);
                         setVaultSearch({ query: null, filters: {} });
                         navigate({ pathname: "/personal/vault", search: "" }, { replace: true });
-                        notify("success", "Projet supprimé.");
+                        notify("success", t.vault.projectDeleted);
                       } catch (error) {
                         notify("error", errorMessage(error));
                       } finally {
@@ -500,7 +482,7 @@ export function VaultPage() {
                       }
                     }}
                   >
-                    Supprimer
+                    {t.common.delete}
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>
@@ -509,7 +491,7 @@ export function VaultPage() {
           <Button size="sm" asChild>
             <Link to={newItem} state={{ fromVault: true }}>
               <Plus />
-              Nouvel élément
+              {t.common.newItem}
             </Link>
           </Button>
         </div>
@@ -518,28 +500,29 @@ export function VaultPage() {
       {vaultScope.kind === "all" && (!kind || kind === "login") && (
         <details className="min-w-0 rounded-lg border px-3 text-sm">
           <summary className="cursor-pointer rounded-sm py-3 font-medium focus-visible:outline-2">
-            Comment importer mes mots de passe Google ?
+            {t.vault.googleImport.summary}
           </summary>
           <ol className="mb-4 max-w-prose list-decimal space-y-3 pl-5">
             <li>
-              Sur ordinateur, ouvrez le profil Chrome qui contient vos comptes. Saisissez{" "}
-              <code className="wrap-anywhere">chrome://password-manager/settings</code> dans la barre d’adresse. Sous{" "}
-              <strong>Exporter les mots de passe</strong>, cliquez sur <strong>Télécharger le fichier</strong>.
-              Choisissez un dossier local non partagé, car le fichier CSV contient vos mots de passe en clair.
+              {t.vault.googleImport.openProfile}{" "}
+              <code className="wrap-anywhere">chrome://password-manager/settings</code>{" "}
+              {t.vault.googleImport.addressBar} <strong>{t.vault.googleImport.exportPasswords}</strong>
+              {t.vault.googleImport.click} <strong>{t.vault.googleImport.downloadFile}</strong>
+              {t.vault.googleImport.chooseFolder}
             </li>
             <li>
-              Dans le terminal, utilisez la commande Keyfold (<code>kf</code>) configurée pour ce coffre. Remplacez le
-              chemin par celui du fichier téléchargé et gardez les guillemets.
+              {t.vault.googleImport.useCommand}
+              <code>kf</code>
+              {t.vault.googleImport.replacePath}
               <pre className="mt-2 rounded-md bg-muted p-2 whitespace-pre-wrap wrap-anywhere">
-                <code>{'kf import -format csv "/chemin/vers/Chrome Passwords.csv"'}</code>
+                <code>{t.vault.googleImport.command}</code>
               </pre>
             </li>
             <li>
-              Le terminal indique combien de comptes ont été importés ou étaient déjà présents. Actualisez le coffre et
-              recherchez un site importé. Sa fiche reprend le site, le mot de passe, la note éventuelle et votre adresse
-              e-mail ou nom d’utilisateur dans le champ <strong>Identifiant</strong>.
+              {t.vault.googleImport.imported} <strong>{t.vault.googleImport.importedField}</strong>
+              {t.vault.googleImport.importedEnd}
             </li>
-            <li>Après avoir vérifié vos comptes, supprimez le fichier CSV et videz la corbeille.</li>
+            <li>{t.vault.googleImport.cleanUp}</li>
           </ol>
         </details>
       )}
@@ -551,7 +534,7 @@ export function VaultPage() {
             const labels = typeof value === "string" ? [value] : value;
             return labels?.length ? (
               <div key={field} className="min-w-0 max-w-full">
-                <dt className="text-xs text-muted-foreground">{CLASSIFICATION_LABELS[field]}</dt>
+                <dt className="text-xs text-muted-foreground">{t.classification[field]}</dt>
                 <dd className="mt-1 flex flex-wrap gap-1">
                   {labels.map((label) => (
                     <Badge
@@ -575,8 +558,8 @@ export function VaultPage() {
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             type="search"
-            aria-label="Rechercher dans les éléments du coffre"
-            placeholder="Nom, identifiant, projet, tag…"
+            aria-label={t.vault.searchItems}
+            placeholder={t.vault.searchPlaceholder}
             value={query}
             onChange={(e) => {
               const value = e.target.value;
@@ -594,25 +577,25 @@ export function VaultPage() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="pointer-coarse:min-h-11">
-                Type
+                {t.common.type}
                 {kind && (
                   <Badge variant="secondary" size="sm">
-                    {KIND_PLURALS[kind]}
+                    {t.kindPlurals[kind]}
                   </Badge>
                 )}
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56 max-w-[calc(100vw-2rem)]">
-              <DropdownMenuLabel>Filtrer par type</DropdownMenuLabel>
+              <DropdownMenuLabel>{t.vault.filterByKind}</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuRadioGroup value={kind ?? ""} onValueChange={(value) => setParam("kind", value || null)}>
                 <DropdownMenuRadioItem value="" className="pointer-coarse:min-h-11">
-                  Tous les types
+                  {t.vault.allKinds}
                   <span className="ml-auto text-xs text-muted-foreground tabular-nums">{scopeEntries.length}</span>
                 </DropdownMenuRadioItem>
                 {KINDS.filter((k) => counts[k] > 0 || k === kind).map((k) => (
                   <DropdownMenuRadioItem key={k} value={k} className="pointer-coarse:min-h-11">
-                    {KIND_PLURALS[k]}
+                    {t.kindPlurals[k]}
                     <span className="ml-auto text-xs text-muted-foreground tabular-nums">{counts[k]}</span>
                   </DropdownMenuRadioItem>
                 ))}
@@ -624,22 +607,22 @@ export function VaultPage() {
           <DropdownMenuTrigger asChild>
             <Button variant="outline" size="sm">
               <ListFilter />
-              État
+              {t.common.status}
               {filter && (
                 <Badge variant="secondary" size="sm">
-                  {FILTER_LABELS[filter]}
+                  {t.filters[filter]}
                 </Badge>
               )}
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
-            <DropdownMenuLabel>Filtrer par état</DropdownMenuLabel>
+            <DropdownMenuLabel>{t.vault.filterByStatus}</DropdownMenuLabel>
             <DropdownMenuSeparator />
             <DropdownMenuRadioGroup value={filter ?? ""} onValueChange={(v) => setParam("filter", v || null)}>
-              <DropdownMenuRadioItem value="">Tous les états</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="">{t.vault.allStatuses}</DropdownMenuRadioItem>
               {FILTERS.map((f) => (
                 <DropdownMenuRadioItem key={f} value={f}>
-                  {FILTER_LABELS[f]}
+                  {t.filters[f]}
                   <span className="ml-auto text-xs text-muted-foreground tabular-nums">
                     {scopeEntries.filter(({ id }) => flags[f].has(id)).length}
                   </span>
@@ -652,10 +635,10 @@ export function VaultPage() {
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button variant="outline" size="sm" className="pointer-coarse:min-h-11">
-                Environnement
+                {t.common.environment}
                 {environmentFilter === "none" ? (
                   <Badge variant="secondary" size="sm">
-                    Sans environnement
+                    {t.common.noEnvironment}
                   </Badge>
                 ) : (
                   environmentFilter && <EnvironmentBadge environment={environmentFilter} size="sm" />
@@ -663,21 +646,21 @@ export function VaultPage() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56 max-w-[calc(100vw-2rem)]">
-              <DropdownMenuLabel>Environnement</DropdownMenuLabel>
+              <DropdownMenuLabel>{t.common.environment}</DropdownMenuLabel>
               <DropdownMenuSeparator />
               <DropdownMenuRadioGroup
                 value={environmentFilter ?? ""}
                 onValueChange={(value) => setParam("environment", value || null)}
               >
                 <DropdownMenuRadioItem value="" className="pointer-coarse:min-h-11">
-                  Tous les environnements
+                  {t.vault.allEnvironments}
                 </DropdownMenuRadioItem>
                 <DropdownMenuRadioItem value="none" className="pointer-coarse:min-h-11">
-                  Sans environnement
+                  {t.common.noEnvironment}
                 </DropdownMenuRadioItem>
                 {ENVIRONMENTS.map((environment) => (
                   <DropdownMenuRadioItem key={environment} value={environment} className="pointer-coarse:min-h-11">
-                    {ENVIRONMENT_LABELS[environment]}
+                    {t.environments[environment]}
                   </DropdownMenuRadioItem>
                 ))}
               </DropdownMenuRadioGroup>
@@ -685,7 +668,7 @@ export function VaultPage() {
           </DropdownMenu>
         )}
         {classification.map(({ field, options }) => {
-          const label = CLASSIFICATION_LABELS[field];
+          const label = t.classification[field];
           const active = filters[field] ?? "";
           if (!active && options.length === 0) return null;
           return (
@@ -705,7 +688,7 @@ export function VaultPage() {
                 <DropdownMenuSeparator />
                 <DropdownMenuRadioGroup value={active} onValueChange={(value) => setClassificationFilter(field, value)}>
                   <DropdownMenuRadioItem value="" className="pointer-coarse:min-h-11">
-                    Toutes les valeurs
+                    {t.vault.allValues}
                   </DropdownMenuRadioItem>
                   {options.map((option) => (
                     <DropdownMenuRadioItem
@@ -724,10 +707,10 @@ export function VaultPage() {
         {hasFilters && (
           <Button variant="ghost" size="sm" onClick={clearFilters}>
             <X />
-            Effacer les filtres
+            {t.vault.clearFilters}
           </Button>
         )}
-        <span className="ml-auto text-xs text-muted-foreground">{plural(rows.length, "résultat", "résultats")}</span>
+        <span className="ml-auto text-xs text-muted-foreground">{t.vault.results(rows.length)}</span>
       </div>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
@@ -743,17 +726,13 @@ export function VaultPage() {
           ) : scopeEntries.length === 0 ? (
             <EmptyState
               icon={<Layers />}
-              title={vaultScope.kind === "all" ? "Le coffre est vide" : "Aucun élément dans cette vue"}
-              text={
-                vaultScope.kind === "all"
-                  ? "Ajoutez un identifiant, un jeton d'API, une note, une clé SSH ou importez un export avec kf import."
-                  : "Ajoutez un élément ou choisissez une autre vue dans la barre latérale."
-              }
+              title={vaultScope.kind === "all" ? t.common.emptyVault : t.vault.emptyView}
+              text={vaultScope.kind === "all" ? t.vault.emptyVaultText : t.vault.emptyViewText}
               action={
                 <Button size="sm" asChild>
                   <Link to={newItem} state={{ fromVault: true }}>
                     <Plus />
-                    Ajouter un élément
+                    {t.common.addItem}
                   </Link>
                 </Button>
               }
@@ -761,20 +740,16 @@ export function VaultPage() {
           ) : rows.length === 0 ? (
             <EmptyState
               icon={<SearchX />}
-              title="Aucun résultat"
-              text={
-                hasFilters || !kind
-                  ? "Aucun élément ne correspond à ces filtres."
-                  : "Le coffre ne contient aucun élément de ce type."
-              }
+              title={t.vault.noResult}
+              text={hasFilters || !kind ? t.vault.noMatch : t.vault.noItemOfKind}
               action={
                 hasFilters || !kind ? (
                   <Button variant="outline" size="sm" onClick={clearFilters}>
-                    Effacer les filtres
+                    {t.vault.clearFilters}
                   </Button>
                 ) : (
                   <Button variant="outline" size="sm" asChild>
-                    <Link to="/personal/vault">Voir tout le coffre</Link>
+                    <Link to="/personal/vault">{t.vault.seeWholeVault}</Link>
                   </Button>
                 )
               }
@@ -843,6 +818,7 @@ function SortableHeader({
   header: Header<typeof features, Row, unknown>;
   children: React.ReactNode;
 }) {
+  const t = useT();
   if (!header.column.getCanSort()) return children;
   const sorted = header.column.getIsSorted();
   const Icon = sorted === "asc" ? ArrowUp : sorted === "desc" ? ArrowDown : ArrowUpDown;
@@ -851,7 +827,7 @@ function SortableHeader({
       type="button"
       onClick={header.column.getToggleSortingHandler()}
       className="-ml-2 inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-      aria-label={`Trier par ${String(header.column.columnDef.header)}`}
+      aria-label={t.vault.sortBy(String(header.column.columnDef.header))}
     >
       {children}
       <Icon className={sorted ? "size-3.5" : "size-3.5 text-muted-foreground/60"} />
@@ -860,6 +836,7 @@ function SortableHeader({
 }
 
 function StatusBadges({ flags }: { flags: Filter[] }) {
+  const t = useT();
   if (flags.length === 0) {
     return (
       <Badge variant="success-light" radius="full" className="gap-1.5 px-2">
@@ -881,7 +858,7 @@ function StatusBadges({ flags }: { flags: Filter[] }) {
             aria-hidden="true"
             className={`size-1.5 rounded-full ${f === "reused" ? "bg-destructive" : "bg-warning"}`}
           />
-          {FILTER_LABELS[f]}
+          {t.filters[f]}
         </Badge>
       ))}
     </div>
@@ -889,6 +866,7 @@ function StatusBadges({ flags }: { flags: Filter[] }) {
 }
 
 function RowActions({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
+  const t = useT();
   const [copied, setCopied] = useState(false);
 
   async function copy() {
@@ -903,19 +881,19 @@ function RowActions({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
     <div className="flex justify-end gap-1" onClick={(e) => e.stopPropagation()}>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-sm" onClick={copy} aria-label="Copier la valeur">
+          <Button variant="ghost" size="icon-sm" onClick={copy} aria-label={t.vault.copyValue}>
             {copied ? <Check /> : <Copy />}
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{copied ? `Copié, effacé dans ${CLEAR_SECONDS} s` : "Copier la valeur"}</TooltipContent>
+        <TooltipContent>{copied ? t.vault.copiedCleared(CLEAR_SECONDS) : t.vault.copyValue}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label="Ouvrir" data-open-item>
+          <Button variant="ghost" size="icon-sm" onClick={onOpen} aria-label={t.common.open} data-open-item>
             <ChevronRight />
           </Button>
         </TooltipTrigger>
-        <TooltipContent>Ouvrir</TooltipContent>
+        <TooltipContent>{t.common.open}</TooltipContent>
       </Tooltip>
     </div>
   );

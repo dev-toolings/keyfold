@@ -1,6 +1,7 @@
 import { Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useT } from "@/i18n";
 
 export function ClassificationListField({
   list,
@@ -15,6 +16,7 @@ export function ClassificationListField({
   values: string[];
   onChange: (values: string[]) => void;
 }) {
+  const t = useT();
   return (
     <fieldset className="flex min-w-0 flex-col gap-2">
       <legend className="mb-2 text-sm font-medium">{label}</legend>
@@ -22,7 +24,7 @@ export function ClassificationListField({
         // biome-ignore lint/suspicious/noArrayIndexKey: editable strings are identified by their position
         <div key={index} className="flex items-center gap-1">
           <Input
-            aria-label={`${singular} ${index + 1}`}
+            aria-label={t.listField.entry(singular, index + 1)}
             list={list}
             autoComplete="off"
             value={value}
@@ -33,7 +35,7 @@ export function ClassificationListField({
             variant="ghost"
             size="icon"
             className="shrink-0 pointer-coarse:size-11"
-            aria-label={`Retirer ${singular.toLowerCase()} ${index + 1}`}
+            aria-label={t.listField.remove(singular, index + 1)}
             onClick={() => onChange(values.filter((_, at) => at !== index))}
           >
             <X aria-hidden="true" />
@@ -48,7 +50,7 @@ export function ClassificationListField({
         onClick={() => onChange([...values, ""])}
       >
         <Plus aria-hidden="true" />
-        Ajouter un {singular.toLowerCase()}
+        {t.listField.add(singular)}
       </Button>
     </fieldset>
   );

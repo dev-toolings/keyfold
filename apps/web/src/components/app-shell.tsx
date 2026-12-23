@@ -38,16 +38,16 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { VaultSearch } from "@/components/vault-search";
+import { useT } from "@/i18n";
 import {
   ALL_VAULT_ITEMS,
   classificationKey,
-  ENVIRONMENT_LABELS,
   groupVaultProjects,
   type VaultScope,
   vaultScopeFromSearch,
   vaultScopeSearch,
 } from "@/lib/classification";
-import { KIND_ICONS, KIND_PLURALS, plural } from "@/lib/labels";
+import { KIND_ICONS } from "@/lib/labels";
 import {
   expandedProjects as storedExpandedProjects,
   setExpandedProjects as storeExpandedProjects,
@@ -68,18 +68,6 @@ const environmentIconClass = {
   local: "text-muted-foreground",
 } as const;
 
-/** Header title, browser tab title and description of each page in the shell. */
-const PAGES = {
-  dashboard: { title: "Tableau de bord", description: "Vue d’ensemble de votre coffre Keyfold." },
-  vault: { title: "Coffre", description: "Les éléments chiffrés du coffre, par projet et par environnement." },
-  ai: { title: "AI", description: "Connectez un agent IA au coffre avec le serveur MCP de Keyfold." },
-  settings: {
-    title: "Paramètres",
-    description: "Mot de passe principal, double authentification et détection des fuites connues.",
-  },
-  health: { title: "État du système", description: "État du serveur Keyfold et des éléments du coffre." },
-} as const;
-
 export type VaultSearchOutlet = {
   vaultScope: VaultScope;
   vaultSearch: VaultSearchState;
@@ -87,6 +75,7 @@ export type VaultSearchOutlet = {
 };
 
 export function AppShell() {
+  const t = useT();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const { entries, projects: projectEntries, createProject, loading, oldFormat, unreadable, lock } = useVault();
@@ -135,17 +124,17 @@ export function AppShell() {
   const onSettings = pathname === "/personal/settings";
 
   const page = onSettings
-    ? PAGES.settings
+    ? t.pages.settings
     : onHealth
-      ? PAGES.health
+      ? t.pages.health
       : onAi
-        ? PAGES.ai
+        ? t.pages.ai
         : onVault
-          ? PAGES.vault
-          : PAGES.dashboard;
+          ? t.pages.vault
+          : t.pages.dashboard;
   // Item routes (/personal/vault/new, /personal/vault/:id): the tab never shows a decrypted name.
   const vaultItem = onVault ? pathname.split("/")[3] : undefined;
-  const tabTitle = vaultItem === "new" ? "Nouvel élément" : vaultItem ? "Élément" : page.title;
+  const tabTitle = vaultItem === "new" ? t.common.newItem : vaultItem ? t.shell.itemTab : page.title;
 
   /** A vault view opens on a clean search, unless the link opens in another tab or window. */
   function resetVaultSearch(event?: MouseEvent) {
@@ -173,7 +162,7 @@ export function AppShell() {
                   <img src="/brand/logo-tile.png" alt="" className="size-8 shrink-0" />
                   <div className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:sr-only">
                     <span className="truncate font-semibold">Keyfold</span>
-                    <span className="truncate text-xs text-muted-foreground">Coffre personnel</span>
+                    <span className="truncate text-xs text-muted-foreground">{t.shell.personalVault}</span>
                   </div>
                 </Link>
               </SidebarMenuButton>
@@ -182,8 +171,8 @@ export function AppShell() {
               <SidebarMenuButton
                 type="button"
                 variant="outline"
-                tooltip="Rechercher dans le coffre"
-                aria-label="Rechercher dans le coffre"
+                tooltip={t.shell.searchVault}
+                aria-label={t.shell.searchVault}
                 aria-haspopup="dialog"
                 aria-expanded={searchOpen}
                 aria-keyshortcuts="Control+K Meta+K"
@@ -191,7 +180,7 @@ export function AppShell() {
                 onClick={() => setSearchOpen(true)}
               >
                 <Search aria-hidden="true" />
-                <span className="truncate group-data-[collapsible=icon]:hidden">Rechercher…</span>
+                <span className="truncate group-data-[collapsible=icon]:hidden">{t.shell.search}</span>
                 <kbd className="ml-auto hidden shrink-0 font-sans text-xs md:pointer-fine:inline group-data-[collapsible=icon]:hidden">
                   {/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K"}
                 </kbd>
@@ -200,18 +189,18 @@ export function AppShell() {
           </SidebarMenu>
         </SidebarHeader>
         <SidebarContent>
-          <nav aria-label="Navigation principale" className="p-2">
+          <nav aria-label={t.shell.mainNavigation} className="p-2">
             <SidebarMenu className="gap-1">
               <SidebarMenuItem>
                 <SidebarMenuButton
                   asChild
                   isActive={onDashboard}
-                  tooltip="Tableau de bord"
+                  tooltip={t.pages.dashboard.title}
                   className={sidebarLinkClass}
                 >
                   <Link to="/personal/dashboard" aria-current={onDashboard ? "page" : undefined}>
                     <LayoutDashboard aria-hidden="true" />
-                    <span>Tableau de bord</span>
+                    <span>{t.pages.dashboard.title}</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -220,7 +209,7 @@ export function AppShell() {
                   <SidebarMenuButton
                     asChild
                     isActive={onVault && vaultScope.kind === "all" && !vaultKind}
-                    tooltip="Tous les éléments"
+                    tooltip={t.shell.allItems}
                     data-vault-current={onVault}
                     className={`${sidebarLinkClass} relative group-data-[collapsible=icon]:data-[vault-current=true]:bg-chart-1/10 group-data-[collapsible=icon]:data-[vault-current=true]:[&>svg]:text-chart-1`}
                   >
@@ -234,16 +223,16 @@ export function AppShell() {
                     >
                       {vaultExpanded && <TreeBridge />}
                       <Vault aria-hidden="true" />
-                      <span className="truncate">Coffre</span>
+                      <span className="truncate">{t.pages.vault.title}</span>
                       <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums group-data-[collapsible=icon]:hidden">
                         {entries.length}
                       </span>
                     </Link>
                   </SidebarMenuButton>
-                  <TreeToggle label="Types d’éléments du coffre" />
+                  <TreeToggle label={t.shell.vaultKinds} />
                   <Collapsible.Content asChild>
                     <ul
-                      aria-label="Types d’éléments du coffre"
+                      aria-label={t.shell.vaultKinds}
                       inert={!vaultExpanded}
                       className="tree-branch flex min-w-0 flex-col group-data-[collapsible=icon]:hidden"
                     >
@@ -264,7 +253,7 @@ export function AppShell() {
                                 onClick={resetVaultSearch}
                               >
                                 <Icon aria-hidden="true" />
-                                <span className="min-w-0 flex-1 truncate">{KIND_PLURALS[kind]}</span>
+                                <span className="min-w-0 flex-1 truncate">{t.kindPlurals[kind]}</span>
                                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                                   {kindCounts[kind]}
                                 </span>
@@ -280,13 +269,13 @@ export function AppShell() {
             </SidebarMenu>
             <SidebarGroup className="mt-2 px-0 group-data-[collapsible=icon]:hidden">
               <SidebarGroupLabel asChild>
-                <h2>Projets</h2>
+                <h2>{t.shell.projects}</h2>
               </SidebarGroupLabel>
               <ProjectDialog
                 trigger={
                   <SidebarGroupAction
-                    aria-label="Créer un projet"
-                    title="Créer un projet"
+                    aria-label={t.common.createProject}
+                    title={t.common.createProject}
                     className="right-2 cursor-pointer after:-inset-3"
                   >
                     <Plus aria-hidden="true" />
@@ -334,11 +323,11 @@ export function AppShell() {
                             <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count}</span>
                           </Link>
                         </SidebarMenuButton>
-                        {availableEnvironments.length > 0 && <TreeToggle label={`Environnements de ${name}`} />}
+                        {availableEnvironments.length > 0 && <TreeToggle label={t.shell.environmentsOf(name)} />}
                         {availableEnvironments.length > 0 && (
                           <Collapsible.Content asChild>
                             <ul
-                              aria-label={`Environnements de ${name}`}
+                              aria-label={t.shell.environmentsOf(name)}
                               inert={!expanded}
                               className="tree-branch flex min-w-0 flex-col"
                             >
@@ -354,9 +343,7 @@ export function AppShell() {
                                         onClick={resetVaultSearch}
                                       >
                                         <Server aria-hidden="true" className={environmentIconClass[environment]} />
-                                        <span className="min-w-0 flex-1 truncate">
-                                          {ENVIRONMENT_LABELS[environment]}
-                                        </span>
+                                        <span className="min-w-0 flex-1 truncate">{t.environments[environment]}</span>
                                         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                                           {environments[environment]}
                                         </span>
@@ -377,7 +364,7 @@ export function AppShell() {
                     <SidebarMenuButton
                       asChild
                       isActive={onVault && vaultScope.kind === "unassigned"}
-                      tooltip="Sans projet"
+                      tooltip={t.common.noProject}
                       className={sidebarLinkClass}
                     >
                       <Link
@@ -386,7 +373,7 @@ export function AppShell() {
                         onClick={resetVaultSearch}
                       >
                         <Inbox aria-hidden="true" />
-                        <span className="min-w-0 flex-1 truncate">Sans projet</span>
+                        <span className="min-w-0 flex-1 truncate">{t.common.noProject}</span>
                         <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{unassigned}</span>
                       </Link>
                     </SidebarMenuButton>
@@ -394,15 +381,15 @@ export function AppShell() {
                 )}
               </SidebarMenu>
               {!loading && projects.length === 0 && (
-                <p className="px-2 py-1 text-xs text-muted-foreground">Aucun projet pour le moment.</p>
+                <p className="px-2 py-1 text-xs text-muted-foreground">{t.shell.noProjectYet}</p>
               )}
             </SidebarGroup>
             <SidebarMenu className="gap-1">
               <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={onAi} tooltip="AI" className={sidebarLinkClass}>
+                <SidebarMenuButton asChild isActive={onAi} tooltip={t.pages.ai.title} className={sidebarLinkClass}>
                   <Link to="/personal/ai" aria-current={onAi ? "page" : undefined}>
                     <Bot aria-hidden="true" />
-                    <span>AI</span>
+                    <span>{t.pages.ai.title}</span>
                   </Link>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -412,24 +399,34 @@ export function AppShell() {
         <SidebarFooter className="border-t border-sidebar-border pt-3">
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton asChild isActive={onSettings} tooltip="Paramètres" className={sidebarLinkClass}>
+              <SidebarMenuButton
+                asChild
+                isActive={onSettings}
+                tooltip={t.pages.settings.title}
+                className={sidebarLinkClass}
+              >
                 <Link to="/personal/settings" aria-current={onSettings ? "page" : undefined}>
                   <Settings aria-hidden="true" />
-                  <span>Paramètres</span>
+                  <span>{t.pages.settings.title}</span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem>
-              <SidebarMenuButton asChild isActive={onHealth} tooltip="État du système" className={sidebarLinkClass}>
+              <SidebarMenuButton
+                asChild
+                isActive={onHealth}
+                tooltip={t.pages.health.title}
+                className={sidebarLinkClass}
+              >
                 <Link to="/personal/health" aria-current={onHealth ? "page" : undefined}>
                   <Activity aria-hidden="true" />
-                  <span>État du système</span>
+                  <span>{t.pages.health.title}</span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
           <p className="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-            Chiffré avec age. Les valeurs ne sont déchiffrées que dans ce navigateur.
+            {t.shell.encryptedNote}
           </p>
         </SidebarFooter>
         <SidebarRail />
@@ -451,28 +448,21 @@ export function AppShell() {
           <ThemeToggle className="ml-auto" />
           <Button variant="outline" size="sm" onClick={lock}>
             <LogOut aria-hidden="true" />
-            Se déconnecter
+            {t.shell.signOut}
           </Button>
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6">
           {unreadable.length > 0 && (
             <p role="status" className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
-              {plural(
-                unreadable.length,
-                "élément ne peut pas être lu et reste masqué",
-                "éléments ne peuvent pas être lus et restent masqués",
-              )}
-              . Les autres restent consultables, mais le coffre est en lecture seule et les indicateurs ne comptent que
-              les éléments lisibles.{" "}
+              {t.shell.unreadable(unreadable.length)}{" "}
               <Link to="/personal/health" className="underline">
-                Voir l'état du système
+                {t.shell.seeHealth}
               </Link>
             </p>
           )}
           {oldFormat > 0 && (
             <p role="status" className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
-              {plural(oldFormat, "élément est stocké", "éléments sont stockés")} dans l'ancien format. Pour les
-              réécrire, lancez <code className="font-mono">kf migrate -apply</code>.
+              {t.shell.oldFormat(oldFormat)} <code className="font-mono">kf migrate -apply</code>.
             </p>
           )}
           <Outlet context={{ vaultScope, vaultSearch, setVaultSearch } satisfies VaultSearchOutlet} />

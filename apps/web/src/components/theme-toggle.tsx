@@ -1,14 +1,16 @@
 import { Moon, Sun } from "lucide-react";
 import { type MouseEvent, useSyncExternalStore } from "react";
+import { useT } from "@/i18n";
 import { currentTheme, subscribeTheme, switchTheme, type Theme } from "@/lib/theme";
 
 const OPTIONS = [
-  { theme: "light", label: "Thème clair", Icon: Sun },
-  { theme: "dark", label: "Thème sombre", Icon: Moon },
+  { theme: "light", Icon: Sun },
+  { theme: "dark", Icon: Moon },
 ] as const;
 
 /** Light and dark segments (BoardUI theme toggle): a pill slides under the current one. */
 export function ThemeToggle({ className = "" }: { className?: string }) {
+  const t = useT();
   const theme = useSyncExternalStore(subscribeTheme, currentTheme);
 
   function choose(next: Theme, event: MouseEvent<HTMLButtonElement>) {
@@ -19,15 +21,16 @@ export function ThemeToggle({ className = "" }: { className?: string }) {
 
   return (
     <fieldset
-      aria-label="Thème"
+      aria-label={t.theme.label}
       className={`relative inline-flex w-fit min-w-0 items-center gap-1 rounded-full bg-muted p-1 ${className}`}
     >
       <span
         aria-hidden="true"
         className={`pointer-events-none absolute start-1 top-1 size-8 rounded-full bg-card shadow-xs transition-transform duration-200 ease-[ease] ${theme === "dark" ? "translate-x-9 rtl:-translate-x-9" : ""}`}
       />
-      {OPTIONS.map(({ theme: option, label, Icon }) => {
+      {OPTIONS.map(({ theme: option, Icon }) => {
         const current = theme === option;
+        const label = t.theme[option];
         return (
           <button
             key={option}

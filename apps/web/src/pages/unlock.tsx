@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useT } from "@/i18n";
 import { createVaultSchema, setupEmailSchema, totpCodeSchema, unlockVaultSchema } from "@/lib/form-validation";
 import { errorMessage } from "@/lib/labels";
 import * as vault from "@/vault";
@@ -42,11 +43,11 @@ const rainStreams = [
   "FA902BE7584D3C16",
 ];
 
-const tunnelCommand = "ssh -N -L 127.0.0.1:18717:127.0.0.1:8717 utilisateur@serveur";
 const tunnelUrl = "http://127.0.0.1:18717/personal/unlock?setup=totp";
 
 /** First run creates the vault; later runs unlock it. Then returns to the page that sent us here. */
 export function UnlockPage() {
+  const t = useT();
   const location = useLocation();
   const navigate = useNavigate();
   const from = (location.state as { from?: Location } | null)?.from;
@@ -92,8 +93,12 @@ export function UnlockPage() {
   const showEmailGuide = setupOpen && emailSetup && !emailVerified;
   const showServerGuide = setupOpen && !emailSetup && (first ? !useInstallToken : true);
   const setupSteps = requiresServerAccess
-    ? [emailSetup ? "Vérifier votre email" : "Accéder au serveur", "Créer le coffre", "Protéger l’accès"]
-    : ["Créer le coffre", "Protéger l’accès"];
+    ? [
+        emailSetup ? t.unlock.steps.verifyEmail : t.unlock.steps.serverAccess,
+        t.unlock.steps.createVault,
+        t.unlock.steps.protectAccess,
+      ]
+    : [t.unlock.steps.createVault, t.unlock.steps.protectAccess];
   const setupStep =
     showTotp || (!first && !showEmailGuide && (showServerGuide || completeFromServer || emailVerified))
       ? setupSteps.length - 1
@@ -116,11 +121,8 @@ export function UnlockPage() {
 
   return (
     <main className="unlock-layout min-h-svh bg-background">
-      <title>{`${first ? "Créer le coffre" : "Déverrouiller le coffre"} · Keyfold`}</title>
-      <meta
-        name="description"
-        content="Créez ou déverrouillez votre coffre Keyfold. Le mot de passe reste dans ce navigateur."
-      />
+      <title>{`${first ? t.unlock.steps.createVault : t.unlock.unlockVault} · Keyfold`}</title>
+      <meta name="description" content={t.unlock.metaDescription} />
       <div className="unlock-main min-w-0">
         <div className="unlock-content" ref={contentRef}>
           <div className="unlock-brand flex items-center gap-3 font-semibold">
@@ -130,15 +132,15 @@ export function UnlockPage() {
 
           {showSetup && (
             <p className="unlock-step-indicator text-sm font-medium text-muted-foreground">
-              Étape {setupStep + 1} sur {setupSteps.length}
+              {t.unlock.step(setupStep + 1, setupSteps.length)}
             </p>
           )}
 
           {showTotp ? (
             <section className="grid gap-5">
               <header className="unlock-heading">
-                <h1 tabIndex={-1}>Protégez l’accès au coffre</h1>
-                <p>Activez la double authentification pour ouvrir le coffre depuis un autre appareil.</p>
+                <h1 tabIndex={-1}>{t.unlock.protectTitle}</h1>
+                <p>{t.unlock.protectText}</p>
               </header>
               <TotpSetup
                 onDone={done}
@@ -175,15 +177,15 @@ export function UnlockPage() {
           ) : error ? (
             <div className="grid gap-4" role="alert">
               <header className="unlock-heading">
-                <h1 tabIndex={-1}>Coffre indisponible</h1>
+                <h1 tabIndex={-1}>{t.unlock.unavailable}</h1>
               </header>
               <p className="text-sm leading-relaxed text-destructive">{error}</p>
               <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={refreshStatus}>
-                Réessayer
+                {t.common.retry}
               </Button>
             </div>
           ) : (
-            <div className="grid gap-3" role="status" aria-label="Chargement du coffre">
+            <div className="grid gap-3" role="status" aria-label={t.unlock.loadingVault}>
               <Skeleton className="h-10 w-3/4" />
               <Skeleton className="h-4 w-4/5" />
               <Skeleton className="mt-3 h-12 w-full" />
@@ -193,7 +195,7 @@ export function UnlockPage() {
 
           <div className="mt-6 flex items-start gap-2.5 border-t border-border pt-4 text-sm/5 text-muted-foreground">
             <ShieldCheck aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-            <p>Votre mot de passe reste dans ce navigateur.</p>
+            <p>{t.unlock.passwordStays}</p>
           </div>
         </div>
       </div>
@@ -236,7 +238,7 @@ export function UnlockPage() {
             <KeyRound className="size-12" strokeWidth={1.4} />
           </div>
           {showSetup && (
-            <ol aria-label="Étapes de configuration" className="unlock-steps">
+            <ol aria-label={t.unlock.setupSteps} className="unlock-steps">
               {setupSteps.map((label, index) => (
                 <li key={label} aria-current={index === setupStep ? "step" : undefined}>
                   <span aria-hidden="true" className="unlock-step-number">
@@ -255,6 +257,7 @@ export function UnlockPage() {
 
 /** Proves ownership with a code sent to the owner's email, instead of server access. */
 function EmailSetupGuide({ first, onVerified }: { first: boolean; onVerified: () => void }) {
+  const t = useT();
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
@@ -304,24 +307,18 @@ function EmailSetupGuide({ first, onVerified }: { first: boolean; onVerified: ()
   return (
     <section className="grid min-w-0 gap-5">
       <header className="unlock-heading">
-        <h1 tabIndex={-1}>Vérifiez votre email</h1>
-        <p>
-          {first
-            ? "Un code envoyé à l’adresse du propriétaire autorise la création du coffre depuis cet appareil."
-            : "Un code envoyé à l’adresse du propriétaire autorise l’activation de la double authentification depuis cet appareil."}
-        </p>
+        <h1 tabIndex={-1}>{t.unlock.email.title}</h1>
+        <p>{first ? t.unlock.email.introCreate : t.unlock.email.introTotp}</p>
       </header>
       {sent ? (
         <form noValidate onSubmit={checkCode} className="flex flex-col gap-4">
           <p role="status" className="flex items-start gap-2.5 text-sm/6 text-muted-foreground">
             <Mail aria-hidden="true" className="mt-1 size-4 shrink-0" />
-            <span className="min-w-0 [overflow-wrap:anywhere]">
-              Si {email.trim()} est l’adresse du propriétaire, un code vient d’y être envoyé. Il expire dans 10 minutes.
-            </span>
+            <span className="min-w-0 [overflow-wrap:anywhere]">{t.unlock.email.sent(email.trim())}</span>
           </p>
           <div className="flex flex-col gap-2">
             <Label htmlFor="setup-code" isRequired>
-              Code reçu par email
+              {t.unlock.email.code}
             </Label>
             <Input
               id="setup-code"
@@ -344,7 +341,7 @@ function EmailSetupGuide({ first, onVerified }: { first: boolean; onVerified: ()
           )}
           <Button type="submit" size="sm" disabled={busy} className="self-end">
             {busy && <LoaderCircle aria-hidden="true" className="animate-spin" />}
-            {busy ? "Vérification…" : "Valider le code"}
+            {busy ? t.unlock.email.checking : t.unlock.email.checkCode}
             {!busy && <ArrowRight aria-hidden="true" />}
           </Button>
           <Button
@@ -358,14 +355,14 @@ function EmailSetupGuide({ first, onVerified }: { first: boolean; onVerified: ()
               setSent(false);
             }}
           >
-            <ArrowLeft aria-hidden="true" /> Changer d’adresse ou renvoyer un code
+            <ArrowLeft aria-hidden="true" /> {t.unlock.email.changeAddress}
           </Button>
         </form>
       ) : (
         <form noValidate onSubmit={sendCode} className="flex flex-col gap-4">
           <div className="flex flex-col gap-2">
             <Label htmlFor="setup-email" isRequired>
-              Email du propriétaire
+              {t.unlock.email.owner}
             </Label>
             <Input
               id="setup-email"
@@ -387,7 +384,7 @@ function EmailSetupGuide({ first, onVerified }: { first: boolean; onVerified: ()
           )}
           <Button type="submit" size="sm" disabled={busy} className="self-end">
             {busy && <LoaderCircle aria-hidden="true" className="animate-spin" />}
-            {busy ? "Envoi…" : "Recevoir un code"}
+            {busy ? t.unlock.email.sending : t.unlock.email.getCode}
             {!busy && <ArrowRight aria-hidden="true" />}
           </Button>
         </form>
@@ -409,6 +406,7 @@ function ServerAccessGuide({
   onUseInstallToken: () => void;
   refreshStatus: () => Promise<vault.Status | null>;
 }) {
+  const t = useT();
   const [notReady, setNotReady] = useState(false);
 
   async function checkSetup() {
@@ -420,34 +418,26 @@ function ServerAccessGuide({
   return (
     <section className="grid min-w-0 gap-5">
       <header className="unlock-heading">
-        <h1 tabIndex={-1}>{first ? "Accédez au serveur" : "Activez l’accès distant"}</h1>
-        <p>
-          {first
-            ? "Utilisez SSH pour configurer ce coffre."
-            : "Activez la double authentification sur une connexion locale."}
-        </p>
+        <h1 tabIndex={-1}>{first ? t.unlock.server.titleCreate : t.unlock.server.titleTotp}</h1>
+        <p>{first ? t.unlock.server.introCreate : t.unlock.server.introTotp}</p>
       </header>
       <div className="unlock-access grid min-w-0 gap-4 rounded-2xl border p-4 sm:p-5">
         <div className="flex items-center gap-2.5 font-medium">
           <Terminal aria-hidden="true" className="size-5 shrink-0" />
-          Configurer avec un tunnel SSH
+          {t.unlock.server.tunnel}
         </div>
         <ol className="grid list-decimal gap-4 pl-5 text-sm/6 text-muted-foreground">
           <li className="min-w-0">
-            <p>Dans votre terminal, adaptez le compte et l’adresse du serveur.</p>
+            <p>{t.unlock.server.adapt}</p>
             <code className="mt-2 block rounded-lg border bg-background px-3 py-2 font-mono text-xs/5 text-foreground [overflow-wrap:anywhere]">
-              {tunnelCommand}
+              {t.unlock.tunnelCommand}
             </code>
           </li>
-          <li>
-            {first
-              ? "Laissez le terminal ouvert, puis créez le coffre dans cet onglet local."
-              : "Laissez le terminal ouvert, puis ouvrez le coffre pour activer le second facteur."}
-          </li>
+          <li>{first ? t.unlock.server.keepOpenCreate : t.unlock.server.keepOpenTotp}</li>
         </ol>
         <Button asChild variant="outline" size="sm" className="w-full sm:w-fit">
           <a href={tunnelUrl} target="_blank" rel="noreferrer">
-            Ouvrir Keyfold en local <ArrowRight aria-hidden="true" />
+            {t.unlock.server.openLocal} <ArrowRight aria-hidden="true" />
           </a>
         </Button>
       </div>
@@ -458,7 +448,7 @@ function ServerAccessGuide({
       )}
       {notReady && (
         <p role="status" className="text-sm text-muted-foreground">
-          {first ? "Le coffre n’est pas encore créé." : "La double authentification est encore désactivée."}
+          {first ? t.unlock.server.notCreated : t.unlock.server.totpStillOff}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
@@ -470,11 +460,11 @@ function ServerAccessGuide({
           onClick={checkSetup}
         >
           {refreshing && <LoaderCircle aria-hidden="true" className="animate-spin" />}
-          {first ? "J’ai terminé la configuration" : "Vérifier l’activation"}
+          {first ? t.unlock.server.setupDone : t.unlock.server.checkActivation}
         </Button>
         {first && (
           <Button type="button" variant="ghost" size="sm" onClick={onUseInstallToken}>
-            J’ai déjà un jeton
+            {t.unlock.server.haveToken}
           </Button>
         )}
       </div>
@@ -510,6 +500,7 @@ function PasswordForm({
   onDone: () => void;
   refreshStatus: () => Promise<vault.Status | null>;
 }) {
+  const t = useT();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -541,7 +532,7 @@ function PasswordForm({
   const confirmError = fieldErrors?.confirm?.[0];
   const codeError = fieldErrors?.code?.[0];
   const installTokenError =
-    showFieldErrors && showInstallToken && !installToken.trim() ? "Saisissez votre jeton d’installation." : undefined;
+    showFieldErrors && showInstallToken && !installToken.trim() ? t.unlock.form.installTokenRequired : undefined;
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -592,22 +583,22 @@ function PasswordForm({
   return (
     <section className="grid gap-5">
       <header className="unlock-heading">
-        <h1 tabIndex={-1}>{first ? "Créez votre coffre" : "Déverrouillez le coffre"}</h1>
+        <h1 tabIndex={-1}>{first ? t.unlock.form.titleCreate : t.unlock.form.titleUnlock}</h1>
         <p>
           {first
-            ? "Ce mot de passe est irrécupérable."
+            ? t.unlock.form.introCreate
             : showTotpCode
-              ? "Saisissez le code de votre application d’authentification."
+              ? t.unlock.form.introCode
               : askEmail
-                ? "Saisissez votre email et votre mot de passe principal."
-                : "Saisissez votre mot de passe principal."}
+                ? t.unlock.form.introEmail
+                : t.unlock.form.introPassword}
         </p>
       </header>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         {showInstallToken && (
           <div className="flex flex-col gap-2">
             <Label htmlFor="install-token" isRequired>
-              Jeton d’installation
+              {t.unlock.form.installToken}
             </Label>
             <Input
               id="install-token"
@@ -620,7 +611,7 @@ function PasswordForm({
               onChange={(e) => setInstallToken(e.target.value)}
             />
             <p id="install-token-help" className="text-sm text-muted-foreground">
-              Utilisez le code temporaire fourni par l’administrateur.
+              {t.unlock.form.installTokenHelp}
             </p>
             <FieldError id="install-token" error={installTokenError} />
           </div>
@@ -628,7 +619,7 @@ function PasswordForm({
         {askEmail && !showTotpCode && (
           <div className="flex flex-col gap-2">
             <Label htmlFor="login-email" isRequired>
-              Email
+              {t.unlock.form.email}
             </Label>
             <Input
               id="login-email"
@@ -646,11 +637,11 @@ function PasswordForm({
         )}
         <div className={showTotpCode ? "hidden" : "flex flex-col gap-2"}>
           <Label htmlFor="password" isRequired>
-            Mot de passe principal
+            {t.common.masterPassword}
           </Label>
           <PasswordInput
             id="password"
-            label="le mot de passe principal"
+            label={t.unlock.form.masterPasswordSecret}
             variant="compact"
             autoComplete={first ? "new-password" : "current-password"}
             aria-required="true"
@@ -661,7 +652,7 @@ function PasswordForm({
           />
           {first && (
             <p id="password-help" className="text-sm text-muted-foreground">
-              {vault.MIN_MASTER_PASSWORD_LENGTH} caractères minimum.
+              {t.unlock.form.minLength(vault.MIN_MASTER_PASSWORD_LENGTH)}
             </p>
           )}
           <FieldError id="password" error={passwordError} />
@@ -669,11 +660,11 @@ function PasswordForm({
         {first && (
           <div className="flex flex-col gap-2">
             <Label htmlFor="confirm" isRequired>
-              Confirmez le mot de passe
+              {t.unlock.form.confirm}
             </Label>
             <PasswordInput
               id="confirm"
-              label="la confirmation du mot de passe"
+              label={t.unlock.form.confirmSecret}
               variant="compact"
               autoComplete="new-password"
               aria-required="true"
@@ -688,7 +679,7 @@ function PasswordForm({
         {showTotpCode && (
           <div className="flex flex-col gap-2">
             <Label htmlFor="code" isRequired>
-              Code de double authentification
+              {t.common.twoFactorCode}
             </Label>
             <TotpCodeInput
               id="code"
@@ -709,13 +700,13 @@ function PasswordForm({
           {busy && <LoaderCircle aria-hidden="true" className="animate-spin" />}
           {busy
             ? first
-              ? "Création du coffre…"
-              : "Déchiffrement…"
+              ? t.unlock.form.creating
+              : t.unlock.form.decrypting
             : first
-              ? "Créer le coffre"
+              ? t.unlock.steps.createVault
               : needsCode && step === "credentials"
-                ? "Continuer"
-                : "Déverrouiller"}
+                ? t.unlock.form.next
+                : t.unlock.form.unlock}
           {!busy && <ArrowRight aria-hidden="true" />}
         </Button>
         {showTotpCode && (
@@ -730,7 +721,7 @@ function PasswordForm({
               setStep("credentials");
             }}
           >
-            <ArrowLeft aria-hidden="true" /> Modifier l’email ou le mot de passe
+            <ArrowLeft aria-hidden="true" /> {t.unlock.form.editCredentials}
           </Button>
         )}
         {showInstallToken && (
@@ -742,7 +733,7 @@ function PasswordForm({
             className="self-start"
             onClick={onUseServerAccess}
           >
-            <ArrowLeft aria-hidden="true" /> Revenir à l’accès local
+            <ArrowLeft aria-hidden="true" /> {t.unlock.form.backToLocal}
           </Button>
         )}
       </form>

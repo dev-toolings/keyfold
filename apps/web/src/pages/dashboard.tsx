@@ -19,7 +19,8 @@ import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from "@/
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { errorMessage, formatNumber, plural } from "@/lib/labels";
+import { useT } from "@/i18n";
+import { errorMessage, formatNumber } from "@/lib/labels";
 import { hibpEnabled } from "@/lib/preferences";
 import { GrowthChart, KindBars, UpdatesChart } from "@/pages/dashboard-charts";
 import {
@@ -44,6 +45,7 @@ import {
 import { useVault } from "@/vault-context";
 
 export function DashboardPage() {
+  const t = useT();
   const { entries, loading, error } = useVault();
 
   return (
@@ -61,9 +63,9 @@ export function DashboardPage() {
       ) : (
         <Tabs defaultValue="health" className="gap-4">
           <TabsList>
-            <TabsTrigger value="health">Santé</TabsTrigger>
-            <TabsTrigger value="security">Sécurité</TabsTrigger>
-            <TabsTrigger value="content">Contenu</TabsTrigger>
+            <TabsTrigger value="health">{t.dashboard.tabs.health}</TabsTrigger>
+            <TabsTrigger value="security">{t.dashboard.tabs.security}</TabsTrigger>
+            <TabsTrigger value="content">{t.dashboard.tabs.content}</TabsTrigger>
           </TabsList>
           <TabsContent value="health">
             <HealthTab />
@@ -81,16 +83,17 @@ export function DashboardPage() {
 }
 
 function PageHeader() {
+  const t = useT();
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h2 className="text-xl font-semibold tracking-tight">Tableau de bord</h2>
-        <p className="text-sm text-muted-foreground">État du coffre, calculé dans ce navigateur.</p>
+        <h2 className="text-xl font-semibold tracking-tight">{t.pages.dashboard.title}</h2>
+        <p className="text-sm text-muted-foreground">{t.dashboard.subtitle}</p>
       </div>
       <Button size="sm" asChild>
         <Link to="/personal/vault/new">
           <Plus />
-          Nouvel élément
+          {t.common.newItem}
         </Link>
       </Button>
     </div>
@@ -98,6 +101,7 @@ function PageHeader() {
 }
 
 function EmptyVault() {
+  const t = useT();
   return (
     <Frame>
       <FramePanel className="flex flex-col items-center gap-3 py-16 text-center">
@@ -105,15 +109,13 @@ function EmptyVault() {
           <Layers className="size-5 text-muted-foreground" />
         </div>
         <div>
-          <p className="font-medium">Le coffre est vide</p>
-          <p className="text-sm text-muted-foreground">
-            Les indicateurs apparaîtront dès que vous aurez enregistré un premier élément.
-          </p>
+          <p className="font-medium">{t.common.emptyVault}</p>
+          <p className="text-sm text-muted-foreground">{t.dashboard.emptyText}</p>
         </div>
         <Button size="sm" asChild>
           <Link to="/personal/vault/new">
             <Plus />
-            Ajouter un élément
+            {t.common.addItem}
           </Link>
         </Button>
       </FramePanel>
@@ -122,6 +124,7 @@ function EmptyVault() {
 }
 
 function HealthTab() {
+  const t = useT();
   const { entries, now } = useVault();
   const stale = useMemo(() => staleEntries(entries, now), [entries, now]);
   const groups = useMemo(() => reusedGroups(entries), [entries]);
@@ -134,40 +137,37 @@ function HealthTab() {
       <KpiPanel
         to="/personal/vault?filter=stale"
         icon={<Clock />}
-        label="À renouveler"
+        label={t.filters.stale}
         value={stale.length}
         alert={stale.length > 0}
         helper={
           oldest
-            ? `Le plus ancien : « ${oldest.item.name} », ${plural(ageDays(oldest.item.updated_at, now), "jour", "jours")}`
-            : `Rien n'a plus de ${STALE_DAYS} jours`
+            ? t.dashboard.oldest(oldest.item.name, ageDays(oldest.item.updated_at, now))
+            : t.dashboard.nothingStale(STALE_DAYS)
         }
       />
       <KpiPanel
         to="/personal/vault?filter=reused"
         icon={<Repeat2 />}
-        label="Valeurs réutilisées"
+        label={t.dashboard.reused}
         value={groups.reduce((n, g) => n + g.length, 0)}
         alert={groups.length > 0}
-        helper={
-          groups.length > 0
-            ? `${plural(groups.length, "groupe", "groupes")} de valeurs identiques`
-            : "Chaque secret a une valeur unique"
-        }
+        helper={groups.length > 0 ? t.dashboard.reusedGroups(groups.length) : t.dashboard.allUnique}
       />
       <KpiPanel
         to="/personal/vault?filter=short"
         icon={<Ruler />}
-        label="Mots de passe courts"
+        label={t.dashboard.short}
         value={short.length}
         alert={short.length > 0}
-        helper={`Moins de ${SHORT_LENGTH} caractères, sur ${plural(passwords.length, "mot de passe ou phrase de passe", "mots de passe et phrases de passe")}`}
+        helper={t.dashboard.shortHelper(SHORT_LENGTH, passwords.length)}
       />
     </Frame>
   );
 }
 
 function SecurityTab() {
+  const t = useT();
   const { entries } = useVault();
   const weak = useMemo(() => weakEntries(entries), [entries]);
   const noTotp = useMemo(() => noTotpEntries(entries), [entries]);
@@ -180,18 +180,18 @@ function SecurityTab() {
         <KpiPanel
           to="/personal/vault?filter=weak"
           icon={<Gauge />}
-          label="Mots de passe faibles"
+          label={t.dashboard.weak}
           value={weak.length}
           alert={weak.length > 0}
-          helper={`Force estimée sous ${WEAK_BITS} bits, sur ${plural(passwords.length, "mot de passe ou phrase de passe", "mots de passe et phrases de passe")}`}
+          helper={t.dashboard.weakHelper(WEAK_BITS, passwords.length)}
         />
         <KpiPanel
           to="/personal/vault?filter=no2fa"
           icon={<ShieldQuestion />}
-          label="Sites sans double authentification"
+          label={t.dashboard.no2fa}
           value={noTotp.length}
           alert={noTotp.length > 0}
-          helper={`Identifiants avec une adresse et sans secret TOTP, sur ${plural(sites, "site", "sites")}`}
+          helper={t.dashboard.no2faHelper(sites)}
         />
       </Frame>
       <BreachPanel passwords={passwords} />
@@ -201,6 +201,7 @@ function SecurityTab() {
 
 /** Known breaches via Have I Been Pwned: only when turned on in the settings, and on request. */
 function BreachPanel({ passwords }: { passwords: Entry[] }) {
+  const t = useT();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ checked: number; found: { entry: Entry; count: number }[] } | null>(null);
@@ -232,35 +233,29 @@ function BreachPanel({ passwords }: { passwords: Entry[] }) {
       <FrameHeader>
         <FrameTitle className="flex items-center gap-2">
           <ShieldAlert className="size-4 text-muted-foreground" />
-          Fuites connues
+          {t.dashboard.breaches}
         </FrameTitle>
-        <FrameDescription>
-          Compare vos mots de passe aux fuites publiées sur Have I Been Pwned. Seuls les 5 premiers caractères de
-          l'empreinte SHA-1 de chaque mot de passe quittent ce navigateur.
-        </FrameDescription>
+        <FrameDescription>{t.dashboard.breachesText}</FrameDescription>
       </FrameHeader>
       <FramePanel className="flex flex-col gap-3">
         {!hibpEnabled() ? (
           <p className="text-sm text-muted-foreground">
-            Désactivé.{" "}
+            {t.dashboard.breachesOff}{" "}
             <Link to="/personal/settings" className="underline">
-              Activez-le dans les paramètres
+              {t.dashboard.breachesEnable}
             </Link>{" "}
-            pour lancer une vérification.
+            {t.dashboard.breachesToCheck}
           </p>
         ) : (
           <>
             <Button size="sm" variant="outline" className="self-start" onClick={check} disabled={busy}>
               {busy && <LoaderCircle className="animate-spin" />}
-              {result ? "Vérifier à nouveau" : "Vérifier maintenant"}
+              {result ? t.dashboard.checkAgain : t.dashboard.checkNow}
             </Button>
             {error && <p className="text-sm text-destructive">{error}</p>}
             {result &&
               (result.found.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  Aucun des {plural(result.checked, "mot de passe vérifié", "mots de passe vérifiés")} n'apparaît dans
-                  une fuite connue.
-                </p>
+                <p className="text-sm text-muted-foreground">{t.dashboard.noneFound(result.checked)}</p>
               ) : (
                 <ul className="flex flex-col gap-1 text-sm">
                   {result.found.map(({ entry, count }) => (
@@ -269,7 +264,7 @@ function BreachPanel({ passwords }: { passwords: Entry[] }) {
                         {entry.item.name}
                       </Link>
                       <Badge variant="destructive-light" size="sm">
-                        vu {formatNumber(count)} fois
+                        {t.dashboard.seen(count)}
                       </Badge>
                     </li>
                   ))}
@@ -283,6 +278,7 @@ function BreachPanel({ passwords }: { passwords: Entry[] }) {
 }
 
 function ContentTab() {
+  const t = useT();
   const { entries, now } = useVault();
   const [showGrowth, setShowGrowth] = useState(false);
   const recent = useMemo(() => recentEntries(entries, now), [entries, now]);
@@ -302,26 +298,24 @@ function ContentTab() {
           >
             <KpiBody
               icon={<Layers />}
-              label="Éléments"
+              label={t.common.items}
               value={entries.length}
-              helper={`${plural(recent.length, "modifié", "modifiés")} ces ${RECENT_DAYS} derniers jours`}
-              action={showGrowth ? "Masquer la croissance" : "Voir la croissance"}
+              helper={t.dashboard.recentlyModified(recent.length, RECENT_DAYS)}
+              action={showGrowth ? t.dashboard.hideGrowth : t.dashboard.showGrowth}
             />
           </button>
         </FramePanel>
         <FramePanel>
-          <FrameTitle>Répartition par type</FrameTitle>
-          <FrameDescription>Nombre d'éléments par type.</FrameDescription>
+          <FrameTitle>{t.dashboard.byKind}</FrameTitle>
+          <FrameDescription>{t.dashboard.byKindText}</FrameDescription>
           <KindBars counts={counts} />
         </FramePanel>
       </Frame>
       {showGrowth && (
         <Frame>
           <FrameHeader>
-            <FrameTitle>Croissance du coffre</FrameTitle>
-            <FrameDescription>
-              Nombre total d'éléments à la fin de chaque mois, d'après leur date de création.
-            </FrameDescription>
+            <FrameTitle>{t.dashboard.growth}</FrameTitle>
+            <FrameDescription>{t.dashboard.growthText}</FrameDescription>
           </FrameHeader>
           <FramePanel>
             <GrowthChart series={growth} />
@@ -330,8 +324,8 @@ function ContentTab() {
       )}
       <Frame>
         <FrameHeader>
-          <FrameTitle>Modifications par mois</FrameTitle>
-          <FrameDescription>Éléments dont la dernière modification tombe dans le mois.</FrameDescription>
+          <FrameTitle>{t.dashboard.updates}</FrameTitle>
+          <FrameDescription>{t.dashboard.updatesText}</FrameDescription>
         </FrameHeader>
         <FramePanel>
           <UpdatesChart series={updates} />
@@ -346,6 +340,7 @@ function KpiPanel({
   alert,
   ...body
 }: { to: string; alert: boolean } & Omit<Parameters<typeof KpiBody>[0], "status" | "action">) {
+  const t = useT();
   return (
     <FramePanel className="p-0 md:basis-0">
       <Link
@@ -354,16 +349,17 @@ function KpiPanel({
       >
         <KpiBody
           {...body}
-          action="Voir les éléments"
+          action={t.dashboard.seeItems}
           status={
             alert ? (
               <Badge variant="warning-light" size="sm">
-                <TriangleExclamationPoint />À traiter
+                <TriangleExclamationPoint />
+                {t.dashboard.toHandle}
               </Badge>
             ) : (
               <Badge variant="success-light" size="sm">
                 <CircleCheck />
-                Rien à signaler
+                {t.dashboard.nothingToReport}
               </Badge>
             )
           }

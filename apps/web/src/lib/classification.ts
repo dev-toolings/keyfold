@@ -36,19 +36,6 @@ export function vaultScopeSearch(scope: VaultScope): string {
   return `?${params}`;
 }
 
-export const CLASSIFICATION_LABELS: Record<ClassificationField, string> = {
-  project: "Projet",
-  specialty: "Spécialité",
-  languages: "Langages",
-  tags: "Tags",
-};
-
-export const ENVIRONMENT_LABELS: Record<Environment, string> = {
-  prod: "Prod",
-  preprod: "Préprod",
-  local: "Local",
-};
-
 export function classificationValues(item: Item, field: ClassificationField): string[] {
   const value = item[field];
   return typeof value === "string" ? [value] : (value ?? []);
@@ -80,7 +67,7 @@ export function matchesClassification(filters: ClassificationFilters) {
     );
 }
 
-// SSH keys and notes have their own views: "Sans projet" leaves them out.
+// SSH keys and notes have their own views: the "no project" view leaves them out.
 const UNASSIGNED_HIDDEN_KINDS: readonly Kind[] = ["ssh-key", "note"];
 
 function isUnassigned(item: Item) {

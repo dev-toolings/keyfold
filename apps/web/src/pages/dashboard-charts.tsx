@@ -1,16 +1,19 @@
 // Dashboard charts. One series each, so one hue (--chart-1); text stays in text tokens.
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, LabelList, ReferenceLine, XAxis, YAxis } from "recharts";
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
-import { formatMonth, formatNumber, KIND_PLURALS, plural } from "@/lib/labels";
+import { type Messages, useT } from "@/i18n";
+import { formatMonth } from "@/lib/labels";
 import { hasEnoughHistory, KINDS, type Kind, MIN_TIME_POINTS, type MonthPoint, monthlyAverage } from "@/vault";
 
-const itemsConfig = { count: { label: "Éléments", color: "var(--chart-1)" } } satisfies ChartConfig;
+const itemsConfig = (t: Messages) =>
+  ({ count: { label: t.common.items, color: "var(--chart-1)" } }) satisfies ChartConfig;
 
 /** Ranked horizontal bars, one per kind, count at the tip. */
 export function KindBars({ counts }: { counts: Record<Kind, number> }) {
-  const data = KINDS.map((k) => ({ label: KIND_PLURALS[k], count: counts[k] })).sort((a, b) => b.count - a.count);
+  const t = useT();
+  const data = KINDS.map((k) => ({ label: t.kindPlurals[k], count: counts[k] })).sort((a, b) => b.count - a.count);
   return (
-    <ChartContainer config={itemsConfig} className="mt-3 aspect-auto h-40 w-full">
+    <ChartContainer config={itemsConfig(t)} className="mt-3 aspect-auto h-40 w-full">
       <BarChart accessibilityLayer data={data} layout="vertical" margin={{ left: 0, right: 32 }}>
         <XAxis type="number" dataKey="count" hide allowDecimals={false} />
         <YAxis type="category" dataKey="label" tickLine={false} axisLine={false} width={150} />
@@ -24,28 +27,25 @@ export function KindBars({ counts }: { counts: Record<Kind, number> }) {
 }
 
 function NotEnoughHistory({ months }: { months: number }) {
-  return (
-    <p className="text-sm text-muted-foreground">
-      Pas encore assez d'historique pour un graphique : {plural(months, "mois", "mois")} de données, il en faut au moins{" "}
-      {MIN_TIME_POINTS}.
-    </p>
-  );
+  const t = useT();
+  return <p className="text-sm text-muted-foreground">{t.dashboard.notEnoughHistory(months, MIN_TIME_POINTS)}</p>;
 }
 
 /** Cumulative item count per month. */
 export function GrowthChart({ series }: { series: MonthPoint[] }) {
+  const t = useT();
   const last = series.at(-1)?.count ?? 0;
   if (!hasEnoughHistory(series)) {
     return (
       <div className="flex flex-col gap-1">
-        <p className="text-2xl font-semibold">{plural(last, "élément", "éléments")}</p>
+        <p className="text-2xl font-semibold">{t.dashboard.itemCount(last)}</p>
         <NotEnoughHistory months={series.length} />
       </div>
     );
   }
   const data = series.map((p) => ({ label: formatMonth(p.month), count: p.count }));
   return (
-    <ChartContainer config={itemsConfig} className="aspect-auto h-56 w-full">
+    <ChartContainer config={itemsConfig(t)} className="aspect-auto h-56 w-full">
       <AreaChart accessibilityLayer data={data} margin={{ left: 0, right: 12, top: 12 }}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={24} />
@@ -68,18 +68,19 @@ export function GrowthChart({ series }: { series: MonthPoint[] }) {
 
 /** Items per month of last modification, with the monthly average as a named reference line. */
 export function UpdatesChart({ series }: { series: MonthPoint[] }) {
+  const t = useT();
   const average = monthlyAverage(series);
   if (!hasEnoughHistory(series)) {
     return (
       <div className="flex flex-col gap-1">
-        <p className="text-2xl font-semibold">{formatNumber(average)} par mois en moyenne</p>
+        <p className="text-2xl font-semibold">{t.dashboard.monthlyAverage(average)}</p>
         <NotEnoughHistory months={series.length} />
       </div>
     );
   }
   const data = series.map((p) => ({ label: formatMonth(p.month), count: p.count }));
   return (
-    <ChartContainer config={itemsConfig} className="aspect-auto h-60 w-full">
+    <ChartContainer config={itemsConfig(t)} className="aspect-auto h-60 w-full">
       <BarChart accessibilityLayer data={data} margin={{ left: 0, right: 104, top: 20 }}>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="label" tickLine={false} axisLine={false} tickMargin={8} minTickGap={16} />
@@ -92,7 +93,7 @@ export function UpdatesChart({ series }: { series: MonthPoint[] }) {
           strokeDasharray="4 4"
           ifOverflow="extendDomain"
           label={{
-            value: `Moyenne : ${formatNumber(average)}`,
+            value: t.dashboard.average(average),
             position: "right",
             fill: "var(--muted-foreground)",
             fontSize: 12,

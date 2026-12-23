@@ -1,5 +1,5 @@
 import { Badge, type BadgeProps } from "@/components/reui/badge";
-import { ENVIRONMENT_LABELS } from "@/lib/classification";
+import { useT } from "@/i18n";
 import type { Environment } from "@/vault";
 
 const variants = {
@@ -9,13 +9,14 @@ const variants = {
 } as const;
 
 export function EnvironmentBadge({ environment, size }: { environment: Environment; size?: BadgeProps["size"] }) {
+  const t = useT();
   return (
     <Badge
       variant={variants[environment]}
       size={size}
       className={environment === "local" ? "bg-muted text-muted-foreground" : undefined}
     >
-      {ENVIRONMENT_LABELS[environment]}
+      {t.environments[environment]}
     </Badge>
   );
 }
