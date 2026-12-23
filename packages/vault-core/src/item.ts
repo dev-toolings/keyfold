@@ -1,6 +1,8 @@
 // The item format, shared with Go (internal/vault/vault.go). Version 1 items
 // have no "v" field: they are read and upgraded in memory, never written.
 
+import { messages } from "./messages";
+
 export const ITEM_VERSION = 2;
 // Older clients must refuse classified items rather than drop their fields on save.
 export const CLASSIFIED_ITEM_VERSION = 3;
@@ -18,7 +20,7 @@ function isEnvironment(value: unknown): value is Environment {
 export function checkEnvironment(value: unknown): Environment | undefined {
   if (value === undefined || value === "") return undefined;
   if (isEnvironment(value)) return value;
-  throw new Error(`Environnement inconnu : ${String(value)}. Valeurs autorisées : ${ENVIRONMENTS.join(", ")}.`);
+  throw new Error(messages().unknownEnvironment(String(value), ENVIRONMENTS.join(", ")));
 }
 
 export const KINDS = ["login", "token", "note", "identity", "ssh-key", "ssh-passphrase"] as const;
@@ -184,8 +186,8 @@ export function upgrade(
     Partial<Pick<Item, "value" | "note" | "updated_at">> & { v?: number; kind: string; environment?: unknown },
 ) {
   const v = raw.v ?? 1;
-  if (v > ENVIRONMENT_ITEM_VERSION) throw new Error(`Élément au format v${v}, plus récent que cette application.`);
-  if (v === PROJECT_VERSION) throw new Error("Le format v4 est réservé aux projets.");
+  if (v > ENVIRONMENT_ITEM_VERSION) throw new Error(messages().itemTooRecent(v));
+  if (v === PROJECT_VERSION) throw new Error(messages().projectFormatReserved);
   const { environment, ...fields } = raw;
   const checked = environment === null ? undefined : checkEnvironment(environment);
   const item = checked === undefined ? fields : { ...fields, environment: checked };

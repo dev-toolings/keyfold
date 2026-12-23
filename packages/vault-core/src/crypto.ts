@@ -9,6 +9,7 @@ import {
   type Item,
   KINDS,
 } from "./item";
+import { messages } from "./messages";
 
 export function toBase64(bytes: Uint8Array): string {
   let s = "";
@@ -38,9 +39,9 @@ export async function unwrapIdentity(file: Uint8Array, password: string): Promis
 export async function encryptItem(item: Item, to: string): Promise<Uint8Array> {
   if (item.v !== ITEM_VERSION && item.v !== CLASSIFIED_ITEM_VERSION && item.v !== ENVIRONMENT_ITEM_VERSION)
     throw new Error(
-      `Élément « ${item.name} » au format v${item.v}, attendu v${ITEM_VERSION}, v${CLASSIFIED_ITEM_VERSION} ou v${ENVIRONMENT_ITEM_VERSION}.`,
+      messages().itemFormatRefused(item.name, item.v, ITEM_VERSION, CLASSIFIED_ITEM_VERSION, ENVIRONMENT_ITEM_VERSION),
     );
-  if (!KINDS.includes(item.kind)) throw new Error(`Type inconnu : ${item.kind}.`);
+  if (!KINDS.includes(item.kind)) throw new Error(messages().unknownKind(item.kind));
   const environment = checkEnvironment(item.environment);
   const classified = item.project || item.specialty || item.languages?.length || item.tags?.length;
   const v = environment ? ENVIRONMENT_ITEM_VERSION : classified ? CLASSIFIED_ITEM_VERSION : ITEM_VERSION;

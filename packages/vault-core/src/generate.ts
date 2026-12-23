@@ -1,6 +1,7 @@
 // Random secrets, item history and TOTP codes. Same rules as
 // internal/vault/generate.go.
 import type { Item } from "./item";
+import { messages } from "./messages";
 import { EFF_WORDS } from "./wordlist";
 
 const ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
@@ -42,7 +43,7 @@ function base32(s: string): Uint8Array<ArrayBuffer> {
   let acc = 0;
   for (const c of clean) {
     const v = alphabet.indexOf(c);
-    if (v < 0) throw new Error("Secret TOTP invalide.");
+    if (v < 0) throw new Error(messages().invalidTotpSecret);
     acc = (acc << 5) | v;
     bits += 5;
     if (bits >= 8) {
@@ -67,7 +68,7 @@ export async function totpCode(spec: string, now = Date.now()): Promise<TotpCode
     digits = Number(p.get("digits") ?? 6);
     period = Number(p.get("period") ?? 30);
     hash = { SHA1: "SHA-1", SHA256: "SHA-256", SHA512: "SHA-512" }[(p.get("algorithm") ?? "SHA1").toUpperCase()] ?? "";
-    if (!hash || !(digits >= 6 && digits <= 8) || !(period > 0)) throw new Error("URI TOTP invalide.");
+    if (!hash || !(digits >= 6 && digits <= 8) || !(period > 0)) throw new Error(messages().invalidTotpUri);
   }
   const counter = Math.floor(now / 1000 / period);
   const msg = new DataView(new ArrayBuffer(8));
