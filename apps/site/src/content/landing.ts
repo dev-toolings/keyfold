@@ -77,7 +77,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         id: "cli",
         title: "CLI et agent local",
-        tags: ["SSH", "git", "Scripts"],
+        tags: ["SSH", "Scripts", "Sans affichage"],
         description:
           "kf run place un secret dans l'environnement d'une commande, sans fichier .env. kf ssh-agent sert à ssh les clés SSH que vous autorisez, et kf git-credential répond à git. Un agent local garde le coffre ouvert pour une durée limitée.",
         link: { label: "Lire la référence de kf", to: "/cli" },
@@ -85,7 +85,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         id: "mcp",
         title: "MCP pour agents IA",
-        tags: ["Claude Code", "Codex", "Sans valeur"],
+        tags: ["Claude Code", "Sans valeur", "Génération"],
         description:
           "Avec une clé de dépôt, un agent IA ajoute des secrets et liste des noms sans déverrouiller le coffre. Cette clé ne déchiffre aucun élément : aucune valeur ni note ne lui revient.",
         link: { label: "Voir les outils MCP", to: "/mcp" },
@@ -199,7 +199,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         id: "cli",
         title: "CLI and local agent",
-        tags: ["SSH", "git", "Scripts"],
+        tags: ["SSH", "Scripts", "Never printed"],
         description:
           "kf run puts a secret in a command's environment, with no .env file. kf ssh-agent serves the SSH keys you allow to ssh, and kf git-credential answers git. A local agent keeps the vault open for a limited time.",
         link: { label: "Read the kf reference", to: "/en/cli" },
@@ -207,7 +207,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         id: "mcp",
         title: "MCP for AI agents",
-        tags: ["Claude Code", "Codex", "No values"],
+        tags: ["Claude Code", "No values", "Generation"],
         description:
           "With a deposit key, an AI agent adds secrets and lists names without unlocking the vault. That key decrypts no item: no value and no note ever comes back to it.",
         link: { label: "See the MCP tools", to: "/en/mcp" },
