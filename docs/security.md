@@ -90,3 +90,19 @@ password.
   vault, a session-expired response or the end of the 7 days deletes both.
   The browser profile holds no identity in clear, but a script running on the
   vault origin can still use the key to decrypt it.
+
+## Rebuilding a release binary
+
+The Go binaries are built with `-trimpath` and without cgo, so the result does
+not depend on the directory of the build. CI builds `kf` from two directories
+on every push and fails when their SHA-256 differ.
+
+To compare your own build with a release archive, build from a clean git clone
+of the tag, with the Go version of `go.mod` and the flags of
+`.github/workflows/release.yml`. Go writes the commit of the checkout into the
+binary: a build from a source archive without `.git` gives another file. For
+the same reason the binaries of the container image, which is built without
+`.git`, differ from those of the release archives.
+
+Release files are not signed yet: `checksums.txt` protects against a damaged
+download, not against a replaced release.
