@@ -266,19 +266,6 @@ func nameArg(fs *flag.FlagSet, args []string) (string, error) {
 	return name, nil
 }
 
-func readPassword(stdin *os.File, stderr io.Writer, prompt string) (string, error) {
-	if !term.IsTerminal(int(stdin.Fd())) {
-		return "", errors.New("the master password must be typed on a terminal")
-	}
-	fmt.Fprint(stderr, prompt)
-	b, err := term.ReadPassword(int(stdin.Fd()))
-	fmt.Fprintln(stderr)
-	if err != nil {
-		return "", err
-	}
-	return string(b), nil
-}
-
 // readTOTP asks for the TOTP code and drops its spaces. Anything but six digits
 // is refused here: an invisible character typed or pasted with the code makes
 // net/http reject the header, which reads as an unreachable server.
@@ -483,13 +470,10 @@ func cmdSet(c *client.Client, args []string, stdin *os.File, stderr io.Writer) e
 	}
 	var value string
 	if term.IsTerminal(int(stdin.Fd())) {
-		fmt.Fprint(stderr, "Value: ")
-		b, err := term.ReadPassword(int(stdin.Fd()))
-		fmt.Fprintln(stderr)
+		value, err = readPassword(stdin, stderr, "Value: ")
 		if err != nil {
 			return err
 		}
-		value = string(b)
 	} else {
 		b, err := io.ReadAll(io.LimitReader(stdin, 512<<10))
 		if err != nil {
