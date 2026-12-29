@@ -51,7 +51,8 @@ export function UnlockPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const from = (location.state as { from?: Location } | null)?.from;
-  const target = from ? `${from.pathname}${from.search}` : "/personal/dashboard";
+  const project = from?.pathname === "/personal/ai" && from.hash?.startsWith("#kf-project=") ? from.hash : "";
+  const target = from ? `${from.pathname}${from.search}${project}` : "/personal/dashboard";
   const [status, setStatus] = useState<vault.Status | null>(null);
   const [offerTotp, setOfferTotp] = useState(false);
   const [requiresServerAccess, setRequiresServerAccess] = useState(

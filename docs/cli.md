@@ -35,6 +35,11 @@ the server log.
 | `kf rekey` | Converts a vault made with an X25519 key to a hybrid post-quantum key; run it again to resume after an interruption, then `kf unlock` on every device. |
 | `kf mcp [-deposit\|-agent]` | Serves the `search` and `execute` tools on stdin/stdout for AI agents. See the [MCP server](mcp.md) and [how to connect an agent](agents.md). |
 | `kf mcp list\|validate\|status\|diff\|sync -profile FILE` | [Inspect monitored integrations](agent-access.md#review-the-catalog) as the owner. Only `sync -approve REVISION` replaces a catalog approval. |
+| `kf project init` | Detects variable names and prints a private [project link](agent-access.md#connect-a-local-project) for the AI page. Works with a locked vault. |
+| `kf project link ITEM KEY` | Links a local vault item by name to a detected variable. The browser can prepare a batch using record IDs and a scan revision. No delivery occurs. |
+| `kf project status`, `kf project unlink KEY` | Shows this checkout's bindings or removes one. Delivered values remain in place. |
+| `kf project serve` | Opens the owner approval console and serves the project's restricted session until quit or expiry. |
+| `kf project run -- PROGRAM [ARGS]` | Runs a headless client with the project's restricted session under Linux Bubblewrap. |
 | `kf agent serve -profile FILE` | Starts a [restricted session](agent-access.md) for a separately isolated client. |
 | `kf agent run -profile FILE -- PROGRAM [ARGS]` | Starts a headless command in a Linux Bubblewrap sandbox for the session. |
 | `kf agent sessions`, `kf agent logs ID`, `kf agent console ID` | Lists sessions, shows the owner report or opens the interactive terminal. |

@@ -55,7 +55,7 @@ func launchSession(t *testing.T, base string, p access.Profile) (string, string,
 	reader, writer := io.Pipe()
 	done := make(chan error, 1)
 	go func() {
-		_, err := serveBroker(ctx, base, path, nil, nil, writer, io.Discard)
+		_, err := serveBroker(ctx, base, path, nil, nil, writer, io.Discard, false)
 		writer.CloseWithError(err)
 		done <- err
 	}()
