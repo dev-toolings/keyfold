@@ -58,7 +58,7 @@ func cmdBroker(base string, args []string, in io.Reader, out, stderr io.Writer) 
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		return serveBroker(ctx, base, *path, fs.Args(), in, out, stderr)
+		return serveBroker(ctx, base, *path, fs.Args(), in, out, stderr, false)
 	case "session", "services", "permissions":
 		if len(rest) == 0 {
 			return 0, sessionCall(access.Request{Action: action}, out)
@@ -155,7 +155,7 @@ func dispatchRule(base string) access.Dispatch {
 	}
 }
 
-func serveBroker(ctx context.Context, base, path string, args []string, in io.Reader, out, stderr io.Writer) (int, error) {
+func serveBroker(ctx context.Context, base, path string, args []string, in io.Reader, out, stderr io.Writer, ownerConsole bool) (int, error) {
 	p, err := readProfile(path)
 	if err != nil {
 		return 1, err
@@ -233,7 +233,14 @@ func serveBroker(ctx context.Context, base, path string, args []string, in io.Re
 		if err := json.NewEncoder(out).Encode(map[string]string{"id": id, "socket": socket}); err != nil {
 			return 1, err
 		}
+		var done chan error
+		if ownerConsole {
+			done = make(chan error, 1)
+			go func() { done <- manageBroker(base, "console", []string{id}, in, stderr) }()
+		}
 		select {
+		case err := <-done:
+			return 0, err
 		case <-ctx.Done():
 			return 0, nil
 		case err := <-failed:

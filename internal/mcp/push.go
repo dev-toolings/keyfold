@@ -292,6 +292,17 @@ func pushEnv(ctx context.Context, base string, in pushInput) (pushOutput, error)
 	return out, nil
 }
 
+// CheckLocalItem applies the delivery checks when an owner links a project.
+// It returns neither the credential nor any other field of the vault entry.
+func CheckLocalItem(entries []client.Entry, key, name string) error {
+	k := pushedKey{Key: key, Item: name}
+	item, ok := k.resolve(entries, "local")
+	if !ok || strings.ContainsAny(item.Value, "\x00\r\n") {
+		return errors.New("choose a single-line token, login or SSH passphrase with environment local or unset")
+	}
+	return nil
+}
+
 // ValidateDelivery checks the private binding, without opening the vault or file.
 func ValidateDelivery(r access.Rule) error {
 	if r.Kind != "deliver" || !r.Approval || r.Public || r.Ref != "" || r.Item == "" || !envName.MatchString(r.Key) {

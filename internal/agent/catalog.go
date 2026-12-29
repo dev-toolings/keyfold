@@ -26,6 +26,18 @@ func catalogPath(server, profile string, create bool) (string, error) {
 	if server == "" || !profileName.MatchString(profile) {
 		return "", errCatalog
 	}
+	return privateConfigPath("catalogs", catalog.Digest([2]string{server, profile}), create)
+}
+
+// ProjectProfilePath keeps generated agent profiles outside the checkout.
+func ProjectProfilePath(id string, create bool) (string, error) {
+	if !digest.MatchString(id) {
+		return "", errors.New("invalid project identifier")
+	}
+	return privateConfigPath("projects", id, create)
+}
+
+func privateConfigPath(area, id string, create bool) (string, error) {
 	config, err := os.UserConfigDir()
 	if err != nil {
 		return "", err
@@ -36,11 +48,11 @@ func catalogPath(server, profile string, create bool) (string, error) {
 			return "", err
 		}
 	}
-	dir, err := ownDir(filepath.Join(parent, "catalogs"), create)
+	dir, err := ownDir(filepath.Join(parent, area), create)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(dir, catalog.Digest([2]string{server, profile})+".json"), nil
+	return filepath.Join(dir, id+".json"), nil
 }
 
 func catalogInfo(path string) (os.FileInfo, error) {

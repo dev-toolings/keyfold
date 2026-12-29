@@ -24,12 +24,14 @@ import { errorMessage, formatShortDate } from "@/lib/labels";
 import * as vault from "@/vault";
 import { useVault } from "@/vault-context";
 import { AgentProfileCard } from "./agent-profile";
+import { ProjectAccessCard } from "./project-access";
 
 export function AiPage() {
   const t = useT();
   return (
     <div className="mx-auto container flex max-w-2xl flex-col gap-4">
       <DepositsCard />
+      <ProjectAccessCard />
       <AgentProfileCard />
       <IntegrationsCard />
       <DepositKeysCard />

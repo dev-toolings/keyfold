@@ -5,6 +5,68 @@ against a local profile, resolves the vault reference and returns only the
 configured fields or an operation status. No remote Keyfold server change is
 needed. The owner process and any programs it invokes must be trusted.
 
+## Connect a local project
+
+Run these commands in a trusted owner terminal in the application checkout.
+Keep that checkout, its configuration, the vault and the program consuming
+the secret outside the coding agent's reach. Use a separate isolated
+workspace for the agent. A Git ignore rule alone does not prevent file reads.
+
+```sh
+export KEYFOLD_SERVER=https://vault.example.com
+kf project init
+```
+
+Replace the example origin with your own. The AI page also shows the
+command for its origin. Open the link printed by the CLI in your browser.
+It carries the project label, variable names, relative destinations and a
+revision in the URL fragment. Keep the link private. The CLI does not open
+the real `.env` files, execute project code or contact the vault during detection.
+
+The CLI starts at the current directory and walks up to a project marker
+(`.git`, `composer.json`, `package.json`, `go.mod` or `.env.example`).
+It suggests credential names from `.env.example`, Symfony `%env(...)%`
+references in `config/services.yaml` and direct Compose substitutions in
+root `compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`
+or `@docker/local/compose.dev.yaml`. For example, a Compose assignment
+`TOOLBOX_API_KEY: ${CORE_TOOLBOX_API_KEY}` in that last file selects
+`CORE_TOOLBOX_API_KEY` in `@docker/local/.env`. These are suggestions from
+simple declarations. Inspect the destination and check the application's
+actual environment precedence. Use a [manual rule](#deliver-one-local-variable)
+for an unsupported layout.
+
+In the AI page, select a variable and a local vault item. Add each binding
+you want, review the list and copy the link command. In the same project,
+run `kf unlock` if needed and execute that command. The CLI checks the
+current project, server and detected variables again. You can also link
+an item by name from the owner terminal.
+
+```sh
+kf project link stripe.dev STRIPE_SECRET_KEY
+kf project status
+kf project serve
+```
+
+The profile is private to this checkout and server, under
+`keyfold/projects` in the user's configuration directory. It contains
+names and paths only. Linking grants no write by itself. Each session
+lasts up to 20 minutes or 20 calls. The [local file requirements](#deliver-one-local-variable)
+apply at delivery.
+
+Follow the [socket isolation instructions](#2-connect-an-existing-agent-runtime)
+using the session socket printed by `kf project serve`. The console runs
+in the same owner terminal. The agent can request
+`kf agent deliver env.STRIPE_SECRET_KEY` or
+`kf.deliver({name: "env.STRIPE_SECRET_KEY"})` through MCP.
+Type `refresh`, inspect the item, absolute path and variable, then enter
+`approve ID` or `deny ID`. The agent repeats the call after approval.
+Use `quit` to end the session. For an isolated headless command, use
+`kf project run -- PROGRAM` and approve in `kf agent console ID` separately.
+
+Use `kf project unlink STRIPE_SECRET_KEY` to remove a binding before
+reassigning it. Profile changes invalidate an active session on its next
+check. Removing a binding leaves an already delivered value in place.
+
 ## 1. Prepare an owner profile
 
 On the AI page, create a restricted profile for exact HTTPS GET requests or

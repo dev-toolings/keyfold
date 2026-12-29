@@ -568,6 +568,37 @@ export const en: Messages = {
   },
 
   ai: {
+    localProject: {
+      title: "Connect a local project",
+      intro:
+        "Run this command from the project directory in the owner terminal. Open the link it prints to choose your bindings.",
+      privacy:
+        "The link contains the project name, detected variables and relative paths. Keep it private. It contains no vault or .env values.",
+      invalid: "Invalid project link. Run detection again in the correct directory.",
+      detected: (name, count) => `${name} · ${plural(count, "variable detected", "variables detected")}`,
+      review:
+        "Check the project and each destination. Only tokens, logins and SSH passphrases with a local or unset environment are eligible.",
+      missing: "No eligible items. Add a local token to the vault, then reopen the link.",
+      unavailable: "The vault is incomplete. Check that all items are readable and reload this page.",
+      chooseVariable: "Choose a variable",
+      variable: "Variable to write",
+      usedBy: "Name used by the application",
+      destination: "Destination file",
+      chooseItem: "Choose an item",
+      item: "Vault item",
+      suggested: "Suggested",
+      add: "Add to selection",
+      remove: (key) => `Remove ${key} from selection`,
+      selected: (n) => plural(n, "binding to confirm", "bindings to confirm"),
+      apply:
+        "In the same directory, unlock the CLI if needed and run the link command. It saves the private profile without writing a secret.",
+      session:
+        "Start the owner console. Share only the session socket with an isolated agent. Type refresh, check the destination and approve each write in the console. The agent repeats its request after approval.",
+      isolation:
+        "Keep the file, the vault and the consuming application out of the agent’s reach. An unisolated shell can read the file.",
+      copyFailed: "Could not copy. Select the command and copy it manually.",
+      reset: "Close project",
+    },
     integrations: {
       title: "Integrations",
       intro:

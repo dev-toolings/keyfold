@@ -591,6 +591,39 @@ export const fr = {
   },
 
   ai: {
+    localProject: {
+      title: "Relier un projet local",
+      intro:
+        "Dans le terminal propriétaire, placez-vous dans le projet et lancez cette commande. Ouvrez ensuite le lien obtenu pour choisir les associations.",
+      privacy:
+        "Le lien contient le nom du projet, les variables détectées et les chemins relatifs. Gardez-le privé. Aucune valeur du coffre ou des fichiers .env n’y figure.",
+      invalid: "Lien de projet invalide. Relancez la détection depuis le bon dossier.",
+      detected: (name: string, count: number) =>
+        `${name} · ${plural(count, "variable détectée", "variables détectées")}`,
+      review:
+        "Vérifiez le projet et chaque destination. Seuls les jetons, identifiants et phrases secrètes SSH locaux ou sans environnement sont proposés.",
+      missing: "Aucun élément compatible. Ajoutez un jeton local dans le coffre, puis rouvrez le lien.",
+      unavailable:
+        "Le coffre est incomplet. Rechargez la page après avoir vérifié que tous les éléments sont lisibles.",
+      chooseVariable: "Choisir une variable",
+      variable: "Variable à écrire",
+      usedBy: "Reçue par l’application sous le nom",
+      destination: "Fichier de destination",
+      chooseItem: "Choisir un élément",
+      item: "Élément du coffre",
+      suggested: "Suggestion",
+      add: "Ajouter à la sélection",
+      remove: (key: string) => `Retirer ${key} de la sélection`,
+      selected: (n: number) => plural(n, "association à valider", "associations à valider"),
+      apply:
+        "Dans le même dossier, déverrouillez la CLI si nécessaire, puis exécutez la commande d’association. Elle enregistre le profil privé sans écrire de secret.",
+      session:
+        "Démarrez ensuite la console propriétaire. Partagez uniquement le socket de session avec un agent isolé. Dans la console, tapez refresh, vérifiez la destination et approuvez chaque écriture. L’agent répète sa demande après votre accord.",
+      isolation:
+        "Gardez le fichier, le coffre et l’application qui utilise la clé hors de portée de l’agent. Un terminal non isolé peut relire le fichier.",
+      copyFailed: "Copie impossible. Sélectionnez la commande et copiez-la manuellement.",
+      reset: "Fermer le projet",
+    },
     integrations: {
       title: "Intégrations",
       intro:

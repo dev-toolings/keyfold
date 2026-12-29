@@ -67,6 +67,12 @@ commands:
   rekey                      convert the vault to a hybrid post-quantum key
                              (ML-KEM-768 + X25519); run it again to resume
                              after an interruption
+  project init               detect variable names and show the Keyfold project link
+  project link ITEM KEY      bind an existing local vault item to a detected variable
+  project status | unlink KEY
+                             list or remove local bindings for this checkout
+  project serve              serve a session with the owner approval console
+  project run -- cmd [args]  run an isolated command with this project's bindings
   agent serve -profile FILE  serve one restricted session for an isolated client
   agent run -profile FILE -- cmd [args]
                              run a Linux command isolated by Bubblewrap
@@ -139,6 +145,8 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 		err = cmdInit(c, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 	case "unlock":
 		err = cmdUnlock(c, rest, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
+	case "project":
+		code, err = cmdProject(c, rest, stdin, stdout, stderr)
 	case "agent":
 		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 			code, err = cmdBroker(c.Base, rest, stdin, stdout, stderr)
