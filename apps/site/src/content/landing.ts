@@ -48,17 +48,17 @@ export const CONTENT: Record<Lang, Content> = {
   fr: {
     title: "Keyfold, votre coffre de secrets auto-hébergé",
     description:
-      "Coffre de secrets auto-hébergé pour développeurs : mots de passe, jetons d'API et clés SSH chiffrés avec age. Un agent IA peut y déposer, jamais y lire.",
+      "Coffre auto-hébergé pour vos mots de passe et clés d’API. Autorisez les actions de vos agents IA via MCP et révoquez leur accès à tout moment.",
     nav: { features: "Fonctions", security: "Sécurité", stack: "Technique" },
     open: "Ouvrir le coffre",
     getIt: "Héberger le vôtre",
-    heroLine1: "Vos secrets chez vous,",
-    heroLine2: "lisibles par vous seul.",
+    heroLine1: "Vos clés restent chez vous.",
+    heroLine2: "Vos agents ont accès.",
     badge: "& auto-hébergé",
     heroSub:
-      "Un coffre pour vos mots de passe, jetons d'API et clés SSH, que vous hébergez vous-même. Tout est chiffré avant de quitter votre machine : le serveur ne voit jamais un secret. Un agent IA peut y déposer un secret sans pouvoir en lire un seul.",
-    seeFeatures: "Voir les fonctions",
-    command: "kf unlock && kf get ssh/prod-web-01",
+      "Un agent peut consulter une pull request sans recevoir votre jeton GitHub. Avec Keyfold, vous choisissez les actions permises, la durée de la session et les appels à confirmer.",
+    seeFeatures: "Découvrir la passerelle MCP",
+    command: "kf mcp -agent",
     chipLabel: "Chiffrement",
     chipValue: "age",
     stackCaption: "Construit sur des briques ouvertes, sans service en ligne.",
@@ -84,10 +84,10 @@ export const CONTENT: Record<Lang, Content> = {
       },
       {
         id: "mcp",
-        title: "MCP pour agents IA",
-        tags: ["Claude Code", "Sans valeur", "Génération"],
+        title: "Passerelle MCP",
+        tags: ["Profils", "Accord unique", "Révocation"],
         description:
-          "Avec une clé de dépôt, un agent IA ajoute des secrets et liste des noms sans déverrouiller le coffre. Cette clé ne déchiffre aucun élément : aucune valeur ni note ne lui revient.",
+          "Connectez vos services une fois. Un agent isolé ne voit que les opérations de son profil. Si un outil surveillé change, Keyfold le suspend jusqu’à votre accord. Les autres restent disponibles.",
         link: { label: "Voir les outils MCP", to: "/mcp" },
       },
       {
@@ -110,18 +110,18 @@ export const CONTENT: Record<Lang, Content> = {
         text: "Le mot de passe principal déchiffre votre identité sur votre poste. Il n'est jamais envoyé.",
       },
       {
-        title: "Garder une session",
-        text: "Les sessions sont gardées dans la base du serveur, sous l'empreinte de leur jeton. Celle de l'interface web dure 7 jours dans un cookie HttpOnly, celle de la CLI expire après 15 minutes d'inactivité ou 12 heures. Elles survivent à un redémarrage.",
+        title: "Autoriser un agent à votre place",
+        text: "Vous définissez les droits sur votre poste. Pour une opération sensible, l’agent doit attendre votre accord. Une autorisation vaut pour un seul appel.",
       },
     ],
     definition:
-      "Keyfold est un coffre de secrets auto-hébergé pour une seule personne : mots de passe, jetons d'API et clés SSH chiffrés avec age, depuis le web, la CLI kf ou un agent IA, qui peut y déposer un secret sans pouvoir en lire.",
+      "Keyfold est un coffre personnel auto-hébergé pour vos mots de passe, jetons d’API et clés SSH. Le navigateur ou la CLI chiffre chaque élément avant de l’envoyer au serveur.",
     faqTitle: "Questions fréquentes.",
     faq: [
       {
         question: "Keyfold est-il open source et auto-hébergé ?",
         answer:
-          "Vous lancez vous-même le serveur Go (keyfold-server), réservé à Unix et testé sur Linux. Il garde les éléments et pièces jointes chiffrés dans un dossier de données local. Le code source est public sur GitHub (dev-toolings/keyfold) sous licence GNU AGPL version 3. Il n'y a ni service en ligne ni compte à créer. La version 0.1.0 est publiée sur GitHub : des archives pour Linux et macOS, avec leurs sommes de contrôle et une attestation de provenance signée.",
+          "Oui. Keyfold est publié sous licence GNU AGPL v3. Vous hébergez le serveur sur votre machine et gardez la maîtrise du stockage. La passerelle MCP est disponible dans les sources de la branche main depuis le commit 215104c. Les archives v0.1.1 ne la contiennent pas.",
       },
       {
         question: "Comment l'installer ?",
@@ -144,9 +144,9 @@ export const CONTENT: Record<Lang, Content> = {
           "Les mots de passe sont chiffrés côté client. Le serveur ne reçoit ni le mot de passe principal ni l'identité déchiffrée. Une copie de l'identité chiffrée permet d'essayer des mots de passe hors ligne, d'où le minimum de 16 caractères à la création. Le TOTP doit être activé pour télécharger cette identité à distance. Une fois activé, il faut un code valide ou une session active.",
       },
       {
-        question: "Un agent IA peut-il l'utiliser sans risque ?",
+        question: "Dois-je déverrouiller le coffre à chaque appel MCP ?",
         answer:
-          "Oui, dans des limites fixées par conception. kf mcp est un serveur MCP à deux outils, search et execute : le JavaScript de l'agent appelle des fonctions dont aucune ne renvoie une valeur ou une note, ni ne modifie ou supprime un élément. Pour donner un secret à un programme, kf run -env VAR=kf://nom/champ -- commande le place dans l'environnement de la commande, jamais dans ses arguments ni sur disque. Avec une clé de dépôt, kf mcp -deposit ajoute des secrets sans déverrouiller le coffre, et cette clé ne déchiffre aucun élément. kf proxy ajoute l'identifiant aux appels d'API d'un programme qui ne détient qu'un jeton jetable. Sur une machine où le coffre est déverrouillé, un agent qui lance des commandes peut toutefois exécuter kf get comme vous.",
+          "Non. Vous déverrouillez le coffre une fois sur le poste propriétaire et ouvrez une session limitée. Keyfold utilise ensuite les clés pour les opérations autorisées. Isolez l’agent du compte propriétaire et partagez uniquement la connexion de session. Pour déposer un secret sans ouvrir le coffre, utilisez kf mcp -deposit.",
       },
       {
         question: "Comment importer depuis Bitwarden ou 1Password ?",
@@ -156,7 +156,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         question: "Quelle différence avec 1Password ou Bitwarden ?",
         answer:
-          "Le périmètre est plus petit : une seule personne, un coffre auto-hébergé, une interface web, une CLI et un serveur MCP. Le dépôt ne contient ni extension de navigateur, ni application mobile, ni partage entre utilisateurs. Keyfold se place à côté d'un gestionnaire de mots de passe, il ne le remplace pas. Il vise l'usage développeur : kf run, kf inject, kf ssh-agent pour vos clés SSH, kf git-credential pour git et des outils MCP qui ne renvoient jamais une valeur.",
+          "Keyfold vise un usage personnel et développeur. Il réunit un coffre auto-hébergé, une CLI et une passerelle MCP. Vous pouvez donner à un agent isolé le droit de lire l’état d’une pull request sans lui donner celui de la fusionner.",
       },
       {
         question: "Comment accéder au coffre depuis un autre appareil ?",
@@ -170,17 +170,17 @@ export const CONTENT: Record<Lang, Content> = {
   en: {
     title: "Keyfold, your self-hosted secrets vault",
     description:
-      "Self-hosted secrets vault for developers: passwords, API tokens and SSH keys encrypted with age. An AI agent can add secrets and cannot read one.",
+      "Self-hosted vault for passwords, API tokens and SSH keys. Give AI agents access to approved operations through MCP and revoke their sessions at any time.",
     nav: { features: "Features", security: "Security", stack: "Stack" },
     open: "Open the vault",
     getIt: "Host your own",
-    heroLine1: "Your secrets at home,",
-    heroLine2: "readable by you alone.",
+    heroLine1: "Your keys stay with you.",
+    heroLine2: "Your agents get access.",
     badge: "& self-hosted",
     heroSub:
-      "A vault for your passwords, API tokens and SSH keys that you host yourself. Everything is encrypted before it leaves your machine: the server never sees a secret. An AI agent can add a secret and cannot read one back.",
-    seeFeatures: "See the features",
-    command: "kf unlock && kf get ssh/prod-web-01",
+      "An agent can check a pull request without receiving your GitHub token. You choose which actions it can take, how long access lasts and which calls require your approval.",
+    seeFeatures: "Explore the MCP gateway",
+    command: "kf mcp -agent",
     chipLabel: "Encryption",
     chipValue: "age",
     stackCaption: "Built on open building blocks, with no online service.",
@@ -206,10 +206,10 @@ export const CONTENT: Record<Lang, Content> = {
       },
       {
         id: "mcp",
-        title: "MCP for AI agents",
-        tags: ["Claude Code", "No values", "Generation"],
+        title: "MCP gateway",
+        tags: ["Profiles", "Approve once", "Revocation"],
         description:
-          "With a deposit key, an AI agent adds secrets and lists names without unlocking the vault. That key decrypts no item: no value and no note ever comes back to it.",
+          "Connect your services once. An isolated agent sees only the operations in its profile. When a monitored tool changes, Keyfold suspends it until you approve the change. Other tools stay available.",
         link: { label: "See the MCP tools", to: "/en/mcp" },
       },
       {
@@ -232,18 +232,18 @@ export const CONTENT: Record<Lang, Content> = {
         text: "The master password decrypts your identity on your computer. It is never sent.",
       },
       {
-        title: "Keep a session",
-        text: "Sessions live in the server database, under the hash of their token. The web UI's lasts 7 days in an HttpOnly cookie, the CLI's expires after 15 minutes of inactivity or 12 hours. They survive a restart.",
+        title: "Authorize an agent on your behalf",
+        text: "You set permissions on your machine. For sensitive operations, the agent waits for your decision. Each approval grants one call.",
       },
     ],
     definition:
-      "Keyfold is a self-hosted secrets vault for one person: passwords, API tokens and SSH keys encrypted with age, from the web, the kf CLI or an AI agent, which can add a secret and cannot read one.",
+      "Keyfold is a self-hosted personal vault for passwords, API tokens and SSH keys. The browser or CLI encrypts each item before sending it to the server.",
     faqTitle: "Frequently asked questions.",
     faq: [
       {
         question: "Is Keyfold open source and self-hosted?",
         answer:
-          "You run the Go server (keyfold-server) yourself. It is Unix-only and tested on Linux. It keeps encrypted items and attachments in a local data directory. The source code is public on GitHub (dev-toolings/keyfold) under the GNU AGPL version 3. There is no online service and no account to create. Version 0.1.0 is published on GitHub: archives for Linux and macOS, with their checksums and a signed build provenance attestation.",
+          "Yes. Keyfold is available under the GNU AGPL v3 license. You run the server and control storage. The MCP gateway is available on the main branch from commit 215104c. The v0.1.1 archives do not include it.",
       },
       {
         question: "How do I install it?",
@@ -266,9 +266,9 @@ export const CONTENT: Record<Lang, Content> = {
           "Passwords are encrypted on the client. The server never receives the master password or the decrypted identity. A copy of the encrypted identity lets someone try passwords offline, which is why a new vault needs a master password of at least 16 characters. TOTP must be enabled to download that identity remotely. Once enabled, a valid code or a live session is required.",
       },
       {
-        question: "Can AI agents use it safely?",
+        question: "Do I have to unlock the vault for every MCP call?",
         answer:
-          "Yes, within limits set by design. kf mcp is an MCP server with two tools, search and execute: the agent's JavaScript calls functions that never return a value or a note, and never edit or delete an item. To hand a secret to a program, kf run -env VAR=kf://name/field -- command puts it in that command's environment, never in its arguments or on disk. With a deposit key, kf mcp -deposit adds secrets without unlocking the vault, and that key decrypts no item. kf proxy adds the credential to the API calls of a program that only holds a throwaway token. On a machine where the vault is unlocked, an agent that runs commands can still run kf get as you can.",
+          "No. Unlock the vault once on the owner machine and start a limited session. Keyfold then uses the keys for approved operations. Isolate the agent from the owner account and share only the session socket. Use kf mcp -deposit to deposit a secret while the vault stays locked.",
       },
       {
         question: "How do I import from Bitwarden or 1Password?",
@@ -278,7 +278,7 @@ export const CONTENT: Record<Lang, Content> = {
       {
         question: "How does it compare with 1Password or Bitwarden?",
         answer:
-          "Its scope is smaller: one person, one self-hosted vault, a web UI, a CLI and an MCP server. The repository has no browser extension, no mobile app and no sharing between users. Keyfold works next to a password manager and does not replace it. It targets developer use: kf run, kf inject, kf ssh-agent for your SSH keys, kf git-credential for git and MCP tools that never return a value.",
+          "Keyfold is designed for individual developers. It combines a self-hosted vault, a CLI and an MCP gateway. For example, you can let an isolated agent check a pull request without granting permission to merge it.",
       },
       {
         question: "How do I reach the vault from another device?",
