@@ -17,8 +17,10 @@ that fails throws an Error the script can catch.
 
 With `-agent`, the server connects only to the mounted `KF_AGENT_SOCKET`.
 It exposes `kf.services`, `kf.permissions`, `kf.session`, `kf.invoke`,
-`kf.request`, `kf.call`, `kf.requestAccess` and `kf.deliver`. See
-[restricted sessions](agent-access.md) for examples. The vault operations
+`kf.request`, `kf.call`, `kf.requestAccess` and `kf.deliver`.
+Use [`kf.deliver({name})`](agent-access.md#deliver-one-local-variable)
+to request a single approved variable in a local or remote env file.
+The owner binds the item, variable and destination. The vault operations
 and the import example above are unavailable in this mode.
 Each agent search reads the current permissions. It lists callable
 `kf.invoke` examples using owner-defined operation names. Changes in an

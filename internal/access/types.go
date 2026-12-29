@@ -42,6 +42,7 @@ type Rule struct {
 	Command  []string   `json:"command,omitempty"`
 	Env      string     `json:"env,omitempty"`
 	Target   string     `json:"target,omitempty"`
+	LocalEnv string     `json:"localEnv,omitempty"` // private owner path, mutually exclusive with target
 	Key      string     `json:"key,omitempty"`
 	Item     string     `json:"item,omitempty"`
 	GitHub   *GitHubApp `json:"github,omitempty"`

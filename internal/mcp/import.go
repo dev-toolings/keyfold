@@ -156,42 +156,58 @@ var envKey = regexp.MustCompile(`^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*
 // a key read there could be a piece of a secret.
 func parseEnv(data []byte) (order []string, values map[string]string) {
 	values = map[string]string{}
-	rest := string(data)
+	scanEnv(string(data), func(key, value string, _, _ int) {
+		if _, seen := values[key]; !seen {
+			order = append(order, key)
+		}
+		values[key] = value
+	})
+	return order, values
+}
+
+// scanEnv also reports the byte range of each encoded value, excluding
+// surrounding whitespace and comments. Imports tolerate unrecognized lines.
+// A writer needs the whole document to be unambiguous before changing it.
+func scanEnv(text string, visit func(key, value string, start, end int)) bool {
+	valid := true
+	rest := text
 	for rest != "" {
 		line, next, _ := strings.Cut(rest, "\n")
 		m := envKey.FindStringSubmatchIndex(line)
 		if m == nil {
+			if s := strings.TrimSpace(line); s != "" && !strings.HasPrefix(s, "#") {
+				valid = false
+			}
 			rest = next
 			continue
 		}
 		key, raw := line[m[2]:m[3]], rest[m[1]:]
+		start := len(text) - len(raw)
+		var end int
 		var value string
 		switch {
 		case strings.HasPrefix(raw, "'"), strings.HasPrefix(raw, `"`):
 			v, n, ok := unquote(raw[1:], raw[0])
 			if !ok {
-				return order, values
+				return false
 			}
-			value, rest = v, afterLine(raw[1+n:])
+			end = start + 1 + n
+			tail, following, _ := strings.Cut(raw[1+n:], "\n")
+			if s := strings.TrimSpace(tail); s != "" && !strings.HasPrefix(s, "#") {
+				valid = false
+			}
+			value, rest = v, following
 		default:
 			value = strings.TrimRight(line[m[1]:], "\r")
 			if i := strings.Index(strings.ReplaceAll(value, "\t", " "), " #"); i >= 0 {
 				value = value[:i]
 			}
+			end = start + len(strings.TrimRight(value, " \t"))
 			value, rest = strings.TrimSpace(value), next
 		}
-		if _, seen := values[key]; !seen {
-			order = append(order, key)
-		}
-		values[key] = value
+		visit(key, value, start, end)
 	}
-	return order, values
-}
-
-// afterLine returns what follows the end of the current line of s.
-func afterLine(s string) string {
-	_, next, _ := strings.Cut(s, "\n")
-	return next
+	return valid
 }
 
 // unquote reads s up to its closing quote q and returns the value and the

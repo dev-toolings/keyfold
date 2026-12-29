@@ -40,7 +40,7 @@ the server log.
 | `kf agent sessions`, `kf agent logs ID`, `kf agent console ID` | Lists sessions, shows the owner report or opens the interactive terminal. |
 | `kf agent approve ID REQUEST`, `kf agent deny ID REQUEST`, `kf agent revoke ID\|--all` | Decides one pending request or revokes sessions on this server. |
 | `kf agent session\|permissions\|services` | Discovers the current session on `KF_AGENT_SOCKET`. |
-| `kf agent invoke\|deliver\|requestAccess NAME` | Calls a fixed operation, requests a delivery or asks for approval. |
+| `kf agent invoke\|deliver\|requestAccess NAME` | Calls a fixed operation, requests [delivery to a local or remote env file](agent-access.md#deliver-one-local-variable) or asks for approval. |
 | `kf api SERVICE METHOD PATH` | Calls an exact API binding through the same session socket. |
 | `kf ssh-agent [-socket PATH]` | Serves the SSH keys allowed for the agent on a Unix socket and prints the `SSH_AUTH_SOCK` line. Keys are read on each request, so `kf lock` stops it. See [SSH agent](#ssh-agent). |
 | `kf ssh-agent -add <name> \| -remove <name> \| -list` | Allows or refuses an SSH key item for the agent, or lists the allowed ones with their fingerprint. |
