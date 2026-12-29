@@ -262,6 +262,23 @@ Limits:
   the waiting deposits and the catalogs.
 - `kf rekey` revokes the deposit keys: they pin the old vault key.
 
+## An isolated client with one restricted session
+
+The [owner's broker](agent-access.md) has the owner's vault privileges.
+The isolated runtime must have only the session socket. Keep the owner
+socket, unlock socket, host processes, host configuration, local credentials,
+approved executables and downstream secret files outside its reach. A
+same-user process on the host still has the access described below.
+
+Anyone with the mounted socket can exercise its full profile until revoked,
+expired or exhausted. Approval authorizes one matching invocation in that
+session. A second holder of the socket could consume it. Revocation stops
+new calls. A dispatched operation or remote side effect may finish.
+Only trust providers and selected response fields that are safe to disclose.
+Filtering rejects a literal reflected credential but cannot detect a service
+that encodes, splits or otherwise transforms it. Treat returned data as
+untrusted input. The broker does not validate the intent of model output.
+
 ## An AI agent on a machine where the vault is unlocked
 
 This agent runs as your user on a machine where `kf unlock` was run. Through

@@ -591,6 +591,37 @@ export const fr = {
   },
 
   ai: {
+    agentProfile: {
+      title: "Profil d’accès limité",
+      intro:
+        "Autorisez des requêtes GET précises sur des services de confiance. Le navigateur prépare le fichier localement. Indiquez uniquement le nom de l’élément du coffre qui contient le jeton Bearer. Ne saisissez jamais sa valeur.",
+      profile: "Nom du profil",
+      ttl: "Durée (secondes)",
+      calls: "Nombre maximal d’appels",
+      rule: "Règle GET",
+      name: "Nom de l’opération",
+      service: "Service",
+      origin: "Origine HTTPS",
+      path: "Chemin exact",
+      item: "Nom de l’élément du coffre",
+      fields: "Champs publics, séparés par des virgules",
+      approval: "Exiger mon accord avant chaque appel",
+      add: "Ajouter une règle",
+      remove: "Retirer la règle",
+      confirm: "Retirer cette règle du profil ?",
+      download: "Télécharger le profil JSON",
+      invalid:
+        "Vérifiez l’origine HTTPS sans chemin, le chemin sans paramètres, le nom de l’élément et les champs à renvoyer.",
+      duplicate: "Chaque opération doit avoir un nom unique et un chemin GET distinct pour son service.",
+      identifier:
+        "Commencez par une lettre ou un chiffre. Utilisez des lettres sans accent, des chiffres, des points, des tirets ou des tirets bas.",
+      local:
+        "Sur le poste propriétaire, déverrouillez le coffre et ouvrez un terminal dans le dossier du fichier téléchargé.",
+      boundary:
+        "Gardez ce fichier sur le poste propriétaire. Partagez uniquement le socket de session avec le client isolé. Pour examiner les demandes, les accepter, les refuser ou révoquer la session, remplacez ID par son identifiant.",
+      started: "Téléchargement demandé.",
+      failed: "Impossible de préparer le fichier. Réessayez.",
+    },
     fullAccess: "Accès complet (coffre déverrouillé)",
     /** Three parts of one sentence, around `kf.vaultHealth` and the unlock command. */
     fullAccessAdds: "Ce mode ajoute la fonction",

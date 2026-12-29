@@ -568,6 +568,35 @@ export const en: Messages = {
   },
 
   ai: {
+    agentProfile: {
+      title: "Restricted access profile",
+      intro:
+        "Allow specific GET requests to trusted services. Your browser prepares the file locally. Enter only the name of the vault item that holds the bearer token. Never enter its value.",
+      profile: "Profile name",
+      ttl: "Duration (seconds)",
+      calls: "Maximum calls",
+      rule: "GET rule",
+      name: "Operation name",
+      service: "Service",
+      origin: "HTTPS origin",
+      path: "Exact path",
+      item: "Vault item name",
+      fields: "Public fields, separated by commas",
+      approval: "Require my approval before each call",
+      add: "Add rule",
+      remove: "Remove rule",
+      confirm: "Remove this rule from the profile?",
+      download: "Download JSON profile",
+      invalid:
+        "Check the HTTPS origin without a path, the path without parameters, the item name and the response fields.",
+      duplicate: "Each operation needs a unique name and a distinct GET path within its service.",
+      identifier: "Start with a letter or digit. Use ASCII letters, digits, periods, hyphens or underscores.",
+      local: "On the owner machine, unlock the vault and open a terminal in the download folder.",
+      boundary:
+        "Keep this file on the owner machine. Share only the session socket with the isolated client. To inspect, approve or deny requests or revoke the session, replace ID with the session ID.",
+      started: "Download requested.",
+      failed: "Could not prepare the file. Try again.",
+    },
     fullAccess: "Full access (unlocked vault)",
     fullAccessAdds: "This mode adds the function",
     fullAccessReads: "and checks for duplicate values on import, but it reads the vault: unlock it with",

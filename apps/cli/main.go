@@ -67,6 +67,17 @@ commands:
   rekey                      convert the vault to a hybrid post-quantum key
                              (ML-KEM-768 + X25519); run it again to resume
                              after an interruption
+  agent serve -profile FILE  serve one restricted session for an isolated client
+  agent run -profile FILE -- cmd [args]
+                             run a Linux command isolated by Bubblewrap
+  agent sessions | logs ID | console ID | revoke ID|--all
+  agent approve ID REQUEST | deny ID REQUEST
+                             manage sessions from the owner's terminal
+  agent permissions | services | session | invoke NAME
+  agent requestAccess NAME | deliver NAME
+                             use the mounted $KF_AGENT_SOCKET
+  api SERVICE METHOD PATH    call an exact authorized route in this session
+  mcp -agent                 serve only the restricted session on stdin/stdout
   mcp [-deposit]             serve search and execute on stdin/stdout, for AI
                              agents: JavaScript calling the operations (list
                              names, generate a secret, import a declared env
@@ -125,7 +136,13 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 	case "unlock":
 		err = cmdUnlock(c, rest, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 	case "agent":
-		err = cmdAgent(c.Base, rest, stdin, stdout)
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			code, err = cmdBroker(c.Base, rest, stdin, stdout, stderr)
+		} else {
+			err = cmdAgent(c.Base, rest, stdin, stdout)
+		}
+	case "api":
+		err = cmdAPI(rest, stdout)
 	case "lock":
 		err = agent.Lock(c.Base)
 		if errors.Is(err, agent.ErrNoAgent) {

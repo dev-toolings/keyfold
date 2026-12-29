@@ -1,6 +1,6 @@
 # MCP server for AI agents
 
-`kf mcp` serves two tools on stdin/stdout, with or without `-deposit`:
+`kf mcp` serves two tools on stdin/stdout across all three modes.
 `search` describes the functions of a `kf` object, and `execute` runs
 JavaScript that calls them and returns what the script returns, so one call can
 chain several operations and keep only what the agent needs:
@@ -15,7 +15,13 @@ and `console.log` only: no file, network or process access. A script stops
 after 30 seconds, and its result and logs are capped at 64 KiB. An operation
 that fails throws an Error the script can catch.
 
-Without `-deposit`, `kf mcp` uses the local agent, so run `kf unlock` first.
+With `-agent`, the server connects only to the mounted `KF_AGENT_SOCKET`.
+It exposes `kf.services`, `kf.permissions`, `kf.session`, `kf.invoke`,
+`kf.request`, `kf.call`, `kf.requestAccess` and `kf.deliver`. See
+[restricted sessions](agent-access.md) for examples. The vault operations
+and the import example above are unavailable in this mode.
+
+Without either flag, `kf mcp` uses the local agent, so run `kf unlock` first.
 The functions are:
 
 - `kf.listItems()`: name, kind, optional project and environment, and creation and

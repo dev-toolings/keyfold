@@ -5,10 +5,14 @@
 page shows how to register it in Claude Code, Codex and Grok Build (the
 editor named Cursor until 30 November 2026).
 
-There are two modes. Start with deposit mode: it needs no unlocked vault on the
-machine where the agent runs.
+For access to other services, use [restricted sessions](agent-access.md).
+An isolated client runs `kf mcp -agent` with only its session socket.
+The owner configures the providers once and approves sensitive operations.
 
-## What the agent can do in each mode
+For vault maintenance there are two other modes. Start with deposit mode
+when the client only needs to add items.
+
+## What the agent can do in each vault maintenance mode
 
 | | Deposit mode: `kf mcp -deposit` | Unlocked mode: `kf mcp` |
 |---|---|---|

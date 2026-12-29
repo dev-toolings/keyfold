@@ -32,6 +32,9 @@ type apiFunction struct {
 
 // api describes the functions of o that a script can call.
 func (o ops) api() []apiFunction {
+	if o.send != nil {
+		return agentAPI
+	}
 	fns := []apiFunction{{"kf.listItems", `kf.listItems(): {items: {name, kind, project?: string, environment?: "prod" | "preprod" | "local", created_at?, updated_at?}[], unreadable: string[], catalog_updated_at?: string}`, o.listDescription}}
 	if o.health != nil {
 		fns = append(fns, apiFunction{"kf.vaultHealth", "kf.vaultHealth(): {server: {api, items, blobs, blob_bytes, free_bytes, max_blob, totp, sessions, uptime_seconds}, vault: {stale, reused, short, weak, no_totp: string[]}, unreadable: string[]}", healthDescription})
@@ -144,15 +147,19 @@ func execute(ctx context.Context, o ops, code string) (executeOutput, error) {
 	kf := vm.NewObject()
 	// The operations share the script's deadline: the interpreter cannot stop
 	// a Go call, the context stops its HTTP and ssh calls.
-	kf.Set("listItems", bind(vm, ctx, func(struct{}) (any, error) { return o.list(ctx) }))
-	if o.health != nil {
-		kf.Set("vaultHealth", bind(vm, ctx, func(struct{}) (any, error) { return o.health(ctx) }))
-	}
-	kf.Set("generateItem", bind(vm, ctx, func(in generateInput) (any, error) { return o.generate(ctx, in) }))
-	kf.Set("importEnv", bind(vm, ctx, func(in importInput) (any, error) { return o.importEnv(ctx, in) }))
-	kf.Set("importFile", bind(vm, ctx, func(in fileInput) (any, error) { return o.importFile(ctx, in) }))
-	if o.pushEnv != nil {
-		kf.Set("pushEnv", bind(vm, ctx, func(in pushInput) (any, error) { return o.pushEnv(ctx, in) }))
+	if o.send != nil {
+		bindAgent(vm, ctx, kf, o.send)
+	} else {
+		kf.Set("listItems", bind(vm, ctx, func(struct{}) (any, error) { return o.list(ctx) }))
+		if o.health != nil {
+			kf.Set("vaultHealth", bind(vm, ctx, func(struct{}) (any, error) { return o.health(ctx) }))
+		}
+		kf.Set("generateItem", bind(vm, ctx, func(in generateInput) (any, error) { return o.generate(ctx, in) }))
+		kf.Set("importEnv", bind(vm, ctx, func(in importInput) (any, error) { return o.importEnv(ctx, in) }))
+		kf.Set("importFile", bind(vm, ctx, func(in fileInput) (any, error) { return o.importFile(ctx, in) }))
+		if o.pushEnv != nil {
+			kf.Set("pushEnv", bind(vm, ctx, func(in pushInput) (any, error) { return o.pushEnv(ctx, in) }))
+		}
 	}
 	vm.Set("kf", kf)
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"keyfold/internal/access"
 	"keyfold/internal/client"
 	"keyfold/internal/vault"
 )
@@ -274,4 +275,25 @@ func pushEnv(ctx context.Context, base string, in pushInput) (pushOutput, error)
 	}
 	out.Applied = true
 	return out, nil
+}
+
+// Deliver applies one owner-approved mapping. Keep source and vault details
+// (including errors and per-key reasons) on the owner side.
+func Deliver(ctx context.Context, base string, r access.Rule) (any, error) {
+	if r.Kind != "deliver" || !r.Approval || r.Target == "" || r.Item == "" || !envName.MatchString(r.Key) {
+		return nil, errors.New("delivery denied")
+	}
+	out, err := pushEnv(ctx, base, pushInput{Target: r.Target, Keys: []string{r.Key}, Items: map[string]string{r.Key: r.Item}, Apply: true})
+	if err != nil || len(out.Keys) != 1 {
+		return nil, errors.New("delivery failed")
+	}
+	status := out.Keys[0].Status
+	switch status {
+	case "added", "updated", "unchanged":
+		return map[string]string{"status": status}, nil
+	case "conflict":
+		return nil, errors.New("delivery conflict")
+	default:
+		return nil, errors.New("delivery refused")
+	}
 }
