@@ -168,6 +168,9 @@ func TestLocalEnvDelivery(t *testing.T) {
 	}
 	rule := access.Rule{Operation: access.Operation{Name: "configure", Service: "demo", Kind: "deliver", Approval: true},
 		LocalEnv: filepath.Join(dir, ".env"), Item: "private-item", Key: "API_KEY"}
+	if err := os.WriteFile(rule.LocalEnv, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	p := access.Profile{Name: "demo", TTLSeconds: 60, MaxCalls: 5, Rules: []access.Rule{rule}}
 	id, socket, profile := launchSession(t, base, p)
 	t.Setenv(access.SocketEnv, socket)
@@ -212,7 +215,7 @@ func TestLocalEnvDelivery(t *testing.T) {
 		}
 	}
 	approve()
-	if _, err := os.Lstat(rule.LocalEnv); !os.IsNotExist(err) {
+	if info, err := os.Lstat(rule.LocalEnv); err != nil || info.Size() != 0 {
 		t.Fatal("approval alone wrote the file")
 	}
 	var reply struct {
@@ -228,6 +231,20 @@ func TestLocalEnvDelivery(t *testing.T) {
 	var out bytes.Buffer
 	if _, err := cmdBroker(base, []string{"deliver", rule.Name}, nil, &out, io.Discard); err != nil || out.String() != "{\"status\":\"unchanged\"}\n" {
 		t.Fatal("CLI delivery was not idempotent")
+	}
+	approve()
+	if err := os.Remove(rule.LocalEnv); err != nil {
+		t.Fatal(err)
+	}
+	call(script, true)
+	if _, err := os.Lstat(rule.LocalEnv); !os.IsNotExist(err) {
+		t.Fatal("MCP recreated a removed destination")
+	}
+	if err := cmdCatalog(base, []string{"validate", "-profile", profile}, io.Discard, io.Discard); err == nil {
+		t.Fatal("validated missing destination")
+	}
+	if err := os.WriteFile(rule.LocalEnv, nil, 0600); err != nil {
+		t.Fatal(err)
 	}
 	approve()
 	p.Rules[0].LocalEnv = filepath.Join(dir, "other", ".env")

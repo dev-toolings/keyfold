@@ -41,7 +41,7 @@ func TestFolderInit(t *testing.T) {
 		t.Fatal(err)
 	}
 	home := t.TempDir()
-	root := filepath.Join(home, "empty folder")
+	root := filepath.Join(home, "nested folder")
 	if os.Chmod(home, 0700) != nil || os.Mkdir(root, 0700) != nil || os.WriteFile(filepath.Join(home, "go.mod"), nil, 0600) != nil {
 		t.Fatal("fixture")
 	}
@@ -111,21 +111,30 @@ func TestFolderInit(t *testing.T) {
 			t.Fatal("unexpected init result", err)
 		}
 	}
-	prompt := [2]string{"new names use .env): ", "STRIPE_SECRET_KEY SECOND_TOKEN"}
+	if data, err := command("init").CombinedOutput(); err == nil || !bytes.Contains(data, []byte(errNoLocalEnv.Error())) {
+		t.Fatal("missing destination must fail before prompting")
+	}
+	target := filepath.Join(root, ".env.local")
+	otherTarget := filepath.Join(root, ".env")
+	if os.WriteFile(target, nil, 0600) != nil || os.WriteFile(otherTarget, nil, 0600) != nil {
+		t.Fatal("target setup")
+	}
+	prompt := [2]string{"separated by spaces: ", "STRIPE_SECRET_KEY SECOND_TOKEN"}
+	file := [2]string{"in this directory: ", "2"}
 	password := [2]string{"Master password: ", "fake-master-123"}
 	choice := [2]string{"[\"stripe.dev\"]: ", ""}
 	second := [2]string{"(never paste a value): ", "stripe.dev"}
-	init([][2]string{prompt, password, choice, second, {"[y/N] ", "n"}}, false)
+	init([][2]string{prompt, file, password, choice, second, {"[y/N] ", "n"}}, false)
 	if _, err := os.Stat(filepath.Join(home, "keyfold", "projects")); !os.IsNotExist(err) {
 		t.Fatal("cancelled selection persisted")
 	}
-	init([][2]string{prompt, password, choice, second, {"[y/N] ", "y"}}, true)
+	init([][2]string{prompt, file, password, choice, second, {"[y/N] ", "y"}}, true)
 	defer command("lock").Run()
 	if _, err := os.Stat(agent.SocketPath(base)); !os.IsNotExist(err) {
 		t.Fatal("global unlock created")
 	}
-	if entries, err := os.ReadDir(root); err != nil || len(entries) != 0 {
-		t.Fatal("init wrote into the project")
+	if info, err := os.Stat(target); err != nil || info.Size() != 0 {
+		t.Fatal("init wrote into the selected file")
 	}
 	data, err := command("agent", "permissions").Output()
 	safe(data)
@@ -154,21 +163,35 @@ func TestFolderInit(t *testing.T) {
 	if err != nil || string(data) != "{\"status\":\"added\"}\n" {
 		t.Fatal("CLI did not deliver", err)
 	}
-	if got, err := os.ReadFile(filepath.Join(root, ".env")); err != nil || string(got) != "STRIPE_SECRET_KEY="+value+"\nSECOND_TOKEN="+value+"\n" {
+	if got, err := os.ReadFile(target); err != nil || string(got) != "STRIPE_SECRET_KEY="+value+"\nSECOND_TOKEN="+value+"\n" {
 		t.Fatal("wrong destination or value")
 	}
 	call("return kf.permissions()", true)
-	init([][2]string{{"new names use .env): ", "SECOND_TOKEN"}, password, {"[y/N] ", "y"}}, true)
+	again := [][2]string{{"separated by spaces: ", "SECOND_TOKEN"}, password, {"[y/N] ", "y"}}
+	init(again, true)
 	if err := command("agent", "revoke").Run(); err != nil {
 		t.Fatal("folder revocation failed", err)
 	}
 	call("return kf.permissions()", true)
-	init([][2]string{{"new names use .env): ", "SECOND_TOKEN"}, password, {"[y/N] ", "y"}}, true)
+	init(again, true)
 	if err := command("lock").Run(); err != nil {
 		t.Fatal("lock failed", err)
 	}
 	call(`return kf.deliver({name:"env.SECOND_TOKEN"})`, true)
+	init(again, true)
+	if err := os.Remove(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := command("agent", "deliver", "SECOND_TOKEN").Run(); err == nil {
+		t.Fatal("removed destination accepted")
+	}
+	if _, err := os.Lstat(target); !os.IsNotExist(err) {
+		t.Fatal("CLI recreated the selected file")
+	}
+	if info, err := os.Stat(otherTarget); err != nil || info.Size() != 0 {
+		t.Fatal("delivery fell back to another file")
+	}
 	if err := command("project", "unlink", "SECOND_TOKEN").Run(); err != nil {
-		t.Fatal("manual binding not found in an empty folder")
+		t.Fatal("cannot unlink a removed destination")
 	}
 }

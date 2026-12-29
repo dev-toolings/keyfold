@@ -27,10 +27,6 @@ var (
 )
 
 func initFolder(c *client.Client, in *os.File, password func(string) (string, error), totp bool, out io.Writer) error {
-	terminal, ok := out.(*os.File)
-	if in == nil || !term.IsTerminal(int(in.Fd())) || !ok || !term.IsTerminal(int(terminal.Fd())) {
-		return errors.New("run kf init in a trusted owner terminal to approve local deliveries")
-	}
 	dir, err := os.Getwd()
 	if err != nil {
 		return err
@@ -38,6 +34,13 @@ func initFolder(c *client.Client, in *os.File, password func(string) (string, er
 	p, err := scanFolder(dir, c.Base)
 	if err != nil {
 		return err
+	}
+	if len(p.targets) == 0 {
+		return errNoLocalEnv
+	}
+	terminal, ok := out.(*os.File)
+	if in == nil || !term.IsTerminal(int(in.Fd())) || !ok || !term.IsTerminal(int(terminal.Fd())) {
+		return errors.New("run kf init in a trusted owner terminal to approve local deliveries")
 	}
 	socket, err := agent.FolderSocket(c.Base)
 	if err != nil {
@@ -87,6 +90,9 @@ func initFolder(c *client.Client, in *os.File, password func(string) (string, er
 		return errors.New("project bindings changed, run kf init again")
 	}
 	for _, g := range setup.Grants {
+		if err := mcp.CheckLocalTarget(g.Rule.LocalEnv); err != nil {
+			return err
+		}
 		if !slices.ContainsFunc(profile.Rules, func(r access.Rule) bool { return r.Key == g.Rule.Key }) {
 			profile.Rules = append(profile.Rules, g.Rule)
 		}
@@ -109,7 +115,7 @@ func initFolder(c *client.Client, in *os.File, password func(string) (string, er
 
 func (p projectScan) chooseVariables(in *bufio.Scanner, out io.Writer, profile access.Profile) ([]projectVariable, error) {
 	for i, v := range p.Variables {
-		fmt.Fprintf(out, "  %d  %s  %s\n", i+1, v.Key, v.File)
+		fmt.Fprintf(out, "  %d  %s  %s\n", i+1, v.Key, strings.Join(p.targets[filepath.Dir(v.File)], ", "))
 	}
 	if len(profile.Rules) > 0 {
 		fmt.Fprint(out, "Linked:")
@@ -118,7 +124,7 @@ func (p projectScan) chooseVariables(in *bufio.Scanner, out io.Writer, profile a
 		}
 		fmt.Fprintln(out)
 	}
-	fmt.Fprint(out, "Choose variable names or numbers, separated by spaces (new names use .env): ")
+	fmt.Fprint(out, "Choose variable names or numbers, separated by spaces: ")
 	if !in.Scan() {
 		return nil, errors.New("no selection")
 	}
@@ -128,6 +134,7 @@ func (p projectScan) chooseVariables(in *bufio.Scanner, out io.Writer, profile a
 	}
 	var selected []projectVariable
 	seen := map[string]bool{}
+	chosen := map[string]string{}
 	for _, key := range names {
 		if n, err := strconv.Atoi(key); err == nil && n > 0 && n <= len(p.Variables) {
 			key = p.Variables[n-1].Key
@@ -136,6 +143,9 @@ func (p projectScan) chooseVariables(in *bufio.Scanner, out io.Writer, profile a
 			return nil, errors.New("use distinct uppercase variable names, excluding public variables")
 		}
 		seen[key] = true
+		if p.unavailable[key] {
+			return nil, fmt.Errorf("%s has no existing private destination", key)
+		}
 		v := projectVariable{Key: key, File: ".env"}
 		for _, candidate := range p.Variables {
 			if candidate.Key == key {
@@ -145,6 +155,36 @@ func (p projectScan) chooseVariables(in *bufio.Scanner, out io.Writer, profile a
 			if slices.Contains(candidate.Runtime, key) {
 				return nil, fmt.Errorf("Compose supplies %s from %s, select the source variable", key, candidate.Key)
 			}
+		}
+		dir := filepath.Dir(v.File)
+		files := p.targets[dir]
+		if len(files) == 0 {
+			return nil, errNoLocalEnv
+		}
+		link := slices.IndexFunc(profile.Rules, func(r access.Rule) bool { return r.Key == key })
+		if link >= 0 {
+			v.File, _ = filepath.Rel(p.root, profile.Rules[link].LocalEnv)
+			if !slices.Contains(files, v.File) {
+				return nil, fmt.Errorf("saved destination unavailable, run kf project unlink %s before changing it", key)
+			}
+		} else if len(files) == 1 {
+			v.File = files[0]
+		} else {
+			if chosen[dir] == "" {
+				for i, file := range files {
+					fmt.Fprintf(out, "  %d  %s\n", i+1, file)
+				}
+				fmt.Fprint(out, "Choose the destination number for unlinked variables in this directory: ")
+				if !in.Scan() {
+					return nil, errors.New("no file selected")
+				}
+				n, err := strconv.Atoi(strings.TrimSpace(in.Text()))
+				if err != nil || n < 1 || n > len(files) {
+					return nil, errors.New("invalid file selection")
+				}
+				chosen[dir] = files[n-1]
+			}
+			v.File = chosen[dir]
 		}
 		selected = append(selected, v)
 	}

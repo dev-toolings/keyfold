@@ -288,11 +288,11 @@ const cli: DocPage = {
           title: "How do I let an agent put an API key in .env?",
           blocks: [
             {
-              p: "Point the CLI at your existing vault. In a trusted terminal, open the exact target folder, even if it is empty, and run this command.",
+              p: "Point the CLI at your existing vault. Open the target folder in a trusted terminal. It must already contain a private file such as `.env`, `.env.local` or `.env.development.local` with mode `0600`. Keyfold skips templates such as `.env.example` and never creates a missing destination.",
             },
             { code: "kf init" },
             {
-              p: "Pick a variable by number or type its name, such as `STRIPE_SECRET_KEY`. Select a vault item by name. Check the destination and approve one write per variable. You can close the terminal. The approval lasts up to 20 minutes.",
+              p: "Pick a variable by number or type its name, such as `STRIPE_SECRET_KEY`. If multiple files qualify, choose one for new bindings. Select a vault item and confirm the destination. You can close the terminal. Each variable gets one attempt within 20 minutes.",
             },
             { code: "kf agent permissions\nkf agent deliver STRIPE_SECRET_KEY" },
             {
@@ -452,11 +452,11 @@ const cli: DocPage = {
           title: "Comment laisser un agent ajouter une clé API dans .env ?",
           blocks: [
             {
-              p: "Une fois la CLI configurée pour votre coffre, ouvrez le dossier cible dans votre terminal de confiance. Même un dossier vide convient.",
+              p: "Ouvrez le dossier cible dans votre terminal de confiance. Il doit déjà contenir un fichier privé en mode `0600`, par exemple `.env`, `.env.local` ou `.env.development.local`. Keyfold ignore les modèles comme `.env.example` et ne crée jamais de fichier de destination.",
             },
             { code: "kf init" },
             {
-              p: "Choisissez un numéro ou tapez le nom d’une variable, par exemple `STRIPE_SECRET_KEY`. Sélectionnez un élément du coffre par son nom. Vérifiez la destination et autorisez une écriture par variable. Vous pouvez fermer le terminal. L’autorisation dure au maximum 20 minutes.",
+              p: "Choisissez un numéro ou tapez le nom d’une variable, par exemple `STRIPE_SECRET_KEY`. Si plusieurs fichiers conviennent, choisissez celui des nouvelles associations. Sélectionnez un élément du coffre et confirmez la destination. Vous pouvez fermer le terminal. L’agent dispose de 20 minutes pour faire un essai par variable.",
             },
             { code: "kf agent permissions\nkf agent deliver STRIPE_SECRET_KEY" },
             {
@@ -623,7 +623,7 @@ const mcp: DocPage = {
           title: "How does MCP use a local folder?",
           blocks: [
             {
-              p: "With an existing vault, run `kf init` in the target directory and approve the variable, vault item and destination. Start your stdio integration there with `kf mcp -agent`. It can connect before approval and discover the new permissions with `search`.",
+              p: "Run `kf init` in the folder containing an existing private file such as `.env.local`. Approve the variable, vault item and destination. The MCP client can run `kf mcp -agent` there and discover permissions with `search`. Removing the selected file blocks delivery.",
             },
             { code: 'return kf.deliver({name: "env.STRIPE_SECRET_KEY"})' },
             {
@@ -781,7 +781,7 @@ const mcp: DocPage = {
           title: "Comment le MCP utilise-t-il un dossier local ?",
           blocks: [
             {
-              p: "Avec un coffre existant, lancez `kf init` dans le dossier cible et validez la variable, l’élément du coffre et la destination. Configurez votre client MCP pour lancer `kf mcp -agent` dans ce dossier. Il peut se connecter avant votre accord, puis découvrir ses autorisations avec `search`.",
+              p: "Lancez `kf init` dans le dossier qui contient déjà un fichier privé comme `.env.local`. Confirmez la variable, l’élément du coffre et la destination. Le client MCP peut lancer `kf mcp -agent` dans ce dossier et découvrir ses autorisations avec `search`. La suppression du fichier choisi bloque l’écriture.",
             },
             { code: 'return kf.deliver({name: "env.STRIPE_SECRET_KEY"})' },
             {

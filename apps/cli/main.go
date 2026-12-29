@@ -32,7 +32,7 @@ const usage = `usage: kf [-server URL] <command> [args]
 
 commands:
   version                    print the version
-  init                       authorize one local write per selected variable
+  init                       authorize writes to an existing .env or .env.*
                              here, or create a new vault on an empty server
   unlock [-ttl 1h]           unlock and start the background agent for
                              this server (one agent per server URL)

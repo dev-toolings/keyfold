@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,15 +18,18 @@ import (
 	"keyfold/internal/agent"
 	"keyfold/internal/catalog"
 	"keyfold/internal/hosts"
+	"keyfold/internal/mcp"
 )
 
 // Only the public part of a scan may travel in the browser fragment.
 // Local file paths are reconstructed by the CLI from a fresh scan.
 type projectScan struct {
-	Name      string            `json:"name"`
-	Revision  string            `json:"revision"`
-	Variables []projectVariable `json:"variables"`
-	root, id  string
+	Name        string            `json:"name"`
+	Revision    string            `json:"revision"`
+	Variables   []projectVariable `json:"variables"`
+	root, id    string
+	targets     map[string][]string // relative files per declared directory, kept on the owner side
+	unavailable map[string]bool     // never redirect a missing Compose target to the root
 }
 
 type projectVariable struct {
@@ -35,12 +39,13 @@ type projectVariable struct {
 }
 
 var (
-	projectLabel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
-	exampleKey   = regexp.MustCompile(`^(?:export[ \t]+)?([A-Z][A-Z0-9_]{0,95})[ \t]*=`)
-	symfonyKey   = regexp.MustCompile(`%env\((?:[^()%\s]*:)?([A-Z][A-Z0-9_]{0,95})\)%`)
-	composeKey   = regexp.MustCompile(`^([A-Z][A-Z0-9_]{0,95}):[ \t]*["']?\$\{([A-Z][A-Z0-9_]{0,95})(?:[:?+-]|\})`)
-	secretName   = regexp.MustCompile(`(?:^|_)(?:KEY|SECRET|TOKEN|PASSWORD|PASSPHRASE|DSN|DATABASE_URL)(?:_|$)`)
-	publicName   = regexp.MustCompile(`(?:^|_)(?:VITE|PUBLIC|PUBLISHABLE|REACT_APP)(?:_|$)`)
+	errNoLocalEnv = errors.New("no existing private .env or .env.* file available here (mode 0600, no templates or links)")
+	projectLabel  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+	exampleKey    = regexp.MustCompile(`^(?:export[ \t]+)?([A-Z][A-Z0-9_]{0,95})[ \t]*=`)
+	symfonyKey    = regexp.MustCompile(`%env\((?:[^()%\s]*:)?([A-Z][A-Z0-9_]{0,95})\)%`)
+	composeKey    = regexp.MustCompile(`^([A-Z][A-Z0-9_]{0,95}):[ \t]*["']?\$\{([A-Z][A-Z0-9_]{0,95})(?:[:?+-]|\})`)
+	secretName    = regexp.MustCompile(`(?:^|_)(?:KEY|SECRET|TOKEN|PASSWORD|PASSPHRASE|DSN|DATABASE_URL)(?:_|$)`)
+	publicName    = regexp.MustCompile(`(?:^|_)(?:VITE|PUBLIC|PUBLISHABLE|REACT_APP)(?:_|$)`)
 )
 
 func projectRoot(start, base string) (string, error) {
@@ -49,7 +54,7 @@ func projectRoot(start, base string) (string, error) {
 		return "", err
 	}
 	for ; filepath.Dir(dir) != dir; dir = filepath.Dir(dir) {
-		// An owner-approved folder can be empty or inside another checkout.
+		// A folder profile may outlive its target. Keep unlink available.
 		path, err := agent.ProjectProfilePath(catalog.Digest([2]string{base, dir}), false)
 		if err == nil {
 			_, err = os.Lstat(path)
@@ -113,8 +118,8 @@ func scanProject(dir, base string) (projectScan, error) {
 	return scanFolder(root, base)
 }
 
-// init always targets the exact directory the owner chose, including an
-// empty folder inside a larger checkout. Only the web flow looks for a root.
+// init always targets the exact directory the owner chose. Only the web
+// flow looks for a project root.
 func scanFolder(dir, base string) (projectScan, error) {
 	var p projectScan
 	root, err := filepath.EvalSymlinks(dir)
@@ -189,12 +194,58 @@ func scanFolder(dir, base string) (projectScan, error) {
 			p.Variables = append(p.Variables, projectVariable{Key: key, File: ".env"})
 		}
 	}
+	if err := p.findTargets(tree); err != nil {
+		return p, err
+	}
 	if len(p.Variables) > 128 {
 		return p, errors.New("more than 128 project variables, use a private agent profile")
 	}
 	slices.SortFunc(p.Variables, func(a, b projectVariable) int { return strings.Compare(a.Key, b.Key) })
-	p.Revision = catalog.Digest([]any{p.id, p.Variables})
+	p.Revision = catalog.Digest([]any{p.id, p.Variables, p.targets})
 	return p, nil
+}
+
+// Inspect names and metadata only. The Compose directory is eligible only
+// for variables explicitly mapped by its local Compose declaration.
+func (p *projectScan) findTargets(tree *os.Root) error {
+	p.targets = map[string][]string{".": nil}
+	for _, v := range p.Variables {
+		p.targets[filepath.Dir(v.File)] = nil
+	}
+	for dir := range p.targets {
+		entries, err := fs.ReadDir(tree.FS(), dir)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if !e.Type().IsRegular() || !mcp.LocalEnvName(e.Name()) {
+				continue
+			}
+			file := filepath.Join(dir, e.Name())
+			if mcp.CheckLocalTarget(filepath.Join(p.root, file)) == nil {
+				p.targets[dir] = append(p.targets[dir], file)
+			}
+		}
+		if len(p.targets[dir]) == 0 {
+			delete(p.targets, dir)
+		}
+	}
+	p.unavailable = make(map[string]bool)
+	available := p.Variables[:0]
+	for _, v := range p.Variables {
+		files := p.targets[filepath.Dir(v.File)]
+		if len(files) == 0 {
+			p.unavailable[v.Key] = true
+			for _, alias := range v.Runtime {
+				p.unavailable[alias] = true
+			}
+			continue
+		}
+		v.File = files[0]
+		available = append(available, v)
+	}
+	p.Variables = available
+	return nil
 }
 
 func (p projectScan) link(base string) (string, error) {

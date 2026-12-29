@@ -594,7 +594,7 @@ export const fr = {
     localProject: {
       title: "Relier un projet local",
       intro:
-        "Dans votre terminal de confiance, ouvrez le dossier cible, même vide. Choisissez les variables et les éléments du coffre, puis confirmez chaque destination.",
+        "Ouvrez le dossier dans votre terminal de confiance. Il doit déjà contenir un fichier privé .env ou .env.local, par exemple, en mode 0600. Si plusieurs fichiers conviennent, choisissez la destination dans kf init. Un modèle .env.example seul ne suffit pas.",
       folder:
         "Vous pouvez fermer le terminal. L’agent dispose de 20 minutes pour écrire chaque variable une fois via le MCP ou kf agent deliver. Pour annuler les autorisations restantes de ce dossier, lancez kf agent revoke.",
       options: "Configurer le serveur ou choisir les associations dans le navigateur",

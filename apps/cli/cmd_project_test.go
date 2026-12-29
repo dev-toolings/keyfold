@@ -70,7 +70,7 @@ func TestProjectBindings(t *testing.T) {
 	if !strings.Contains(runProject("status"), "env.STRIPE_SECRET_KEY") {
 		t.Fatal("no operation name")
 	}
-	if _, err := os.Stat(profile.Rules[0].LocalEnv); !os.IsNotExist(err) {
+	if info, err := os.Stat(profile.Rules[0].LocalEnv); err != nil || info.Size() != 0 {
 		t.Fatal("link wrote a secret")
 	}
 	runProject("unlink", "STRIPE_SECRET_KEY")

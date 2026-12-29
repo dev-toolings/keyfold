@@ -62,7 +62,7 @@ export function GET(): Response {
     "",
     "The server URL comes from `-server`, then the `KEYFOLD_SERVER` environment variable, then `http://127.0.0.1:8717`.",
     "",
-    "- With an existing vault, run `kf init` in a trusted terminal in the exact target folder. Choose vault items and authorize up to 20 variables for one local write each, valid for up to 20 minutes. On an empty server the command creates the vault.",
+    "- With an existing vault, run `kf init` in the folder containing a private `.env` or `.env.local` file (mode 0600). Select an existing destination and authorize one attempt per variable for up to 20 variables and 20 minutes. Missing files and templates are never written. On an empty server the command creates the vault.",
     "- `kf agent permissions` lists the remaining operations. `kf agent deliver STRIPE_SECRET_KEY` and `kf.deliver({name: 'env.STRIPE_SECRET_KEY'})` share one approval. Start `kf mcp -agent` in the same folder and keep the agent shell isolated from the file and application. Use `kf agent revoke` to cancel this folder's session.",
     "- `kf unlock [-ttl 1h]`: decrypts the identity and starts a background agent on a `0600` socket in a `0700` directory. The identity reaches the agent through a pipe, never argv or environment.",
     "- `kf lock` stops the unlock agent and revokes folder sessions for this server.",

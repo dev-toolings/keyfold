@@ -22,6 +22,7 @@ func projectFixture(t *testing.T) string {
 		"@docker/local/compose.dev.yaml": "services:\n  demo:\n    environment:\n      TOOLBOX_API_KEY: ${CORE_TOOLBOX_API_KEY:-default-is-private}\n      SHARED_KEY: ${CORE_TOOLBOX_API_KEY}\n",
 		".env.example":                   "# COMMENT_KEY=value\nSTRIPE_SECRET_KEY=do-not-export\nVITE_PUBLIC_KEY=skip\nSTRIPE_PUBLISHABLE_KEY=skip\n",
 		".env":                           "UNDECLARED_TOKEN=do-not-scan\n",
+		"@docker/local/.env":             "",
 	} {
 		path := filepath.Join(dir, file)
 		if os.MkdirAll(filepath.Dir(path), 0700) != nil || os.WriteFile(path, []byte(content), 0600) != nil {
