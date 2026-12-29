@@ -30,6 +30,45 @@ func start(t *testing.T, p access.Profile, fn access.Dispatch) *Broker {
 }
 func dispatch(_ context.Context, r access.Rule) (any, error) { return r.Name, nil }
 
+func TestFolderGrantIsSharedAndSingleUse(t *testing.T) {
+	p := access.Profile{Name: "local", TTLSeconds: 1200, MaxCalls: 2}
+	for _, k := range []string{"FIRST_KEY", "SECOND_KEY"} {
+		p.Rules = append(p.Rules, access.Rule{Operation: access.Operation{Name: "env." + k, Kind: "deliver", Service: "project", Approval: true}, Key: k, Item: "private", LocalEnv: "/owner/.env"})
+	}
+	var dispatched atomic.Int32
+	b, err := NewFolder("one", p, func() bool { return true }, func(context.Context, access.Rule) (any, error) {
+		dispatched.Add(1)
+		return nil, errors.New("write refused")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := range 16 {
+		wg.Go(func() {
+			req := access.Request{Action: []string{"deliver", "invoke"}[i%2], Name: "env.FIRST_KEY"}
+			if _, err := b.Handle(t.Context(), req); err == nil {
+				t.Error("grant replayed or left pending")
+			}
+		})
+	}
+	wg.Wait()
+	b.SetAvailable("env.FIRST_KEY", true)
+	result, err := b.Handle(t.Context(), access.Request{Action: "permissions"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := result.(access.Session)
+	if dispatched.Load() != 1 || s.Remaining != 1 || len(s.Operations) != 1 || s.Operations[0].Name != "env.SECOND_KEY" || s.Operations[0].Approval || len(b.Report().Pending) != 0 {
+		t.Fatal("a failed attempt must consume only its own grant")
+	}
+	p.Rules[0].LocalEnv = ""
+	p.Rules[0].Target = "remote"
+	if _, err := NewFolder("two", p, func() bool { return true }, dispatch); err == nil {
+		t.Fatal("remote delivery accepted")
+	}
+}
+
 func TestExact(t *testing.T) {
 	p := profile()
 	b := start(t, p, dispatch)

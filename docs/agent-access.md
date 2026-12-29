@@ -7,10 +7,57 @@ needed. The owner process and any programs it invokes must be trusted.
 
 ## Connect a local project
 
-Run these commands in a trusted owner terminal in the application checkout.
-Keep that checkout, its configuration, the vault and the program consuming
-the secret outside the coding agent's reach. Use a separate isolated
-workspace for the agent. A Git ignore rule alone does not prevent file reads.
+With an existing vault, configure `KEYFOLD_SERVER` once for the CLI and
+your MCP client. In the trusted owner terminal, open the exact target
+directory, even an empty folder inside another checkout, and run:
+
+```sh
+kf init
+```
+
+Choose up to 20 variable names or numbers. New names such as
+`STRIPE_SECRET_KEY` go into this directory's `.env`. Check the proposed
+destination for detected Compose variables. If the vault is locked, enter
+your password and, if enabled, your TOTP code at the terminal prompts.
+This authentication stays in the foreground process. Enter a vault item
+name or accept a unique suggestion. Check every mapping before confirming.
+The [local file requirements](#deliver-one-local-variable) still apply.
+
+Only the private bindings persist, in the same profile as the optional
+browser flow. The terminal returns immediately after setup. Nothing has
+been written to the project. Each confirmed variable gets one attempt
+within 20 minutes, shared between the CLI and MCP. A failed write consumes
+that variable's approval. Repeat `kf init` to authorize another delivery.
+
+```sh
+kf agent permissions
+kf agent deliver STRIPE_SECRET_KEY
+```
+
+An MCP client configured to run `kf mcp -agent` in the same directory
+can already be connected. Use `search` after approval, then `execute`:
+
+```js
+return kf.deliver({name: "env.STRIPE_SECRET_KEY"})
+```
+
+The CLI and MCP resolve the same folder and server. A mounted
+`KF_AGENT_SOCKET` always takes priority. Neither client searches parent
+directories. Run `kf agent revoke` here to end this session or `kf lock`
+to revoke all folder sessions for this server. The helper holds the
+selected values and their rotation history in memory. A vault edit does
+not update this snapshot. Revoke and run `kf init` again after rotation.
+
+**Isolate the agent.** Keep its shell and tools away from the destination,
+the vault and the application loading the file. A Git ignore rule alone
+does not prevent reads. On Linux with Bubblewrap, the owner can start
+an isolated headless client using `kf agent run -- PROGRAM`, for example
+`kf agent run -- kf mcp -agent` after setup. This isolates only that
+process. Other tools of the coding agent need their own isolation.
+
+### Optional browser setup
+
+For approval at the time of each request, use the browser flow instead.
 
 ```sh
 export KEYFOLD_SERVER=https://vault.example.com
@@ -23,7 +70,7 @@ It carries the project label, variable names, relative destinations and a
 revision in the URL fragment. Keep the link private. The CLI does not open
 the real `.env` files, execute project code or contact the vault during detection.
 
-The CLI starts at the current directory and walks up to a project marker
+The browser flow walks up to an existing folder profile or a project marker
 (`.git`, `composer.json`, `package.json`, `go.mod` or `.env.example`).
 It suggests credential names from `.env.example`, Symfony `%env(...)%`
 references in `config/services.yaml` and direct Compose substitutions in

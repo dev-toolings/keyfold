@@ -571,7 +571,12 @@ export const en: Messages = {
     localProject: {
       title: "Connect a local project",
       intro:
-        "Run this command from the project directory in the owner terminal. Open the link it prints to choose your bindings.",
+        "Open the target folder in your trusted terminal, even if it is empty. Choose variables and vault items, then confirm each destination.",
+      folder:
+        "You can close the terminal. The agent has 20 minutes to write each variable once through MCP or kf agent deliver. Run kf agent revoke to cancel unused approvals in this folder.",
+      options: "Configure the server or choose bindings in the browser",
+      server: "If the CLI does not know this server yet, set its address before running kf init.",
+      browser: "To choose bindings here, open the link printed by this alternative command.",
       privacy:
         "The link contains the project name, detected variables and relative paths. Keep it private. It contains no vault or .env values.",
       invalid: "Invalid project link. Run detection again in the correct directory.",

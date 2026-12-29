@@ -54,6 +54,29 @@ func localEnvDir(path string) (int, error) {
 	return fd, nil
 }
 
+// CheckLocalTarget only inspects metadata. The write repeats every check
+// on the opened file, even if it did not exist when the owner approved it.
+func CheckLocalTarget(path string) error {
+	fd, err := localEnvDir(path)
+	if err != nil {
+		return errors.New("use a directory you own without group or other write access or symbolic links")
+	}
+	defer unix.Close(fd)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil || !safeLocalFile(info) {
+		return errors.New("use a regular .env you own, mode 0600, with one link and at most 1 MiB")
+	}
+	return nil
+}
+
+func safeLocalFile(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && info.Mode() == 0600 && info.Size() <= maxPushFile && int(st.Uid) == os.Getuid() && st.Nlink == 1
+}
+
 func readLocalEnv(dir int) ([]byte, os.FileInfo, error) {
 	fd, err := unix.Openat(dir, ".env", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if errors.Is(err, unix.ENOENT) {
@@ -65,11 +88,7 @@ func readLocalEnv(dir int) ([]byte, os.FileInfo, error) {
 	f := os.NewFile(uintptr(fd), ".env")
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || info.Mode() != 0600 || info.Size() > maxPushFile {
-		return nil, nil, errLocalEnv
-	}
-	st, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || int(st.Uid) != os.Getuid() || st.Nlink != 1 {
+	if err != nil || !safeLocalFile(info) {
 		return nil, nil, errLocalEnv
 	}
 	data, err := io.ReadAll(io.LimitReader(f, maxPushFile+1))

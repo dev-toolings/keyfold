@@ -20,6 +20,7 @@ import (
 
 	"golang.org/x/term"
 
+	"keyfold/internal/access"
 	"keyfold/internal/agent"
 	"keyfold/internal/client"
 	"keyfold/internal/mcp"
@@ -31,10 +32,11 @@ const usage = `usage: kf [-server URL] <command> [args]
 
 commands:
   version                    print the version
-  init                       create the vault (asks the master password twice)
+  init                       authorize one local write per selected variable
+                             here, or create a new vault on an empty server
   unlock [-ttl 1h]           unlock and start the background agent for
                              this server (one agent per server URL)
-  lock                       stop the agent for this server
+  lock                       stop the unlock agent and folder sessions for this server
   get <name>                 print a value to stdout (refused on a terminal)
   set <name> [-kind K] [-note N]
                              store a value read from stdin (kinds: login,
@@ -74,20 +76,21 @@ commands:
   project serve              serve a session with the owner approval console
   project run -- cmd [args]  run an isolated command with this project's bindings
   agent serve -profile FILE  serve one restricted session for an isolated client
+  agent run -- cmd [args]    use this folder's approval in Linux Bubblewrap
   agent run -profile FILE -- cmd [args]
                              run a Linux command isolated by Bubblewrap
-  agent sessions | logs ID | console ID | revoke ID|--all
+  agent sessions | logs ID | console ID | revoke [ID|--all]
   agent approve ID REQUEST | deny ID REQUEST
                              manage sessions from the owner's terminal
   agent permissions | services | session | invoke NAME
   agent requestAccess NAME | deliver NAME
-                             use the mounted $KF_AGENT_SOCKET
+                             use $KF_AGENT_SOCKET or the current folder's session
   api SERVICE METHOD PATH    call an exact authorized route in this session
   mcp list|status|diff|validate|sync -profile FILE
                              inspect integrations and changes (owner only)
   mcp sync -profile FILE -approve REVISION
                              accept the reviewed catalog after a fresh check
-  mcp -agent                 serve only the restricted session on stdin/stdout
+  mcp -agent                 serve only the mounted or current folder session
   mcp [-deposit]             serve search and execute on stdin/stdout, for AI
                              agents: JavaScript calling the operations (list
                              names, generate a secret, import a declared env
@@ -112,7 +115,7 @@ commands:
                              run it with the addresses in its environment
 
 The server URL defaults to $KEYFOLD_SERVER, then http://127.0.0.1:8717.
-For remote init, set $KEYFOLD_INSTALL_TOKEN to the install token from the server log.
+Only for remote vault creation, set $KEYFOLD_INSTALL_TOKEN to the install token from the server log.
 `
 
 func main() {
@@ -142,13 +145,19 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "kf", version.Display())
 		return 0
 	case "init":
-		err = cmdInit(c, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
+		if len(rest) != 0 {
+			fmt.Fprintln(stderr, "usage: kf init")
+			return 2
+		}
+		err = cmdInit(c, stdin, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 	case "unlock":
 		err = cmdUnlock(c, rest, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 	case "project":
 		code, err = cmdProject(c, rest, stdin, stdout, stderr)
 	case "agent":
-		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+		if len(rest) == 1 && rest[0] == "-folder" {
+			err = serveFolder(c.Base, stdin, stdout)
+		} else if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 			code, err = cmdBroker(c.Base, rest, stdin, stdout, stderr)
 		} else {
 			err = cmdAgent(c.Base, rest, stdin, stdout)
@@ -160,6 +169,7 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 		if errors.Is(err, agent.ErrNoAgent) {
 			err = nil
 		}
+		err = errors.Join(err, manageBroker(c.Base, "lock", nil, nil, io.Discard))
 	case "get":
 		// Checked before anything else: no secret may reach a terminal.
 		if term.IsTerminal(int(stdout.Fd())) {
@@ -284,15 +294,19 @@ func readTOTP(password func(string) (string, error)) (string, error) {
 	return code, nil
 }
 
-func cmdInit(c *client.Client, password func(string) (string, error), stderr io.Writer) error {
+func cmdInit(c *client.Client, in *os.File, password func(string) (string, error), stderr io.Writer) error {
+	if os.Getenv(access.SocketEnv) != "" {
+		return errors.New("kf init requires an owner terminal")
+	}
 	var st struct {
 		Initialized bool `json:"initialized"`
+		TOTP        bool `json:"totp"`
 	}
 	if err := c.Do("GET", "/api/v1/status", nil, &st); err != nil {
 		return err
 	}
 	if st.Initialized {
-		return errors.New("vault already initialized")
+		return initFolder(c, in, password, st.TOTP, stderr)
 	}
 	pw, err := password("New master password: ")
 	if err != nil {
@@ -327,6 +341,35 @@ func cmdInit(c *client.Client, password func(string) (string, error), stderr io.
 	return nil
 }
 
+func unlockIdentity(c *client.Client, password func(string) (string, error), totp bool) (vault.Identity, error) {
+	pw, err := password("Master password: ")
+	if err != nil {
+		return nil, err
+	}
+	if totp {
+		if c.TOTP, err = readTOTP(password); err != nil {
+			return nil, err
+		}
+	}
+	var resp struct {
+		Identity  []byte `json:"identity"`
+		Recipient string `json:"recipient"`
+	}
+	err = c.Do("GET", "/api/v1/identity", nil, &resp)
+	c.TOTP = "" // single use
+	if err != nil {
+		return nil, err
+	}
+	id, err := vault.UnwrapIdentity(resp.Identity, pw)
+	if err != nil {
+		return nil, err
+	}
+	if id.Recipient().String() != resp.Recipient {
+		return nil, errors.New("identity does not match the stored recipient")
+	}
+	return id, nil
+}
+
 func cmdUnlock(c *client.Client, args []string, password func(string) (string, error), stderr io.Writer) error {
 	fs := flag.NewFlagSet("unlock", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -343,30 +386,9 @@ func cmdUnlock(c *client.Client, args []string, password func(string) (string, e
 	if err := c.Do("GET", "/api/v1/status", nil, &st); err != nil {
 		return err
 	}
-	pw, err := password("Master password: ")
+	id, err := unlockIdentity(c, password, st.TOTP)
 	if err != nil {
 		return err
-	}
-	if st.TOTP {
-		if c.TOTP, err = readTOTP(password); err != nil {
-			return err
-		}
-	}
-	var resp struct {
-		Identity  []byte `json:"identity"`
-		Recipient string `json:"recipient"`
-	}
-	err = c.Do("GET", "/api/v1/identity", nil, &resp)
-	c.TOTP = "" // single use
-	if err != nil {
-		return err
-	}
-	id, err := vault.UnwrapIdentity(resp.Identity, pw)
-	if err != nil {
-		return err
-	}
-	if id.Recipient().String() != resp.Recipient {
-		return errors.New("identity does not match the stored recipient")
 	}
 	agent.Lock(c.Base) // replace a previous agent for this server, if any
 

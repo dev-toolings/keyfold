@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"golang.org/x/sys/unix"
+	"keyfold/internal/agent"
 	"keyfold/internal/catalog"
 	"keyfold/internal/hosts"
 )
@@ -42,12 +43,23 @@ var (
 	publicName   = regexp.MustCompile(`(?:^|_)(?:VITE|PUBLIC|PUBLISHABLE|REACT_APP)(?:_|$)`)
 )
 
-func projectRoot(start string) (string, error) {
+func projectRoot(start, base string) (string, error) {
 	dir, err := filepath.EvalSymlinks(start)
 	if err != nil {
 		return "", err
 	}
 	for ; filepath.Dir(dir) != dir; dir = filepath.Dir(dir) {
+		// An owner-approved folder can be empty or inside another checkout.
+		path, err := agent.ProjectProfilePath(catalog.Digest([2]string{base, dir}), false)
+		if err == nil {
+			_, err = os.Lstat(path)
+		}
+		if err == nil {
+			return dir, nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
 		for _, marker := range []string{".git", "composer.json", "package.json", "go.mod", ".env.example"} {
 			info, err := os.Lstat(filepath.Join(dir, marker))
 			if errors.Is(err, os.ErrNotExist) {
@@ -94,8 +106,18 @@ func projectSource(root *os.Root, name string) (string, error) {
 }
 
 func scanProject(dir, base string) (projectScan, error) {
+	root, err := projectRoot(dir, base)
+	if err != nil {
+		return projectScan{}, err
+	}
+	return scanFolder(root, base)
+}
+
+// init always targets the exact directory the owner chose, including an
+// empty folder inside a larger checkout. Only the web flow looks for a root.
+func scanFolder(dir, base string) (projectScan, error) {
 	var p projectScan
-	root, err := projectRoot(dir)
+	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		return p, err
 	}

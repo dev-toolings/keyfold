@@ -320,7 +320,6 @@ func Deliver(ctx context.Context, base string, r access.Rule) (any, error) {
 	if err := ValidateDelivery(r); err != nil {
 		return nil, err
 	}
-	var status string
 	if r.LocalEnv != "" {
 		c := &client.Client{Base: base, Ctx: ctx}
 		_, entries, err := c.Open()
@@ -333,17 +332,29 @@ func Deliver(ctx context.Context, base string, r access.Rule) (any, error) {
 		if !ok {
 			return nil, errors.New("delivery refused")
 		}
-		status, err = writeLocalEnv(ctx, r.LocalEnv, r.Key, item)
-		if err != nil {
-			return nil, errors.New("delivery failed")
-		}
-	} else {
-		out, err := pushEnv(ctx, base, pushInput{Target: r.Target, Keys: []string{r.Key}, Items: map[string]string{r.Key: r.Item}, Apply: true})
-		if err != nil || len(out.Keys) != 1 {
-			return nil, errors.New("delivery failed")
-		}
-		status = out.Keys[0].Status
+		return DeliverLocal(ctx, r, item)
 	}
+	out, err := pushEnv(ctx, base, pushInput{Target: r.Target, Keys: []string{r.Key}, Items: map[string]string{r.Key: r.Item}, Apply: true})
+	if err != nil || len(out.Keys) != 1 {
+		return nil, errors.New("delivery failed")
+	}
+	return deliveryResult(out.Keys[0].Status)
+}
+
+// DeliverLocal also serves a one-time folder grant, which has no identity
+// or access to the rest of the vault.
+func DeliverLocal(ctx context.Context, r access.Rule, item vault.Item) (any, error) {
+	if ValidateDelivery(r) != nil || r.LocalEnv == "" || item.Value == "" {
+		return nil, errors.New("delivery refused")
+	}
+	status, err := writeLocalEnv(ctx, r.LocalEnv, r.Key, item)
+	if err != nil {
+		return nil, errors.New("delivery failed")
+	}
+	return deliveryResult(status)
+}
+
+func deliveryResult(status string) (any, error) {
 	switch status {
 	case "added", "updated", "unchanged":
 		return map[string]string{"status": status}, nil
