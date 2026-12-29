@@ -18,6 +18,7 @@ const sourceLimit = 1024
 
 var (
 	sourceName     = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$`)
+	brainProse     = regexp.MustCompile(`^brain\.[A-Za-z_][A-Za-z0-9_]{0,121} +\p{L}[^(]*$`)
 	brainSignature = regexp.MustCompile(`^(brain\.[A-Za-z_][A-Za-z0-9_]{0,121})\([^()]*\) -> [A-Za-z_][A-Za-z0-9_]*$`)
 	specVersion    = regexp.MustCompile(`^3\.[01]\.[0-9]+$`)
 	specRoute      = regexp.MustCompile(`^/[A-Za-z0-9_./~{}:-]{0,511}$`)
@@ -114,6 +115,10 @@ func discoverBrain(text string) (map[string]string, error) {
 	lines := strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n")
 	for i := 0; i < len(lines); i++ {
 		if !strings.HasPrefix(lines[i], "brain.") {
+			continue
+		}
+		// Wrapped prose can start with a member name and end with a closing parenthesis.
+		if brainProse.MatchString(lines[i]) && !strings.Contains(lines[i], "->") {
 			continue
 		}
 		match := brainSignature.FindStringSubmatch(lines[i])

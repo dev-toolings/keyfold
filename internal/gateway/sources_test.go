@@ -122,3 +122,24 @@ func TestSourceEncephalon(t *testing.T) {
 		t.Error("invalid identifier accepted")
 	}
 }
+
+func TestDiscoverBrainWrappedProse(t *testing.T) {
+	const definition = "brain.replace(path, line, ids) -> str\n  Remplace un fait."
+	const prose = "brain.replace si la nouvelle information le rend faux)."
+	got, err := discoverBrain(definition + "\n\nErreurs\n" + prose)
+	if err != nil || len(got) != 1 || got["code:brain.replace"] != sourceDigest(definition) {
+		t.Fatal("wrapped prose changed the catalog", err)
+	}
+	for _, invalid := range []string{
+		prose,
+		definition + "\n" + definition,
+		definition + "\nbrain.bad;name() -> str",
+		definition + "\nbrain.bad (query) -> str",
+		definition + "\nbrain.bad -> str",
+		definition + "\nbrain.bad(query",
+	} {
+		if got, err := discoverBrain(invalid); got != nil || err == nil {
+			t.Error("invalid catalog accepted")
+		}
+	}
+}
