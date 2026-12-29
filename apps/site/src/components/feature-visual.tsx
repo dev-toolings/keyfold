@@ -47,36 +47,35 @@ const DASHBOARD = {
 const UPDATES = [2, 1, 3, 4, 2, 5, 3, 4];
 const UPDATES_MAX = 6;
 
-type Tone = "dim" | "ok" | "warn" | "accent";
+type Tone = "dim" | "ok" | "accent";
 type Row = [text: string, tone?: Tone] | [prompt: string, tone: "accent", rest: string];
 
 const TONES: Record<Tone, string> = {
-  dim: "text-white/45",
+  dim: "text-white/65",
   ok: "text-[#6ee7a8]",
-  warn: "text-[#ffb86b]",
   accent: "text-[#3b9bff]",
 };
 
-const CLI_ROWS: Row[] = [
-  ["$ kf unlock"],
-  ["Master password: ••••••••••••••••", "dim"],
-  ["unlocked for 1h0m0s", "ok"],
-  ["$ kf list"],
-  ["ssh/prod-web-01   ssh-passphrase"],
-  ["ssh/prod-db-01    ssh-passphrase"],
-  ["$ kf get ssh/prod-web-01"],
-  ["kf: refusing to print a secret to a terminal", "warn"],
-];
+function cliRows(lang: Lang): Row[] {
+  return [
+    [lang === "fr" ? "# Votre terminal" : "# Your terminal", "dim"],
+    ["$ ", "accent", "kf init"],
+    ["# STRIPE_SECRET_KEY → .env.local", "dim"],
+    [" "],
+    [lang === "fr" ? "# Agent isolé" : "# Isolated agent", "dim"],
+    ["$ ", "accent", "kf agent deliver STRIPE_SECRET_KEY"],
+    ['{"status":"added"}', "ok"],
+  ];
+}
 
 const MCP_ROWS: Row[] = [
-  ["$ kf agent services"],
-  ['  ["github", "tracker"]', "dim"],
+  ["$ ", "accent", "kf mcp -agent"],
   [" "],
-  ["$ kf agent invoke github.pr"],
-  ['  {"state":"open","draft":false}', "ok"],
-  [" "],
-  ["$ kf agent invoke github.merge"],
-  ["kf: session request refused or operation failed", "warn"],
+  ["// MCP · execute", "dim"],
+  ["return kf.deliver({"],
+  ['  name: "env.STRIPE_SECRET_KEY"'],
+  ["})"],
+  ['{"status":"added"}', "ok"],
 ];
 
 const CRYPTO_STEPS = ["master password", "scrypt", "age identity (ML-KEM-768)", "items (age)"];
@@ -167,9 +166,9 @@ export function FeatureVisual({ id, lang }: { id: Feature["id"]; lang: Lang }) {
   }
 
   if (id === "cli" || id === "mcp") {
-    const rows = id === "cli" ? CLI_ROWS : MCP_ROWS;
+    const rows = id === "cli" ? cliRows(lang) : MCP_ROWS;
     return (
-      <div className={`${mono} h-full overflow-hidden whitespace-pre-wrap text-white/85`}>
+      <div className={`${mono} h-full overflow-auto whitespace-pre-wrap text-white/85`}>
         {rows.map(([text, tone, rest], i) => (
           // biome-ignore lint/suspicious/noArrayIndexKey: fixed illustrative lines.
           <p key={i} style={at(i)} className="lp-row">

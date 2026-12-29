@@ -45,7 +45,7 @@ export function LandingPage({ lang }: { lang: Lang }) {
               <LpButton to={REPO_URL} variant="primary">
                 {t.getIt}
               </LpButton>
-              <LpButton to={lang === "fr" ? "/mcp" : "/en/mcp"} variant="ghost">
+              <LpButton to={lang === "fr" ? "/cli#dossier" : "/en/cli#folder"} variant="ghost">
                 {t.seeFeatures}
               </LpButton>
             </div>
