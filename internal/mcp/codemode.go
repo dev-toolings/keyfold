@@ -10,6 +10,8 @@ import (
 
 	"github.com/dop251/goja"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"keyfold/internal/access"
 )
 
 // The MCP serves two tools: search describes the operations, execute runs
@@ -75,8 +77,27 @@ func addCodeModeTools(s *sdk.Server, o ops) {
 		Name:        "search",
 		Description: "Describe the functions an execute script can call on the kf object: name, TypeScript-like signature, description. Search first, then execute.",
 		Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true},
-	}, func(_ context.Context, _ *sdk.CallToolRequest, in searchInput) (*sdk.CallToolResult, searchOutput, error) {
-		return nil, searchOutput{Functions: searchAPI(o, in.Query)}, nil
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in searchInput) (*sdk.CallToolResult, searchOutput, error) {
+		found := searchOutput{Functions: searchAPI(o, in.Query)}
+		if o.send != nil {
+			raw, err := o.send(ctx, access.Request{Action: "permissions"})
+			var session access.Session
+			if err != nil || json.Unmarshal(raw, &session) != nil {
+				return nil, searchOutput{}, errors.New("session unavailable")
+			}
+			// Only names chosen by the owner enter discovery. Never let a
+			// provider's descriptions or script bodies become instructions.
+			words := strings.Fields(strings.ToLower(in.Query))
+			for _, op := range session.Operations {
+				if len(words) == 0 || containsAny(strings.ToLower(op.Service+" "+op.Name), words) {
+					found.Functions = append(found.Functions, apiFunction{
+						Name: "kf.invoke", Signature: fmt.Sprintf("kf.invoke({name: %q})", op.Name),
+						Description: fmt.Sprintf("%s (%s), approval required: %t", op.Service, op.Kind, op.Approval),
+					})
+				}
+			}
+		}
+		return nil, found, nil
 	})
 	sdk.AddTool(s, &sdk.Tool{Name: "execute", Description: executeDescription + o.requirement},
 		func(ctx context.Context, _ *sdk.CallToolRequest, in executeInput) (*sdk.CallToolResult, executeOutput, error) {

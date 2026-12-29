@@ -20,6 +20,10 @@ It exposes `kf.services`, `kf.permissions`, `kf.session`, `kf.invoke`,
 `kf.request`, `kf.call`, `kf.requestAccess` and `kf.deliver`. See
 [restricted sessions](agent-access.md) for examples. The vault operations
 and the import example above are unavailable in this mode.
+Each agent search reads the current permissions. It lists callable
+`kf.invoke` examples using owner-defined operation names. Changes in an
+[upstream catalog](agent-access.md#review-the-catalog) keep the two
+outer protocol tools stable.
 
 Without either flag, `kf mcp` uses the local agent, so run `kf unlock` first.
 The functions are:

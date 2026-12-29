@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	filippo.io/age v1.3.2
 	github.com/dop251/goja v0.0.0-20261124180248-00ef7861e082
-	github.com/modelcontextprotocol/go-sdk v1.8.0
+	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/pquerna/otp v1.5.0
 	golang.org/x/crypto v0.58.0
 	golang.org/x/sys v0.50.0

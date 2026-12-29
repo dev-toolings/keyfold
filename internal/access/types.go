@@ -30,17 +30,21 @@ type Operation struct {
 }
 type Rule struct {
 	Operation
-	Origin  string     `json:"origin,omitempty"`
-	Ref     string     `json:"ref,omitempty"`
-	Header  string     `json:"header,omitempty"`
-	Prefix  string     `json:"prefix,omitempty"`
-	Fields  []string   `json:"fields,omitempty"`
-	Command []string   `json:"command,omitempty"`
-	Env     string     `json:"env,omitempty"`
-	Target  string     `json:"target,omitempty"`
-	Key     string     `json:"key,omitempty"`
-	Item    string     `json:"item,omitempty"`
-	GitHub  *GitHubApp `json:"github,omitempty"`
+	Catalog  string     `json:"catalog,omitempty"`  // mcp, opentrack, encephalon or openapi
+	Member   string     `json:"member,omitempty"`   // exact Code Mode operation
+	SpecPath string     `json:"specPath,omitempty"` // same-origin OpenAPI document
+	Public   bool       `json:"public,omitempty"`   // explicitly unauthenticated service
+	Origin   string     `json:"origin,omitempty"`
+	Ref      string     `json:"ref,omitempty"`
+	Header   string     `json:"header,omitempty"`
+	Prefix   string     `json:"prefix,omitempty"`
+	Fields   []string   `json:"fields,omitempty"`
+	Command  []string   `json:"command,omitempty"`
+	Env      string     `json:"env,omitempty"`
+	Target   string     `json:"target,omitempty"`
+	Key      string     `json:"key,omitempty"`
+	Item     string     `json:"item,omitempty"`
+	GitHub   *GitHubApp `json:"github,omitempty"`
 }
 type GitHubApp struct {
 	AppID          int64  `json:"appId"`

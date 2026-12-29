@@ -167,3 +167,88 @@ func TestInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestSetAvailable(t *testing.T) {
+	b := start(t, profile(), dispatch)
+	handle := func(r access.Request) any {
+		t.Helper()
+		v, err := b.Handle(t.Context(), r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	write := access.Request{Action: "invoke", Name: "write"}
+	call := access.Request{Action: "call", Service: "issues", Tool: "update", Arguments: map[string]any{"id": 1}}
+	handle(write)
+	id := b.Report().Pending[0].ID
+	b.SetAvailable("write", false)
+	b.SetAvailable("push", false)
+	report := b.Report()
+	if len(report.Session.Operations) != 3 || len(report.Pending) != 0 || b.Decide(id, true) == nil {
+		t.Fatal("owner lost rules or retained a stale decision")
+	}
+	for _, r := range []access.Request{write, call, {Action: "requestAccess", Name: "write"}, {Action: "deliver", Name: "push"}} {
+		if _, err := b.Handle(t.Context(), r); err == nil {
+			t.Fatalf("allowed %s", r.Action)
+		}
+	}
+	for _, action := range []string{"permissions", "session"} {
+		ops := handle(access.Request{Action: action}).(access.Session).Operations
+		if len(ops) != 1 || ops[0].Name != "read" {
+			t.Fatal(ops)
+		}
+	}
+	if services := handle(access.Request{Action: "services"}).([]string); len(services) != 1 || services[0] != "issues" {
+		t.Fatal(services)
+	}
+	if handle(access.Request{Action: "invoke", Name: "read"}) != "read" {
+		t.Fatal("unaffected rule blocked")
+	}
+	b.SetAvailable("write", true)
+	handle(call)
+	if err := b.Decide(b.Report().Pending[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	b.SetAvailable("write", false)
+	b.SetAvailable("write", true)
+	if len(handle(access.Request{Action: "permissions"}).(access.Session).Operations) != 2 {
+		t.Fatal("restored rule hidden")
+	}
+	handle(write)
+	if len(b.Report().Pending) != 1 {
+		t.Fatal("old grant survived")
+	}
+	if err := b.Decide(b.Report().Pending[0].ID, true); err != nil || handle(call) != "write" {
+		t.Fatal("fresh grant failed")
+	}
+	b.Revoke()
+	b.SetAvailable("write", true)
+	if _, err := b.Handle(t.Context(), write); err == nil {
+		t.Fatal("session revived")
+	}
+}
+
+func TestConcurrentAvailability(t *testing.T) {
+	b := start(t, profile(), func(context.Context, access.Rule) (any, error) {
+		t.Error("dispatched without approval")
+		return nil, nil
+	})
+	var wg sync.WaitGroup
+	for range 50 {
+		wg.Go(func() { b.SetAvailable("write", false); b.SetAvailable("write", true) })
+		wg.Go(func() {
+			for _, action := range []string{"services", "permissions"} {
+				if _, err := b.Handle(t.Context(), access.Request{Action: action}); err != nil {
+					t.Error(err)
+				}
+			}
+			_, _ = b.Handle(t.Context(), access.Request{Action: "invoke", Name: "write"})
+		})
+	}
+	wg.Wait()
+	b.SetAvailable("write", false)
+	if len(b.Report().Pending) != 0 {
+		t.Fatal("pending after suspension")
+	}
+}

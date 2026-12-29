@@ -34,6 +34,7 @@ the server log.
 | `kf migrate [-apply]` | Lists the items stored in an older format; `-apply` rewrites them in the current one. |
 | `kf rekey` | Converts a vault made with an X25519 key to a hybrid post-quantum key; run it again to resume after an interruption, then `kf unlock` on every device. |
 | `kf mcp [-deposit\|-agent]` | Serves the `search` and `execute` tools on stdin/stdout for AI agents. See the [MCP server](mcp.md) and [how to connect an agent](agents.md). |
+| `kf mcp list\|validate\|status\|diff\|sync -profile FILE` | [Inspect monitored integrations](agent-access.md#review-the-catalog) as the owner. Only `sync -approve REVISION` replaces a catalog approval. |
 | `kf agent serve -profile FILE` | Starts a [restricted session](agent-access.md) for a separately isolated client. |
 | `kf agent run -profile FILE -- PROGRAM [ARGS]` | Starts a headless command in a Linux Bubblewrap sandbox for the session. |
 | `kf agent sessions`, `kf agent logs ID`, `kf agent console ID` | Lists sessions, shows the owner report or opens the interactive terminal. |

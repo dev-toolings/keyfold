@@ -77,6 +77,10 @@ commands:
   agent requestAccess NAME | deliver NAME
                              use the mounted $KF_AGENT_SOCKET
   api SERVICE METHOD PATH    call an exact authorized route in this session
+  mcp list|status|diff|validate|sync -profile FILE
+                             inspect integrations and changes (owner only)
+  mcp sync -profile FILE -approve REVISION
+                             accept the reviewed catalog after a fresh check
   mcp -agent                 serve only the restricted session on stdin/stdout
   mcp [-deposit]             serve search and execute on stdin/stdout, for AI
                              agents: JavaScript calling the operations (list
@@ -188,7 +192,16 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 	case "rekey":
 		err = cmdRekey(c, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 	case "mcp":
-		err = mcp.Run(c, rest)
+		if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
+			switch rest[0] {
+			case "status", "validate", "diff", "list", "sync":
+				err = cmdCatalog(c.Base, rest, stdout, stderr)
+			default:
+				err = errors.New("unknown mcp command")
+			}
+		} else {
+			err = mcp.Run(c, rest)
+		}
 	case "ssh-agent":
 		err = cmdSSHAgent(c, rest, stdout, stderr)
 	case "git-credential":

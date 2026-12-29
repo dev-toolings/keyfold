@@ -27,7 +27,10 @@ var (
 
 // ValidateRemote checks the owner's fixed binding before any vault lookup.
 func ValidateRemote(r access.Rule) error {
-	if strings.TrimSpace(r.Ref) == "" || len(r.Fields) == 0 {
+	if r.Public && (r.Ref != "" || r.Header != "" || r.Prefix != "" || r.GitHub != nil) {
+		return errors.New("public operation cannot bind credentials")
+	}
+	if (!r.Public && strings.TrimSpace(r.Ref) == "") || len(r.Fields) == 0 {
 		return errors.New("remote operation needs a reference and result fields")
 	}
 	for _, key := range r.Fields {
@@ -80,7 +83,9 @@ func (rt remoteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, errRemote
 	}
 	out := req.Clone(req.Context())
-	out.Header.Set(rt.header, rt.value)
+	if rt.header != "" {
+		out.Header.Set(rt.header, rt.value)
+	}
 	resp, err := http.DefaultTransport.RoundTrip(out)
 	if err != nil {
 		return nil, errRemote
@@ -93,28 +98,35 @@ func (rt remoteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-// Remote accepts only the operator's rule, never the session request.
-func Remote(ctx context.Context, r access.Rule, credential string) (any, error) {
-	if err := ValidateRemote(r); err != nil {
-		return nil, err
-	}
-	if credential == "" || strings.TrimSpace(credential) != credential || !remoteText.MatchString(credential) {
+func remoteClient(r access.Rule, credential, endpoint string) (*http.Client, error) {
+	if r.Public != (credential == "") || strings.TrimSpace(credential) != credential || !remoteText.MatchString(credential) {
 		return nil, errRemote
 	}
 	header := http.CanonicalHeaderKey(r.Header)
-	if header == "" {
+	if !r.Public && header == "" {
 		header = "Authorization"
 	}
 	if header == "Authorization" && r.Prefix == "" {
 		r.Prefix = "Bearer "
 	}
 	client := &http.Client{
-		Transport:     remoteTransport{r.Origin + r.Path, header, r.Prefix + credential},
+		Transport:     remoteTransport{endpoint, header, r.Prefix + credential},
 		Timeout:       15 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return errRemote },
 	}
+	return client, nil
+}
+
+// Remote accepts only the operator's rule, never the session request.
+func Remote(ctx context.Context, r access.Rule, credential string) (any, error) {
+	if err := ValidateRemote(r); err != nil {
+		return nil, err
+	}
+	client, err := remoteClient(r, credential, r.Origin+r.Path)
+	if err != nil {
+		return nil, err
+	}
 	var fields map[string]any
-	var err error
 	if r.Kind == "mcp" {
 		fields, err = remoteMCP(ctx, client, r)
 	} else {
@@ -131,7 +143,7 @@ func Remote(ctx context.Context, r access.Rule, credential string) (any, error) 
 		default:
 			return nil, errRemote
 		}
-		if strings.Contains(key, credential) || strings.Contains(fmt.Sprint(value), credential) {
+		if credential != "" && (strings.Contains(key, credential) || strings.Contains(fmt.Sprint(value), credential)) {
 			return nil, errRemote
 		}
 		result[key] = value

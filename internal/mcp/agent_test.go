@@ -30,11 +30,14 @@ func TestAgentCodeMode(t *testing.T) {
 		if r.Name == "revoked" {
 			return nil, errors.New("private upstream error")
 		}
+		if r.Action == "permissions" {
+			return json.RawMessage(`{"operations":[{"name":"read-status","service":"tracker","kind":"mcp"}]}`), nil
+		}
 		return json.RawMessage(`{"ok":true}`), nil
 	})
 	s := mcpSession(t, o)
 	found, failed := callTool(t, s, "search", map[string]any{})
-	if failed || !strings.Contains(found, "kf.request") || strings.Contains(found, "kf.listItems") || len(o.api()) != 8 {
+	if failed || !strings.Contains(found, "kf.request") || !strings.Contains(found, "read-status") || strings.Contains(found, "kf.listItems") || len(o.api()) != 8 {
 		t.Fatal(found)
 	}
 	script := `
@@ -47,7 +50,7 @@ func TestAgentCodeMode(t *testing.T) {
 	if failed || !strings.Contains(raw, "call,deliver,invoke,permissions,request,requestAccess,services,session") || !strings.Contains(raw, "true") {
 		t.Fatal(raw)
 	}
-	want := []access.Request{{Action: "session"}, {Action: "permissions"}, {Action: "services"},
+	want := []access.Request{{Action: "permissions"}, {Action: "session"}, {Action: "permissions"}, {Action: "services"},
 		{Action: "request", Service: "a", Method: "GET", Path: "/x"},
 		{Action: "call", Service: "b", Tool: "find", Arguments: map[string]any{"q": "hello"}},
 		{Action: "deliver", Name: "ship"}, {Action: "requestAccess", Name: "run"}, {Action: "invoke", Name: "run"}}

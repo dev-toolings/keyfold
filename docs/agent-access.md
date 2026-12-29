@@ -7,7 +7,9 @@ needed. The owner process and any programs it invokes must be trusted.
 
 ## 1. Prepare an owner profile
 
-On the AI page, create a restricted profile for exact HTTPS GET requests.
+On the AI page, create a restricted profile for exact HTTPS GET requests or
+fixed MCP calls. For catalog-enabled rules, [review the catalog](#review-the-catalog)
+after unlocking and before starting a session.
 Enter vault item names only. Download the JSON into an owner-only directory.
 For other operations, start from the [three-service example](agent-profile.example.json)
 and replace all demonstration hosts, references and targets before use.
@@ -32,6 +34,64 @@ and the session socket. Host home, repository, host network and interactive
 terminal input are unavailable. Use a command in the system path or an
 absolute path to a standalone executable. Piped stdin is supported. Never
 pipe a secret into a client. Failure to isolate stops the launch.
+
+### Review the catalog
+
+The private profile is the integration registry. Give each service a distinct
+name and use the same origin and authentication for all its monitored rules.
+From the owner terminal, with the same server URL as the broker, run:
+
+```sh
+kf mcp validate -profile agent-profile.json
+kf mcp list -profile agent-profile.json
+kf mcp diff -profile agent-profile.json > report.json
+```
+
+Validation checks local bindings. List prints the names of monitored services.
+Diff, status and sync fetch the current definitions. Inspect the JSON locally
+or open it in Integrations on the AI page. Check the provider's changes against
+your trusted profile before approving. The report lists names and changes,
+not the provider's full schemas or descriptions. Treat names as untrusted.
+Replace REVISION with the exact digest from the reviewed report:
+
+```sh
+kf mcp sync -profile agent-profile.json -approve REVISION
+kf mcp status -profile agent-profile.json
+```
+
+Approval performs a fresh lookup and refuses a stale revision or unavailable
+service. It stores names and definition digests in a private file under
+`keyfold/catalogs` in the user's configuration directory, keyed by server
+and profile name. The limit is 1 MiB per approved catalog. Use unique profile
+names. A later approval replaces that profile's baseline. Sync without
+`-approve` makes no permission change. No discovered tool can run without a
+local rule. One-time approvals remain separate.
+
+Choose a discovery mode in each monitored rule:
+
+| Catalog | Binding |
+|---|---|
+| `"catalog":"mcp"` | Select a declared MCP tool with fixed arguments. The web form sets this for new MCP rules. |
+| `"catalog":"opentrack"` | Set `tool` to `execute` and `member` to the exact operation, for example `get_issue`. |
+| `"catalog":"encephalon"` | Set `tool` to `execute` and `member` to a name such as `brain.recall`. |
+| `"catalog":"openapi"` | Use an API rule and a same-origin `specPath` such as `/openapi.json`. Set `member` to the matching path template for parameterized routes. |
+
+Code Mode discovery calls only the configured provider's search tool.
+Review the entire fixed script yourself. The declared member is a monitored
+dependency, not a parser or a sandbox for arbitrary code. OpenAPI accepts
+JSON 3.0 and 3.1 and never follows external references. A shared definition
+change can suspend every binding for the API. Omit `catalog` to keep the
+original fixed rules without live discovery. A profile containing only
+explicit `"public":true` API or MCP rules needs no vault unlock. Those rules
+reject credential references, headers, prefixes and GitHub App settings.
+Use session revocation to stop public access.
+
+The broker monitors MCP notifications when supported and refreshes once
+per minute as a fallback. Before a monitored dispatch it checks the live
+contract again. Missing, changed or unavailable definitions suspend the
+operation. The owner can approve a changed definition for an existing rule
+without restarting the agent. Editing the profile itself requires a new
+session. The provider remains trusted to implement the declared behavior.
 
 ## 2. Connect an existing agent runtime
 
@@ -166,3 +226,8 @@ vault or ending the owner process requires a fresh setup for that session.
 and fixtures. `go test -v ./internal/sandbox -run TestSessionOnly` reports a
 skip when the host cannot isolate the process. These checks do not contact
 your providers or prove that a particular deployment is isolated.
+
+For an explicit public network check, run
+`KEYFOLD_TEST_PUBLIC_MCP=1 go test -count=1 -run '^TestPublicCatalogLive$' -v ./apps/cli`.
+It contacts DeepWiki for the public MCP Go SDK repository using a temporary
+profile and configuration directory.

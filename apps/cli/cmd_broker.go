@@ -20,6 +20,7 @@ import (
 	"keyfold/internal/access"
 	"keyfold/internal/agent"
 	"keyfold/internal/broker"
+	"keyfold/internal/catalog"
 	"keyfold/internal/client"
 	"keyfold/internal/console"
 	"keyfold/internal/gateway"
@@ -145,24 +146,9 @@ func dispatchRule(base string) access.Dispatch {
 		if r.Kind == "deliver" {
 			return mcp.Deliver(ctx, base, r)
 		}
-		var credential string
-		if r.Ref != "" {
-			c := &client.Client{Base: base, Ctx: ctx}
-			_, items, err := c.Open()
-			if err != nil {
-				return nil, err
-			}
-			c.Logout()
-			credential, err = client.Resolve(items, r.Ref, time.Now())
-			if err != nil || credential == "" {
-				return nil, errors.New("credential unavailable")
-			}
-			if r.GitHub != nil {
-				credential, err = gateway.GitHubToken(ctx, r, credential)
-				if err != nil {
-					return nil, err
-				}
-			}
+		credential, err := resolveBinding(ctx, base, r)
+		if err != nil {
+			return nil, err
 		}
 		if r.Kind == "command" {
 			return gateway.Command(ctx, r, credential)
@@ -176,21 +162,32 @@ func serveBroker(ctx context.Context, base, path string, args []string, in io.Re
 	if err != nil {
 		return 1, err
 	}
+	groups, err := catalog.Group(p)
+	if err != nil {
+		return 1, err
+	}
+	public := len(p.Rules) > 0
+	for _, r := range p.Rules {
+		public = public && r.Public
+	}
 	// A re-unlock replaces the socket. Old sessions must stay invalid even
 	// when the lock and the next unlock both happen between requests.
 	socketInfo, err := os.Stat(agent.SocketPath(base))
-	if err != nil {
+	if err != nil && !public {
 		return 1, agent.ErrNoAgent
 	}
 	unlocked := func() bool {
-		info, err := os.Stat(agent.SocketPath(base))
-		if err != nil || !os.SameFile(info, socketInfo) || !info.ModTime().Equal(socketInfo.ModTime()) {
-			return false
-		}
 		// Owner edits revoke this session. Never carry approvals or used
 		// quotas across a change of destination, arguments or permissions.
 		current, err := readProfile(path)
 		if err != nil || !reflect.DeepEqual(current, p) {
+			return false
+		}
+		if public {
+			return true
+		}
+		info, err := os.Stat(agent.SocketPath(base))
+		if err != nil || !os.SameFile(info, socketInfo) || !info.ModTime().Equal(socketInfo.ModTime()) {
 			return false
 		}
 		_, err = agent.Identity(base)
@@ -200,12 +197,19 @@ func serveBroker(ctx context.Context, base, path string, args []string, in io.Re
 		return 1, agent.ErrNoAgent
 	}
 	id := rand.Text()[:12]
-	b, err := broker.New(id, p, unlocked, dispatchRule(base))
+	monitor := &catalogMonitor{base: base, profile: p.Name, groups: groups}
+	dispatch := dispatchRule(base)
+	b, err := broker.New(id, p, unlocked, func(ctx context.Context, r access.Rule) (any, error) {
+		if r.Catalog != "" && !monitor.refresh(ctx, r.Service, r.Name) {
+			return nil, errors.New("catalog approval required")
+		}
+		return dispatch(ctx, r)
+	})
 	if err != nil {
 		return 1, err
 	}
 	defer b.Revoke()
-	session, err := agent.ListenAt(agent.SiblingPath(base, "s"+id), false)
+	session, err := agent.ListenAt(agent.SiblingPath(base, "s"+id), public)
 	if err != nil {
 		return 1, err
 	}
@@ -215,11 +219,14 @@ func serveBroker(ctx context.Context, base, path string, args []string, in io.Re
 		return 1, err
 	}
 	defer owner.Close()
-	cli, admin := access.Server(b.Handle), access.Server(ownerHandler(b, p))
+	monitor.b = b
+	cli, admin := access.Server(monitor.handle), access.Server(ownerHandler(b, p))
 	defer cli.Close()
 	defer admin.Close()
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.TTLSeconds)*time.Second)
 	defer cancel()
+	stop := monitor.start(ctx)
+	defer stop()
 	failed := make(chan error, 2)
 	go func() { failed <- cli.Serve(session) }()
 	go func() { failed <- admin.Serve(owner) }()

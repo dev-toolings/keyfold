@@ -96,3 +96,34 @@ func TestRemoteUnsafeResponse(t *testing.T) {
 		}
 	}
 }
+
+func TestPublicRemote(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "" {
+			t.Error("unexpected authorization")
+		}
+		fmt.Fprint(w, `{"state":"open"}`)
+	}))
+	defer srv.Close()
+	rule := apiFixture(srv.URL)
+	rule.Public = true
+	rule.Ref = ""
+	if got, err := Remote(t.Context(), rule, ""); err != nil || !reflect.DeepEqual(got, map[string]any{"state": "open"}) {
+		t.Fatal(got, err)
+	}
+	if _, err := Remote(t.Context(), rule, "fixture"); err == nil {
+		t.Fatal("public request accepted credential")
+	}
+	for _, edit := range []func(*access.Rule){
+		func(r *access.Rule) { r.Ref = "kf://fixture/value" },
+		func(r *access.Rule) { r.Header = "X-Api-Key" },
+		func(r *access.Rule) { r.Prefix = "Bearer " },
+		func(r *access.Rule) { r.GitHub = &access.GitHubApp{} },
+	} {
+		bad := rule
+		edit(&bad)
+		if ValidateRemote(bad) == nil {
+			t.Error("accepted public credential binding")
+		}
+	}
+}

@@ -1,5 +1,6 @@
 import { Copy, KeyRound, LoaderCircle, Trash } from "lucide-react";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { z } from "zod";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,6 +31,7 @@ export function AiPage() {
     <div className="mx-auto container flex max-w-2xl flex-col gap-4">
       <DepositsCard />
       <AgentProfileCard />
+      <IntegrationsCard />
       <DepositKeysCard />
       <Card>
         <CardHeader>
@@ -305,6 +307,154 @@ function DepositKeysCard() {
             {t.ai.createKey}
           </Button>
         </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+// Read only display metadata. No provider descriptions, schemas or commands.
+const reportText = z.string().regex(/^[ -~]*$/);
+const names = z
+  .array(reportText.min(1))
+  .nullish()
+  .transform((value) => value ?? []);
+const changes = ["added", "removed", "changed", "blocked"] as const;
+const reportSchema = z.object({
+  revision: z.string().regex(/^[a-f0-9]{64}$/),
+  services: z.array(
+    z.object({
+      service: reportText.min(1),
+      version: reportText,
+      protocol: reportText,
+      status: z.enum(["ready", "pending", "unavailable"]),
+      added: names,
+      removed: names,
+      changed: names,
+      blocked: names,
+    }),
+  ),
+});
+
+function IntegrationsCard() {
+  const t = useT().ai.integrations;
+  const [report, setReport] = useState<z.infer<typeof reportSchema> | null>(null);
+  const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
+  const [filter, setFilter] = useState("");
+
+  async function load(file: File) {
+    setState("loading");
+    setReport(null);
+    setFilter("");
+    try {
+      if (file.size > 2 * 1024 * 1024) throw new Error();
+      setReport(reportSchema.parse(JSON.parse(await file.text())));
+      setState("idle");
+    } catch {
+      setState("failed");
+    }
+  }
+
+  const services = report?.services ?? [];
+  const query = filter.trim().toLowerCase();
+  const visible = services.filter(
+    (s) =>
+      s.service.toLowerCase().includes(query) ||
+      changes.some((key) => s[key].some((name) => name.toLowerCase().includes(query))),
+  );
+  const unavailable = services.some((s) => s.status === "unavailable");
+  const pending = services.some((s) => s.status === "pending");
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>
+          <h2>{t.title}</h2>
+        </CardTitle>
+        <CardDescription>{t.intro}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3 text-sm">
+        <pre className="overflow-x-auto rounded-lg bg-muted p-3 font-mono text-xs">
+          <code>{"kf mcp diff -profile FILE > report.json"}</code>
+        </pre>
+        <Label htmlFor="integration-report">{t.file}</Label>
+        <Input
+          type="file"
+          id="integration-report"
+          accept=".json,application/json"
+          disabled={state === "loading"}
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            event.currentTarget.value = "";
+            if (file) void load(file);
+          }}
+        />
+        {state === "loading" && <p role="status">{t.loading}</p>}
+        {state === "failed" && (
+          <p role="alert" className="text-destructive">
+            {t.failed}
+          </p>
+        )}
+        {report && (
+          <>
+            <p role="status">
+              {t.revision} <code className="wrap-anywhere text-xs">{report.revision}</code>
+            </p>
+            {services.length === 0 ? (
+              <p>{t.empty}</p>
+            ) : (
+              <>
+                <Label htmlFor="integration-filter">{t.filter}</Label>
+                <Input
+                  id="integration-filter"
+                  type="search"
+                  value={filter}
+                  onChange={(event) => setFilter(event.target.value)}
+                />
+                {visible.length === 0 && <p role="status">{t.noMatch}</p>}
+                <ul className="grid gap-2">
+                  {visible.map((s) => (
+                    <li key={s.service} className="grid min-w-0 gap-2 rounded-lg border p-3 wrap-anywhere">
+                      <div className="flex flex-wrap justify-between gap-2">
+                        <strong>{s.service}</strong>
+                        <span>{t[s.status]}</span>
+                      </div>
+                      <p className="text-muted-foreground">
+                        {t.version} {s.version || t.unknown} · {t.protocol} {s.protocol || t.unknown}
+                      </p>
+                      {changes.map(
+                        (key) =>
+                          s[key].length > 0 && (
+                            <div key={key}>
+                              <p className="font-medium">
+                                {t[key]} ({s[key].length})
+                              </p>
+                              <ul className="list-inside list-disc font-mono text-xs">
+                                {s[key].map((name) => (
+                                  <li key={name}>{name}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          ),
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {unavailable ? (
+                  <p>{t.retry}</p>
+                ) : (
+                  pending &&
+                  !query && (
+                    <>
+                      <p>{t.review}</p>
+                      <pre className="whitespace-pre-wrap rounded-lg bg-muted p-3 font-mono text-xs wrap-anywhere">
+                        <code>{`kf mcp sync -profile FILE -approve ${report.revision}`}</code>
+                      </pre>
+                    </>
+                  )
+                )}
+              </>
+            )}
+          </>
+        )}
       </CardContent>
     </Card>
   );

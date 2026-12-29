@@ -23,21 +23,22 @@ var (
 )
 
 type Broker struct {
-	mu       sync.Mutex
-	session  access.Session
-	services []string
-	routes   map[string]*operation
-	pending  map[string]*operation
-	events   []access.Event
-	metered  bool
-	unlocked func() bool
-	dispatch access.Dispatch
+	mu         sync.Mutex
+	session    access.Session
+	operations []*operation
+	routes     map[string]*operation
+	pending    map[string]*operation
+	events     []access.Event
+	metered    bool
+	unlocked   func() bool
+	dispatch   access.Dispatch
 }
 
 type operation struct {
 	rule      access.Rule
 	pendingID string
 	granted   bool
+	suspended bool
 }
 
 // New freezes the policy. The owner validates private adapter bindings before
@@ -87,10 +88,7 @@ func New(id string, p access.Profile, unlocked func() bool, dispatch access.Disp
 			b.routes[key] = op
 		}
 		op.rule = cloneRule(r)
-		b.session.Operations = append(b.session.Operations, op.rule.Operation)
-		if !slices.Contains(b.services, r.Service) {
-			b.services = append(b.services, r.Service)
-		}
+		b.operations = append(b.operations, op)
 	}
 	return b, nil
 }
@@ -152,11 +150,33 @@ func (b *Broker) active() bool {
 	return true
 }
 
-func (b *Broker) snapshot() access.Session {
+// SetAvailable gates all routes to an existing operation. Approval for an
+// earlier contract cannot carry over to a replacement.
+func (b *Broker) SetAvailable(name string, available bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	op := b.routes[route(access.Request{Action: "invoke", Name: name})]
+	if op == nil || op.suspended == !available {
+		return
+	}
+	op.suspended = !available
+	if op.suspended {
+		delete(b.pending, op.pendingID)
+		op.pendingID = ""
+		op.granted = false
+		b.record(name, "suspended")
+	} else {
+		b.record(name, "restored")
+	}
+}
+
+func (b *Broker) snapshot(owner bool) access.Session {
 	s := b.session
-	s.Operations = slices.Clone(s.Operations)
-	for i, op := range s.Operations {
-		s.Operations[i] = cloneOperation(op)
+	s.Operations = make([]access.Operation, 0, len(b.operations))
+	for _, op := range b.operations {
+		if owner || !op.suspended {
+			s.Operations = append(s.Operations, cloneOperation(op.rule.Operation))
+		}
 	}
 	return s
 }
@@ -165,7 +185,7 @@ func (b *Broker) Report() access.Report {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.active()
-	report := access.Report{Session: b.snapshot(), Events: slices.Clone(b.events)}
+	report := access.Report{Session: b.snapshot(true), Events: slices.Clone(b.events)}
 	for id, op := range b.pending {
 		report.Pending = append(report.Pending, access.Pending{ID: id, Operation: cloneOperation(op.rule.Operation)})
 	}
@@ -231,12 +251,18 @@ func (b *Broker) authorize(ctx context.Context, r access.Request) (*operation, a
 	key := route(r)
 	switch key {
 	case route(access.Request{Action: "session"}), route(access.Request{Action: "permissions"}):
-		return nil, b.snapshot(), nil
+		return nil, b.snapshot(false), nil
 	case route(access.Request{Action: "services"}):
-		return nil, slices.Clone(b.services), nil
+		services := []string{}
+		for _, op := range b.operations {
+			if !op.suspended && !slices.Contains(services, op.rule.Service) {
+				services = append(services, op.rule.Service)
+			}
+		}
+		return nil, services, nil
 	}
 	op := b.routes[key]
-	if op == nil {
+	if op == nil || op.suspended {
 		b.record("", "denied")
 		return nil, nil, denied
 	}

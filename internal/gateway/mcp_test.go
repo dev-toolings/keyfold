@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -55,7 +56,7 @@ func TestRemoteMCP(t *testing.T) {
 				t.Fatal("expected JSON projection", err)
 			}
 		} else if q == "project" {
-			if err != nil || !reflect.DeepEqual(got, map[string]any{"count": float64(2)}) {
+			if err != nil || !reflect.DeepEqual(got, map[string]any{"count": json.Number("2")}) {
 				t.Fatal("expected only count", err)
 			}
 		} else if err == nil || got != nil {

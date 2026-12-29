@@ -5,6 +5,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/toast";
 import { useT } from "@/i18n";
 
@@ -15,6 +17,76 @@ function Field({ label, name, ...props }: ComponentProps<"input"> & { label: str
       <Input id={name} name={name} required {...props} />
     </div>
   );
+}
+
+function RuleTarget({ id }: { id: number }) {
+  const t = useT().ai.agentProfile;
+  const [kind, setKind] = useState("api");
+  return (
+    <>
+      <div className="grid gap-2 sm:col-span-2">
+        <Label htmlFor={`kind-${id}`}>{t.kind}</Label>
+        <Select value={kind} onValueChange={setKind}>
+          <SelectTrigger id={`kind-${id}`}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="api">GET</SelectItem>
+            <SelectItem value="mcp">MCP</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      {kind === "api" ? (
+        <>
+          <Field label={t.origin} name={`origin-${id}`} type="url" placeholder="https://api.example.org" />
+          <Field label={t.path} name={`path-${id}`} placeholder="/issues/42" />
+        </>
+      ) : (
+        <>
+          <Field
+            key="endpoint"
+            label={t.endpoint}
+            name={`endpoint-${id}`}
+            type="url"
+            placeholder="https://api.example.org/mcp"
+          />
+          <Field key="tool" label={t.tool} name={`tool-${id}`} placeholder="get_issue" />
+          <div className="grid gap-2 sm:col-span-2">
+            <Label htmlFor={`arguments-${id}`}>{t.arguments}</Label>
+            <Textarea
+              id={`arguments-${id}`}
+              name={`arguments-${id}`}
+              required
+              defaultValue="{}"
+              spellCheck={false}
+              className="font-mono"
+            />
+            <p className="text-sm text-muted-foreground">{t.public}</p>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+function parseArguments(raw: string): Record<string, unknown> | null {
+  try {
+    const value = JSON.parse(raw, (_, v) => {
+      if (typeof v === "number" && (!Number.isFinite(v) || (Number.isInteger(v) && !Number.isSafeInteger(v))))
+        throw new Error();
+      // Keep duplicate detection independent of the order of object keys.
+      return v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(
+            Object.keys(v)
+              .sort()
+              .map((key) => [key, v[key]]),
+          )
+        : v;
+    });
+    return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 export function AgentProfileCard() {
@@ -30,30 +102,26 @@ export function AgentProfileCard() {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
     const read = (key: string) => String(data.get(key) ?? "").trim();
-    const rules: {
-      name: string;
-      service: string;
-      kind: "api";
-      method: "GET";
-      origin: string;
-      path: string;
-      ref: string;
-      fields: string[];
-      approval: boolean;
-    }[] = [];
+    const rules = [];
+    const operations = new Set<string>();
+    const routes = new Set<string>();
     for (const id of ids) {
       const name = read(`operation-${id}`);
       const service = read(`service-${id}`);
-      const origin = read(`origin-${id}`).replace(/\/$/, "");
-      const path = read(`path-${id}`);
+      const mcp = data.has(`tool-${id}`);
+      const endpoint = read(`endpoint-${id}`);
+      const origin = mcp ? endpoint : read(`origin-${id}`).replace(/\/$/, "");
+      const base = mcp && URL.canParse(origin) ? new URL(origin).origin : origin;
+      const path = mcp ? origin.slice(base.length) || "/" : read(`path-${id}`);
       const item = read(`item-${id}`);
       const fields = read(`fields-${id}`)
         .split(",")
         .map((field) => field.trim());
       if (
         !URL.canParse(origin) ||
-        !/^https:\/\/[^/@?#%\\\s]+$/.test(origin) ||
-        new URL(origin).origin !== origin ||
+        !origin.startsWith(base) ||
+        !/^https:\/\/[^/@?#%\\\s]+$/.test(base) ||
+        new URL(origin).origin !== base ||
         !/^\/[a-zA-Z0-9._~/:@+$&,;=-]*$/.test(path) ||
         path.includes("//") ||
         path.split("/").some((part) => part === "." || part === "..") ||
@@ -61,24 +129,30 @@ export function AgentProfileCard() {
         item.startsWith("kf://") ||
         fields.some((field) => !field)
       ) {
-        setError(`${t.rule} ${ids.indexOf(id) + 1}. ${t.invalid}`);
+        setError(`${t.rule} ${ids.indexOf(id) + 1}. ${mcp ? t.invalidMcp : t.invalid}`);
         return;
       }
-      if (rules.some((rule) => rule.name === name || (rule.service === service && rule.path === path))) {
+      const common = { name, service, origin, ref: `kf://${item}/value`, fields, approval: data.has(`approval-${id}`) };
+      let route: string;
+      if (mcp) {
+        const tool = read(`tool-${id}`);
+        const args = parseArguments(read(`arguments-${id}`));
+        if (!tool || !args) {
+          setError(`${t.rule} ${ids.indexOf(id) + 1}. ${t.invalidArgs}`);
+          return;
+        }
+        route = JSON.stringify([service, tool, args]);
+        rules.push({ ...common, kind: "mcp", catalog: "mcp", tool, arguments: args });
+      } else {
+        route = JSON.stringify([service, path]);
+        rules.push({ ...common, kind: "api", method: "GET", path });
+      }
+      if (operations.has(name) || routes.has(route)) {
         setError(t.duplicate);
         return;
       }
-      rules.push({
-        name,
-        service,
-        kind: "api",
-        method: "GET",
-        origin,
-        path,
-        ref: `kf://${item}/value`,
-        fields,
-        approval: data.has(`approval-${id}`),
-      });
+      operations.add(name);
+      routes.add(route);
     }
     const profile = {
       name: read("profile"),
@@ -129,8 +203,7 @@ export function AgentProfileCard() {
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label={t.name} name={`operation-${id}`} placeholder="read-issue" {...identifier} />
                 <Field label={t.service} name={`service-${id}`} placeholder="tracker" {...identifier} />
-                <Field label={t.origin} name={`origin-${id}`} type="url" placeholder="https://api.example.org" />
-                <Field label={t.path} name={`path-${id}`} placeholder="/issues/42" />
+                <RuleTarget id={id} />
                 <Field label={t.item} name={`item-${id}`} placeholder="tracker.token" />
                 <Field label={t.fields} name={`fields-${id}`} placeholder="id, state" />
               </div>
