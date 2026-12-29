@@ -7,12 +7,14 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"keyfold/internal/access"
 	"keyfold/internal/client"
 	"keyfold/internal/vault"
 	"keyfold/internal/version"
@@ -172,9 +174,9 @@ func generateItem(ctx context.Context, base string, in generateInput) (generateO
 	return generateOutput{Created: name, Kind: kind}, nil
 }
 
-// ops are the operations a script calls: on the unlocked
-// vault, or with a deposit key (depositOps), which cannot read.
+// Agent sessions expose only send. Vault modes use the local hooks.
 type ops struct {
+	send       access.Send
 	list       func(context.Context) (listOutput, error)
 	health     func(context.Context) (healthOutput, error) // nil with a deposit key
 	generate   func(context.Context, generateInput) (generateOutput, error)
@@ -215,20 +217,30 @@ func newMCPServer(o ops) *sdk.Server {
 // Run serves search and execute over stdin and stdout until the client disconnects.
 func Run(c *client.Client, args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	agent := fs.Bool("agent", false, "use only the restricted session in $KF_AGENT_SOCKET")
 	deposit := fs.Bool("deposit", false, "use the deposit key in $KEYFOLD_DEPOSIT_KEY: no unlock, new items wait for the owner's review, no value is ever read")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 {
-		return errors.New("usage: kf mcp [-deposit]")
+	if fs.NArg() != 0 || (*agent && *deposit) {
+		return errors.New("usage: kf mcp [-deposit | -agent]")
 	}
-	o := unlockedOps(c.Base)
-	if *deposit {
+	var o ops
+	switch {
+	case *agent:
+		socket := os.Getenv(access.SocketEnv)
+		if socket == "" {
+			return fmt.Errorf("%s is required", access.SocketEnv)
+		}
+		o = agentOps(access.Client(socket))
+	case *deposit:
 		k, err := depositKeyFromEnv()
 		if err != nil {
 			return err
 		}
 		o = depositOps(c.Base, k)
+	default:
+		o = unlockedOps(c.Base)
 	}
 	return newMCPServer(o).Run(context.Background(), &sdk.StdioTransport{})
 }

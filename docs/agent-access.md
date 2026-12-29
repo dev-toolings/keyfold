@@ -1,0 +1,233 @@
+# Use one restricted session for API, CLI and MCP tools
+
+The owner runs a broker outside the agent runtime. It checks each request
+against a local profile, resolves the vault reference and returns only the
+configured fields or an operation status. No remote Keyfold server change is
+needed. The owner process and any programs it invokes must be trusted.
+
+## 1. Prepare an owner profile
+
+On the AI page, create a restricted profile for exact HTTPS GET requests or
+fixed MCP calls. For catalog-enabled rules, [review the catalog](#review-the-catalog)
+after unlocking and before starting a session.
+Enter vault item names only. Download the JSON into an owner-only directory.
+For other operations, start from the [three-service example](agent-profile.example.json)
+and replace all demonstration hosts, references and targets before use.
+The example selects a GitHub pull request, the status of an OpenTrack issue
+and the number of nonempty lines in one Encephalon recall response. A count
+does not establish that the text contains useful results.
+
+Keep the profile in a directory your agent cannot read or modify. Check its
+origins, commands and field names, then run in the owner's terminal:
+
+```sh
+chmod 600 agent-profile.json
+kf unlock
+kf agent run -profile agent-profile.json -- kf agent permissions
+```
+
+This last command creates a single-use environment for the duration of the
+command. It prints the public operations and exits. On Linux it requires
+`/usr/bin/bwrap` with working user namespaces. It starts with an empty
+`/work`, system binaries and libraries, `kf`, a private network namespace
+and the session socket. Host home, repository, host network and interactive
+terminal input are unavailable. Use a command in the system path or an
+absolute path to a standalone executable. Piped stdin is supported. Never
+pipe a secret into a client. Failure to isolate stops the launch.
+
+### Review the catalog
+
+The private profile is the integration registry. Give each service a distinct
+name and use the same origin and authentication for all its monitored rules.
+From the owner terminal, with the same server URL as the broker, run:
+
+```sh
+kf mcp validate -profile agent-profile.json
+kf mcp list -profile agent-profile.json
+kf mcp diff -profile agent-profile.json > report.json
+```
+
+Validation checks local bindings. List prints the names of monitored services.
+Diff, status and sync fetch the current definitions. Inspect the JSON locally
+or open it in Integrations on the AI page. Check the provider's changes against
+your trusted profile before approving. The report lists names and changes,
+not the provider's full schemas or descriptions. Treat names as untrusted.
+Replace REVISION with the exact digest from the reviewed report:
+
+```sh
+kf mcp sync -profile agent-profile.json -approve REVISION
+kf mcp status -profile agent-profile.json
+```
+
+Approval performs a fresh lookup and refuses a stale revision or unavailable
+service. It stores names and definition digests in a private file under
+`keyfold/catalogs` in the user's configuration directory, keyed by server
+and profile name. The limit is 1 MiB per approved catalog. Use unique profile
+names. A later approval replaces that profile's baseline. Sync without
+`-approve` makes no permission change. No discovered tool can run without a
+local rule. One-time approvals remain separate.
+
+Choose a discovery mode in each monitored rule:
+
+| Catalog | Binding |
+|---|---|
+| `"catalog":"mcp"` | Select a declared MCP tool with fixed arguments. The web form sets this for new MCP rules. |
+| `"catalog":"opentrack"` | Set `tool` to `execute` and `member` to the exact operation, for example `get_issue`. |
+| `"catalog":"encephalon"` | Set `tool` to `execute` and `member` to a name such as `brain.recall`. |
+| `"catalog":"openapi"` | Use an API rule and a same-origin `specPath` such as `/openapi.json`. Set `member` to the matching path template for parameterized routes. |
+
+Code Mode discovery calls only the configured provider's search tool.
+Review the entire fixed script yourself. The declared member is a monitored
+dependency, not a parser or a sandbox for arbitrary code. OpenAPI accepts
+JSON 3.0 and 3.1 and never follows external references. A shared definition
+change can suspend every binding for the API. Omit `catalog` to keep the
+original fixed rules without live discovery. A profile containing only
+explicit `"public":true` API or MCP rules needs no vault unlock. Those rules
+reject credential references, headers, prefixes and GitHub App settings.
+Use session revocation to stop public access.
+
+The broker monitors MCP notifications when supported and refreshes once
+per minute as a fallback. Before a monitored dispatch it checks the live
+contract again. Missing, changed or unavailable definitions suspend the
+operation. The owner can approve a changed definition for an existing rule
+without restarting the agent. Editing the profile itself requires a new
+session. The provider remains trusted to implement the declared behavior.
+
+## 2. Connect an existing agent runtime
+
+For a coding agent that needs its own project files or model connection,
+provide those in a separate trusted sandbox configuration. In the owner
+terminal start one session per agent, leaving this process running:
+
+```sh
+kf agent serve -profile agent-profile.json
+```
+
+The first JSON line contains `id` and `socket`. Mount **only that socket**
+at `/run/session.sock` inside the isolated runtime, with a matching UID for
+the 0600 socket. Never mount its parent directory. Do not share the owner's
+environment, home, process namespace, privileged container controls, CLI
+configuration, unlock socket or owner socket. The agent must have no access
+to a program or target that can reveal the provider credential. A same-user
+shell on the owner host defeats isolation.
+
+Install a matching version of `kf` inside the runtime. Register one stdio
+MCP server there, for example in a Codex TOML configuration:
+
+```toml
+[mcp_servers.keyfold]
+command = "kf"
+args = ["mcp", "-agent"]
+
+[mcp_servers.keyfold.env]
+KF_AGENT_SOCKET = "/run/session.sock"
+```
+
+Other clients can use the same command, arguments and environment. Remove
+direct provider credentials and separate registrations from the isolated
+client once their required operations are available. An upstream MCP server
+must still exist for a rule of kind `mcp`. Direct HTTP rules need only an API.
+Keep deposit mode for depositing data. The unrestricted CLI and proxy retain
+their existing behavior and must stay outside the isolated client.
+
+## 3. Discover and use operations
+
+For a shell inside that runtime:
+
+```sh
+export KF_AGENT_SOCKET=/run/session.sock
+kf agent services
+kf agent permissions
+kf api github GET /repos/example/project/pulls/42
+kf agent invoke opentrack.issue
+```
+
+MCP exposes `search` for function signatures and `execute` for scripts.
+For example, the following script uses the three-service profile:
+
+```js
+return {
+  pull: kf.request({service: "github", method: "GET", path: "/repos/example/project/pulls/42"}),
+  issue: kf.invoke({name: "opentrack.issue"}),
+  memory: kf.invoke({name: "encephalon.recall"})
+};
+```
+
+`kf.session()` and `kf.permissions()` show the session and its public
+operations. `kf.services()` lists services. `kf.call({service, tool, arguments})`
+must match the exact MCP binding. Use `kf.invoke({name})` to avoid repeating
+a fixed script. `kf.requestAccess({name})` requests a decision on an existing
+approval rule. `kf.deliver({name})` accepts only a delivery rule. No function
+can grant a new permission. Missing sockets, refused operations and upstream
+failures produce an error. CLI failures exit nonzero.
+
+## 4. Approve once or revoke
+
+An operation that needs confirmation returns `{"status":"pending","id":"..."}`.
+Nothing has run yet. Use a separate owner terminal with the same server URL:
+
+```sh
+kf agent sessions
+kf agent console ID
+kf agent logs ID
+kf agent approve ID REQUEST
+kf agent deny ID REQUEST
+kf agent revoke ID
+kf agent revoke --all
+```
+
+Replace ID with the session ID and REQUEST with the pending ID. These are
+alternatives. Inspect the destination in the console or report first. After
+approval, retry the same operation once. Denial clears the request. A later
+attempt needs a new decision. Operations already dispatched may finish.
+The last 128 activity events live in memory until the process exits.
+A changed or unreadable profile invalidates the session on the next check.
+Start a new session after edits. Changing the vault server, locking the
+vault or ending the owner process requires a fresh setup for that session.
+
+## Profile reference
+
+- `name`, positive `ttlSeconds`, positive `maxCalls` and a nonempty `rules`
+  array are required. The optional integer `budget` is measured in units
+  assigned by the operator to each rule's `cost`. Zero budget disables cost
+  accounting. This does not measure a provider's bill. Failed dispatched
+  operations consume the allowance and any approval.
+- Each rule has a unique `name`, a `service`, a `kind` and optional `approval`
+  and `cost`. Names use ASCII letters, digits, dot, underscore and hyphen,
+  start with a letter or digit and are at most 128 characters. Separate
+  projects and environments with explicit bindings in distinct profiles.
+  Never put secrets in metadata, scripts or arguments.
+- For `api`, set `origin` without a path and an exact `method` and `path`.
+  No query, fragment, encoded path, arbitrary header or request body is
+  accepted from the agent. POST, PUT, PATCH and DELETE require approval.
+- For `mcp`, set the full Streamable HTTP URL in `origin`, the exact `tool`
+  and fixed public `arguments`. Require approval for sensitive tools.
+  Verify that the server supports this transport and authentication method.
+- Both remote kinds require a `kf://item/field` reference in `ref` and
+  `fields` listing public top-level scalar results. HTTPS is required except
+  on loopback IPs. The default is an Authorization bearer credential.
+  A custom `header` defaults to no prefix. Set `prefix` for a literal prefix.
+  The broker discards headers, refuses redirects and caps responses at 1 MiB.
+  MCP accepts structured results or a single JSON object in one text block.
+  Free text and nested selected fields fail. Keyfold's MCP script output
+  limit remains 64 KiB.
+- A delivery rule can use
+  `{"name":"deliver-staging","service":"shuttle","kind":"deliver","approval":true,"target":"staging","key":"APP_TOKEN","item":"staging.app"}`.
+  Declare the target with `push: true` in [sources.json](mcp.md). The existing
+  push rules handle known previous values. Conflicts fail without overwrite.
+  A successful result is added, updated or unchanged. Delivery does not deploy.
+- See [owner-side adapters](agent-adapters.md) for trusted commands, GitHub
+  App tokens, Shuttle, SSH and PostgreSQL. Read the [trust limits](threat-model.md#an-isolated-client-with-one-restricted-session)
+  before allowing writes.
+
+## Local checks
+
+`go test -count=1 ./apps/cli ./internal/...` uses test vaults, local services
+and fixtures. `go test -v ./internal/sandbox -run TestSessionOnly` reports a
+skip when the host cannot isolate the process. These checks do not contact
+your providers or prove that a particular deployment is isolated.
+
+For an explicit public network check, run
+`KEYFOLD_TEST_PUBLIC_MCP=1 go test -count=1 -run '^TestPublicCatalogLive$' -v ./apps/cli`.
+It contacts DeepWiki for the public MCP Go SDK repository using a temporary
+profile and configuration directory.

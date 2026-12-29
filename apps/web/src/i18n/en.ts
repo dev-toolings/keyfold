@@ -568,6 +568,71 @@ export const en: Messages = {
   },
 
   ai: {
+    integrations: {
+      title: "Integrations",
+      intro:
+        "On the owner machine, replace FILE with the profile path and generate a report before starting an MCP session. Open only your own report. The browser reads it locally.",
+      file: "Local JSON report (2 MiB maximum)",
+      loading: "Reading report…",
+      failed: "Could not read the file. Generate a new JSON report up to 2 MiB and select it.",
+      revision: "SHA-256 digest",
+      empty: "This report contains no services.",
+      filter: "Filter by service or tool name",
+      noMatch: "No matches. Clear the filter to see all services.",
+      version: "Version",
+      protocol: "Protocol",
+      unknown: "Unknown",
+      ready: "Ready",
+      pending: "Pending approval",
+      unavailable: "Unavailable",
+      added: "Added",
+      removed: "Removed",
+      changed: "Changed",
+      blocked: "Blocked",
+      retry: "A service is unavailable. Check the connection and generate a new report.",
+      review:
+        "Review all changes and compare the digest with the CLI output. To approve the entire revision, replace FILE with the same profile and run this command in your terminal.",
+    },
+    agentProfile: {
+      title: "Restricted access profile",
+      intro:
+        "Allow specific GET requests and MCP calls to trusted services. Your browser prepares the file locally. Enter only the name of the vault item that holds the bearer token. Never enter its value.",
+      profile: "Profile name",
+      ttl: "Duration (seconds)",
+      calls: "Maximum calls",
+      rule: "Rule",
+      kind: "Request type",
+      endpoint: "Full MCP server HTTPS URL",
+      tool: "Exact tool name",
+      arguments: "Fixed arguments (JSON object)",
+      public:
+        "The client can see these arguments. Use {} for no arguments. Review the report under Integrations before starting the session.",
+      invalidMcp: "Check the HTTPS URL without parameters, the item name and the response fields.",
+      invalidArgs:
+        "Enter the tool name and a valid JSON object containing public arguments. Use strings for large identifiers.",
+      duplicate:
+        "Use a unique operation name. Each GET path and each combination of tool and arguments must be unique within its service.",
+      name: "Operation name",
+      service: "Service",
+      origin: "HTTPS origin",
+      path: "Exact path",
+      item: "Vault item name",
+      fields: "Public fields, separated by commas",
+      approval: "Require my approval before each call",
+      add: "Add rule",
+      remove: "Remove rule",
+      confirm: "Remove this rule from the profile?",
+      download: "Download JSON profile",
+      invalid:
+        "Check the HTTPS origin without a path, the path without parameters, the item name and the response fields.",
+
+      identifier: "Start with a letter or digit. Use ASCII letters, digits, periods, hyphens or underscores.",
+      local: "On the owner machine, unlock the vault and open a terminal in the download folder.",
+      boundary:
+        "Keep this file on the owner machine. Share only the session socket with the isolated client. To inspect, approve or deny requests or revoke the session, replace ID with the session ID.",
+      started: "Download requested.",
+      failed: "Could not prepare the file. Try again.",
+    },
     fullAccess: "Full access (unlocked vault)",
     fullAccessAdds: "This mode adds the function",
     fullAccessReads: "and checks for duplicate values on import, but it reads the vault: unlock it with",

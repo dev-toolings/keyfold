@@ -1,0 +1,41 @@
+{
+  "name": "keyfold-read",
+  "ttlSeconds": 900,
+  "maxCalls": 20,
+  "rules": [
+    {
+      "name": "github.pr",
+      "service": "github",
+      "kind": "api",
+      "origin": "https://github.example.org",
+      "ref": "kf://github/value",
+      "method": "GET",
+      "path": "/repos/example/project/pulls/42",
+      "fields": ["state", "draft"]
+    },
+    {
+      "name": "opentrack.issue",
+      "service": "opentrack",
+      "kind": "mcp",
+      "origin": "https://opentrack.example.org/mcp",
+      "ref": "kf://opentrack/value",
+      "tool": "execute",
+      "arguments": {
+        "code": "async () => (await tracker.call('get_issue', {identifier: 'DEV-KF-60'})).structuredContent.status"
+      },
+      "fields": ["result"]
+    },
+    {
+      "name": "encephalon.recall",
+      "service": "encephalon",
+      "kind": "mcp",
+      "origin": "https://encephalon.example.org/mcp",
+      "ref": "kf://encephalon/value",
+      "tool": "execute",
+      "arguments": {
+        "code": "lines = brain.recall('keyfold', project='keyfold').splitlines()\nprint('{\"count\":%d}' % sum(1 for line in lines if line.strip()))"
+      },
+      "fields": ["count"]
+    }
+  ]
+}

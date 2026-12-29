@@ -33,7 +33,15 @@ the server log.
 | `kf rm <name>` | Deletes an item and its attachments. |
 | `kf migrate [-apply]` | Lists the items stored in an older format; `-apply` rewrites them in the current one. |
 | `kf rekey` | Converts a vault made with an X25519 key to a hybrid post-quantum key; run it again to resume after an interruption, then `kf unlock` on every device. |
-| `kf mcp [-deposit]` | Serves the `search` and `execute` tools on stdin/stdout for AI agents. See the [MCP server](mcp.md) and [how to connect an agent](agents.md). |
+| `kf mcp [-deposit\|-agent]` | Serves the `search` and `execute` tools on stdin/stdout for AI agents. See the [MCP server](mcp.md) and [how to connect an agent](agents.md). |
+| `kf mcp list\|validate\|status\|diff\|sync -profile FILE` | [Inspect monitored integrations](agent-access.md#review-the-catalog) as the owner. Only `sync -approve REVISION` replaces a catalog approval. |
+| `kf agent serve -profile FILE` | Starts a [restricted session](agent-access.md) for a separately isolated client. |
+| `kf agent run -profile FILE -- PROGRAM [ARGS]` | Starts a headless command in a Linux Bubblewrap sandbox for the session. |
+| `kf agent sessions`, `kf agent logs ID`, `kf agent console ID` | Lists sessions, shows the owner report or opens the interactive terminal. |
+| `kf agent approve ID REQUEST`, `kf agent deny ID REQUEST`, `kf agent revoke ID\|--all` | Decides one pending request or revokes sessions on this server. |
+| `kf agent session\|permissions\|services` | Discovers the current session on `KF_AGENT_SOCKET`. |
+| `kf agent invoke\|deliver\|requestAccess NAME` | Calls a fixed operation, requests a delivery or asks for approval. |
+| `kf api SERVICE METHOD PATH` | Calls an exact API binding through the same session socket. |
 | `kf ssh-agent [-socket PATH]` | Serves the SSH keys allowed for the agent on a Unix socket and prints the `SSH_AUTH_SOCK` line. Keys are read on each request, so `kf lock` stops it. See [SSH agent](#ssh-agent). |
 | `kf ssh-agent -add <name> \| -remove <name> \| -list` | Allows or refuses an SSH key item for the agent, or lists the allowed ones with their fingerprint. |
 | `kf git-credential get\|store\|erase` | Git credential helper. `get` answers from the one login or token item whose address matches; `store` and `erase` change nothing. See [Git credential helper](#git-credential-helper). |

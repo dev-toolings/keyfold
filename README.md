@@ -52,6 +52,10 @@ by default. Other devices connect through a TLS reverse proxy on the same machin
   declared env files for Shuttle and report vault health from a script, never
   returning a value. With a deposit key, `kf mcp -deposit` works without
   unlocking the vault and cannot read a value at all.
+- [Restricted agent access](docs/agent-access.md) lets an isolated client
+  use approved API routes, MCP tools and fixed commands through one
+  `kf mcp -agent` registration. The owner controls the session in a separate
+  terminal. Linux users can run a headless client with optional Bubblewrap.
 - CLI for scripts: `kf read kf://name/field`, `kf run -env VAR=kf://... -- cmd`,
   `kf inject` for config templates, `kf generate`, `kf totp`.
 - SSH, git and API calls: `kf ssh-agent` signs with SSH keys kept in the vault,

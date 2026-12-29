@@ -591,6 +591,73 @@ export const fr = {
   },
 
   ai: {
+    integrations: {
+      title: "Intégrations",
+      intro:
+        "Sur le poste propriétaire, remplacez FILE par le chemin du profil et créez un rapport avant de lancer une session MCP. Ouvrez uniquement votre propre rapport. Le navigateur le lit localement.",
+      file: "Rapport JSON local (2 Mio maximum)",
+      loading: "Lecture du rapport…",
+      failed: "Lecture impossible. Générez un nouveau rapport JSON de 2 Mio maximum et sélectionnez-le.",
+      revision: "Empreinte SHA-256",
+      empty: "Aucun service dans ce rapport.",
+      filter: "Filtrer par service ou par nom d’outil",
+      noMatch: "Aucun résultat. Effacez le filtre pour revoir tous les services.",
+      version: "Version",
+      protocol: "Protocole",
+      unknown: "Inconnu",
+      ready: "Prêt",
+      pending: "En attente d’approbation",
+      unavailable: "Indisponible",
+      added: "Ajouts",
+      removed: "Retraits",
+      changed: "Modifications",
+      blocked: "Accès bloqués",
+      retry: "Un service est indisponible. Vérifiez la connexion et générez un nouveau rapport.",
+      review:
+        "Vérifiez tous les changements et comparez l’empreinte à celle de la CLI. Pour approuver cette révision complète, remplacez FILE par le même profil et exécutez la commande dans votre terminal.",
+    },
+    agentProfile: {
+      title: "Profil d’accès limité",
+      intro:
+        "Autorisez des requêtes GET et des appels MCP précis sur des services de confiance. Le navigateur prépare le fichier localement. Indiquez uniquement le nom de l’élément du coffre qui contient le jeton Bearer. Ne saisissez jamais sa valeur.",
+      profile: "Nom du profil",
+      ttl: "Durée (secondes)",
+      calls: "Nombre maximal d’appels",
+      rule: "Règle",
+      kind: "Type de requête",
+      endpoint: "URL HTTPS complète du serveur MCP",
+      tool: "Nom exact de l’outil",
+      arguments: "Arguments fixes (objet JSON)",
+      public:
+        "Ces arguments seront visibles par le client. Utilisez {} pour un appel sans arguments. Avant de lancer la session, vérifiez le rapport dans Intégrations.",
+      invalidMcp: "Vérifiez l’URL HTTPS sans paramètres, le nom de l’élément et les champs à renvoyer.",
+      invalidArgs:
+        "Indiquez le nom de l’outil et un objet JSON valide contenant des arguments publics. Utilisez des chaînes pour les grands identifiants.",
+      duplicate:
+        "Utilisez un nom unique par opération. Dans un même service, chaque chemin GET et chaque combinaison d’outil et d’arguments doivent être uniques.",
+      name: "Nom de l’opération",
+      service: "Service",
+      origin: "Origine HTTPS",
+      path: "Chemin exact",
+      item: "Nom de l’élément du coffre",
+      fields: "Champs publics, séparés par des virgules",
+      approval: "Exiger mon accord avant chaque appel",
+      add: "Ajouter une règle",
+      remove: "Retirer la règle",
+      confirm: "Retirer cette règle du profil ?",
+      download: "Télécharger le profil JSON",
+      invalid:
+        "Vérifiez l’origine HTTPS sans chemin, le chemin sans paramètres, le nom de l’élément et les champs à renvoyer.",
+
+      identifier:
+        "Commencez par une lettre ou un chiffre. Utilisez des lettres sans accent, des chiffres, des points, des tirets ou des tirets bas.",
+      local:
+        "Sur le poste propriétaire, déverrouillez le coffre et ouvrez un terminal dans le dossier du fichier téléchargé.",
+      boundary:
+        "Gardez ce fichier sur le poste propriétaire. Partagez uniquement le socket de session avec le client isolé. Pour examiner les demandes, les accepter, les refuser ou révoquer la session, remplacez ID par son identifiant.",
+      started: "Téléchargement demandé.",
+      failed: "Impossible de préparer le fichier. Réessayez.",
+    },
     fullAccess: "Accès complet (coffre déverrouillé)",
     /** Three parts of one sentence, around `kf.vaultHealth` and the unlock command. */
     fullAccessAdds: "Ce mode ajoute la fonction",
