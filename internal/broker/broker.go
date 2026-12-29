@@ -38,7 +38,29 @@ type operation struct {
 	rule      access.Rule
 	pendingID string
 	granted   bool
+	once      bool
 	suspended bool
+}
+
+// NewFolder starts only the exact deliveries the owner just confirmed.
+// One grant per variable, claimed under the same lock as the session quota.
+func NewFolder(id string, p access.Profile, valid func() bool, dispatch access.Dispatch) (*Broker, error) {
+	if len(p.Rules) > 20 || p.MaxCalls != len(p.Rules) || p.TTLSeconds > 1200 {
+		return nil, invalid
+	}
+	b, err := New(id, p, valid, dispatch)
+	if err != nil {
+		return nil, err
+	}
+	for _, op := range b.operations {
+		r := op.rule
+		if r.Kind != "deliver" || !r.Approval || r.LocalEnv == "" || r.Target != "" || r.Public || r.Name != "env."+r.Key {
+			return nil, invalid
+		}
+		op.once, op.granted = true, true
+		b.record(r.Name, "approved")
+	}
+	return b, nil
 }
 
 // New freezes the policy. The owner validates private adapter bindings before
@@ -156,7 +178,7 @@ func (b *Broker) SetAvailable(name string, available bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	op := b.routes[route(access.Request{Action: "invoke", Name: name})]
-	if op == nil || op.suspended == !available {
+	if op == nil || op.once || op.suspended == !available {
 		return
 	}
 	op.suspended = !available
@@ -175,7 +197,11 @@ func (b *Broker) snapshot(owner bool) access.Session {
 	s.Operations = make([]access.Operation, 0, len(b.operations))
 	for _, op := range b.operations {
 		if owner || !op.suspended {
-			s.Operations = append(s.Operations, cloneOperation(op.rule.Operation))
+			public := cloneOperation(op.rule.Operation)
+			if op.once && !owner {
+				public.Approval = false // already confirmed in the owner's terminal
+			}
+			s.Operations = append(s.Operations, public)
 		}
 	}
 	return s
@@ -282,6 +308,9 @@ func (b *Broker) authorize(ctx context.Context, r access.Request) (*operation, a
 		return nil, map[string]string{"status": "approved"}, nil
 	}
 	op.granted = false
+	if op.once {
+		op.suspended = true
+	}
 	b.session.Remaining--
 	if b.metered {
 		b.session.Budget -= op.rule.Cost

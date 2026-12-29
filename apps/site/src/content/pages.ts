@@ -284,6 +284,23 @@ const cli: DocPage = {
       lede: "`kf` is Keyfold's command line tool. It hands a secret to a script or a program without a `.env` file, and it refuses to print a value to a terminal.",
       sections: [
         {
+          id: "folder",
+          title: "How do I let an agent put an API key in .env?",
+          blocks: [
+            {
+              p: "Point the CLI at your existing vault. In a trusted terminal, open the exact target folder, even if it is empty, and run this command.",
+            },
+            { code: "kf init" },
+            {
+              p: "Pick a variable by number or type its name, such as `STRIPE_SECRET_KEY`. Select a vault item by name. Check the destination and approve one write per variable. You can close the terminal. The approval lasts up to 20 minutes.",
+            },
+            { code: "kf agent permissions\nkf agent deliver STRIPE_SECRET_KEY" },
+            {
+              p: "These commands use the folder session. The agent gets a status. Keep its shell and tools isolated from the file and the application that loads it. On Linux, run a headless client with `kf agent run -- PROGRAM` using Bubblewrap. Cancel unused approvals here with `kf agent revoke`.",
+            },
+          ],
+        },
+        {
           id: "sessions",
           title: "How do I control a restricted session?",
           blocks: [
@@ -322,9 +339,9 @@ const cli: DocPage = {
             },
             {
               list: [
-                "`kf init` asks for the master password twice, without echo, and creates the vault. For remote creation, set `KEYFOLD_INSTALL_TOKEN` to the install token from the server log.",
+                "On an empty server, `kf init` asks for the master password twice and creates the vault. For remote creation, set `KEYFOLD_INSTALL_TOKEN` to the install token from the server log.",
                 "`kf unlock [-ttl 1h]` asks for the master password and, if TOTP is enabled, a code. It decrypts the identity and starts a background agent for this server on `$XDG_RUNTIME_DIR/keyfold/agent-<key>.sock` or, if that variable is unset, on `keyfold-<uid>/agent-<key>.sock` in the temp directory. `<key>` comes from the server URL: each server has its own agent, so a local and a remote vault can be unlocked at the same time.",
-                "`kf lock` stops the agent for this server.",
+                "`kf lock` stops the unlock agent and revokes folder sessions for this server.",
               ],
             },
           ],
@@ -431,6 +448,23 @@ const cli: DocPage = {
       lede: "`kf` est l'outil en ligne de commande de Keyfold. Il passe un secret à un script ou à un programme sans fichier `.env`, et il refuse d'afficher une valeur dans un terminal.",
       sections: [
         {
+          id: "dossier",
+          title: "Comment laisser un agent ajouter une clé API dans .env ?",
+          blocks: [
+            {
+              p: "Une fois la CLI configurée pour votre coffre, ouvrez le dossier cible dans votre terminal de confiance. Même un dossier vide convient.",
+            },
+            { code: "kf init" },
+            {
+              p: "Choisissez un numéro ou tapez le nom d’une variable, par exemple `STRIPE_SECRET_KEY`. Sélectionnez un élément du coffre par son nom. Vérifiez la destination et autorisez une écriture par variable. Vous pouvez fermer le terminal. L’autorisation dure au maximum 20 minutes.",
+            },
+            { code: "kf agent permissions\nkf agent deliver STRIPE_SECRET_KEY" },
+            {
+              p: "Ces commandes utilisent la session du dossier. L’agent reçoit un statut. Isolez son terminal et ses outils du fichier et de l’application qui le charge. Sous Linux, `kf agent run -- PROGRAMME` lance un client sans interface avec Bubblewrap. Pour retirer les autorisations restantes de ce dossier, lancez `kf agent revoke`.",
+            },
+          ],
+        },
+        {
           id: "sessions",
           title: "Comment contrôler une session restreinte ?",
           blocks: [
@@ -469,9 +503,9 @@ const cli: DocPage = {
             },
             {
               list: [
-                "`kf init` demande deux fois le mot de passe principal, sans l'afficher, et crée le coffre. Pour une création à distance, définissez `KEYFOLD_INSTALL_TOKEN` avec le jeton d'installation du journal du serveur.",
+                "Sur un serveur vierge, `kf init` demande deux fois le mot de passe principal et crée le coffre. Pour une création à distance, définissez `KEYFOLD_INSTALL_TOKEN` avec le jeton d'installation du journal du serveur.",
                 "`kf unlock [-ttl 1h]` demande le mot de passe principal et, si le TOTP est activé, un code. La commande déchiffre l'identité et lance un agent en arrière-plan pour ce serveur sur `$XDG_RUNTIME_DIR/keyfold/agent-<key>.sock` ou, si cette variable est absente, sur `keyfold-<uid>/agent-<key>.sock` dans le dossier temporaire. `<key>` dépend de l'URL du serveur : chaque serveur a son agent, donc un coffre local et un coffre distant peuvent être déverrouillés en même temps.",
-                "`kf lock` arrête l'agent de ce serveur.",
+                "`kf lock` arrête l’agent de déverrouillage et révoque les sessions de dossier de ce serveur.",
               ],
             },
           ],
@@ -584,6 +618,19 @@ const mcp: DocPage = {
       h1: "One MCP connection for your services",
       lede: "An isolated agent can check a pull request without receiving your GitHub token. In `kf mcp -agent`, Keyfold authenticates the request and returns only the fields you chose.",
       sections: [
+        {
+          id: "folder",
+          title: "How does MCP use a local folder?",
+          blocks: [
+            {
+              p: "With an existing vault, run `kf init` in the target directory and approve the variable, vault item and destination. Start your stdio integration there with `kf mcp -agent`. It can connect before approval and discover the new permissions with `search`.",
+            },
+            { code: 'return kf.deliver({name: "env.STRIPE_SECRET_KEY"})' },
+            {
+              p: "MCP and the CLI share one use per selected variable. The agent gets a status. Keep its shell away from the destination and the application. On Linux, `kf agent run -- kf mcp -agent` starts the MCP process in Bubblewrap after approval.",
+            },
+          ],
+        },
         {
           id: "session",
           title: "How do I connect an isolated agent?",
@@ -729,6 +776,19 @@ const mcp: DocPage = {
       h1: "Une connexion MCP pour vos services",
       lede: "Un agent isolé peut consulter une pull request sans recevoir votre jeton GitHub. Avec `kf mcp -agent`, Keyfold authentifie la requête et renvoie uniquement les champs que vous avez choisis.",
       sections: [
+        {
+          id: "dossier",
+          title: "Comment le MCP utilise-t-il un dossier local ?",
+          blocks: [
+            {
+              p: "Avec un coffre existant, lancez `kf init` dans le dossier cible et validez la variable, l’élément du coffre et la destination. Configurez votre client MCP pour lancer `kf mcp -agent` dans ce dossier. Il peut se connecter avant votre accord, puis découvrir ses autorisations avec `search`.",
+            },
+            { code: 'return kf.deliver({name: "env.STRIPE_SECRET_KEY"})' },
+            {
+              p: "Le MCP et la CLI partagent une autorisation à usage unique par variable. L’agent reçoit un statut. Isolez son terminal du fichier et de l’application. Sous Linux, `kf agent run -- kf mcp -agent` lance le processus MCP dans Bubblewrap après votre accord.",
+            },
+          ],
+        },
         {
           id: "session",
           title: "Comment connecter un agent isolé ?",

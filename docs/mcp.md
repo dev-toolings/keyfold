@@ -15,7 +15,10 @@ and `console.log` only: no file, network or process access. A script stops
 after 30 seconds, and its result and logs are capped at 64 KiB. An operation
 that fails throws an Error the script can catch.
 
-With `-agent`, the server connects only to the mounted `KF_AGENT_SOCKET`.
+With `-agent`, the server connects only to the mounted `KF_AGENT_SOCKET`
+or, when unset, the [folder session](agent-access.md#connect-a-local-project)
+for the exact working directory and server. It can start before `kf init`.
+It stays restricted when a session ends or the owner revokes access.
 It exposes `kf.services`, `kf.permissions`, `kf.session`, `kf.invoke`,
 `kf.request`, `kf.call`, `kf.requestAccess` and `kf.deliver`.
 Use [`kf.deliver({name})`](agent-access.md#deliver-one-local-variable)
@@ -27,7 +30,9 @@ Each agent search reads the current permissions. It lists callable
 [upstream catalog](agent-access.md#review-the-catalog) keep the two
 outer protocol tools stable.
 
-Without either flag, `kf mcp` uses the local agent, so run `kf unlock` first.
+Without either flag, `kf mcp` starts in restricted mode when it finds a
+mounted socket or a folder session at startup. Otherwise it uses the local
+unlock agent. Use `kf mcp -agent` for a client that must always stay restricted.
 The functions are:
 
 - `kf.listItems()`: name, kind, optional project and environment, and creation and

@@ -5,6 +5,12 @@
 page shows how to register it in Claude Code, Codex and Grok Build (the
 editor named Cursor until 30 November 2026).
 
+For a local `.env` file, the owner runs [`kf init`](agent-access.md#connect-a-local-project)
+in the target directory. A restricted MCP client started there with
+`kf mcp -agent` can use `kf.deliver({name: "env.STRIPE_SECRET_KEY"})` once
+the owner approves that variable. Keep the agent's other tools and shell
+isolated from the file and application.
+
 For access to other services, use [restricted sessions](agent-access.md).
 An isolated client runs `kf mcp -agent` with only its session socket.
 The owner configures the providers once and approves sensitive operations.

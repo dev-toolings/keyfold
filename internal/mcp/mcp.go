@@ -15,6 +15,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"keyfold/internal/access"
+	"keyfold/internal/agent"
 	"keyfold/internal/client"
 	"keyfold/internal/vault"
 	"keyfold/internal/version"
@@ -217,18 +218,31 @@ func newMCPServer(o ops) *sdk.Server {
 // Run serves search and execute over stdin and stdout until the client disconnects.
 func Run(c *client.Client, args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
-	agent := fs.Bool("agent", false, "use only the restricted session in $KF_AGENT_SOCKET")
+	restricted := fs.Bool("agent", false, "use only the mounted or current folder session")
 	deposit := fs.Bool("deposit", false, "use the deposit key in $KEYFOLD_DEPOSIT_KEY: no unlock, new items wait for the owner's review, no value is ever read")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || (*agent && *deposit) {
+	if fs.NArg() != 0 || (*restricted && *deposit) {
 		return errors.New("usage: kf mcp [-deposit | -agent]")
+	}
+	socket := os.Getenv(access.SocketEnv)
+	if socket == "" && c != nil && !*deposit {
+		path, err := agent.FolderSocket(c.Base)
+		if err != nil {
+			return err
+		}
+		// In agent mode pin the folder even if init has not run yet. Once
+		// restricted, this connection can never fall back to vault operations.
+		if _, err := os.Lstat(path); *restricted || err == nil {
+			socket = path
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	var o ops
 	switch {
-	case *agent:
-		socket := os.Getenv(access.SocketEnv)
+	case *restricted || socket != "" && !*deposit:
 		if socket == "" {
 			return fmt.Errorf("%s is required", access.SocketEnv)
 		}

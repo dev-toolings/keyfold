@@ -28,8 +28,19 @@ import (
 	"keyfold/internal/sandbox"
 )
 
-func sessionCall(req access.Request, out io.Writer) error {
-	data, err := access.Client(os.Getenv(access.SocketEnv))(context.Background(), req)
+func sessionCall(base string, req access.Request, out io.Writer) error {
+	socket := os.Getenv(access.SocketEnv)
+	if socket == "" && base != "" {
+		var err error
+		socket, err = agent.FolderSocket(base)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Lstat(socket); errors.Is(err, os.ErrNotExist) {
+			return errors.New("no session here: run kf init in the owner terminal or mount KF_AGENT_SOCKET")
+		}
+	}
+	data, err := access.Client(socket)(context.Background(), req)
 	if err != nil {
 		return err
 	}
@@ -40,13 +51,25 @@ func cmdAPI(args []string, out io.Writer) error {
 	if len(args) != 3 {
 		return errors.New("usage: kf api SERVICE METHOD PATH")
 	}
-	return sessionCall(access.Request{Action: "request", Service: args[0], Method: args[1], Path: args[2]}, out)
+	return sessionCall("", access.Request{Action: "request", Service: args[0], Method: args[1], Path: args[2]}, out)
 }
 
 func cmdBroker(base string, args []string, in io.Reader, out, stderr io.Writer) (int, error) {
 	action, rest := args[0], args[1:]
 	switch action {
 	case "serve", "run":
+		if action == "run" && len(rest) > 1 && rest[0] == "--" && os.Getenv(access.SocketEnv) == "" {
+			socket, err := agent.FolderSocket(base)
+			if err != nil {
+				return 1, err
+			}
+			if _, err := folderSession(socket); err != nil {
+				return 1, errors.New("no active folder session: run kf init first")
+			}
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return sandbox.Run(ctx, socket, rest[1:], in, out, stderr)
+		}
 		fs := flag.NewFlagSet("agent "+action, flag.ContinueOnError)
 		fs.SetOutput(stderr)
 		path := fs.String("profile", "", "owner profile JSON file")
@@ -61,13 +84,24 @@ func cmdBroker(base string, args []string, in io.Reader, out, stderr io.Writer) 
 		return serveBroker(ctx, base, *path, fs.Args(), in, out, stderr, false)
 	case "session", "services", "permissions":
 		if len(rest) == 0 {
-			return 0, sessionCall(access.Request{Action: action}, out)
+			return 0, sessionCall(base, access.Request{Action: action}, out)
 		}
 	case "invoke", "deliver", "requestAccess":
 		if len(rest) == 1 {
-			return 0, sessionCall(access.Request{Action: action, Name: rest[0]}, out)
+			return 0, sessionCall(base, access.Request{Action: action, Name: rest[0]}, out)
 		}
 	case "sessions", "logs", "console", "approve", "deny", "revoke":
+		if action == "revoke" && len(rest) == 0 && os.Getenv(access.SocketEnv) == "" {
+			socket, err := agent.FolderSocket(base)
+			if err != nil {
+				return 1, err
+			}
+			current, err := folderSession(socket)
+			if err != nil {
+				return 1, err
+			}
+			rest = []string{current.ID}
+		}
 		return 0, manageBroker(base, action, rest, in, out)
 	}
 	return 2, errors.New("invalid agent command or arguments")
@@ -316,8 +350,8 @@ func ownerReport(send access.Send) (access.Report, error) {
 }
 
 func manageBroker(base, action string, args []string, in io.Reader, out io.Writer) error {
-	usage := errors.New("usage: kf agent sessions | logs ID | console ID | approve ID REQUEST | deny ID REQUEST | revoke ID|--all")
-	if action == "sessions" && len(args) == 0 || action == "revoke" && len(args) == 1 && args[0] == "--all" {
+	usage := errors.New("usage: kf agent sessions | logs ID | console ID | approve ID REQUEST | deny ID REQUEST | revoke [ID|--all]")
+	if action == "lock" || action == "sessions" && len(args) == 0 || action == "revoke" && len(args) == 1 && args[0] == "--all" {
 		pattern := agent.SiblingPath(base, "o")
 		entries, err := os.ReadDir(filepath.Dir(pattern))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -341,7 +375,9 @@ func manageBroker(base, action string, args []string, in io.Reader, out io.Write
 			} else {
 				var report access.Report
 				report, err = ownerReport(send)
-				if err == nil {
+				if err == nil && action == "lock" && report.Session.Profile == "folder-"+id {
+					_, err = send(context.Background(), access.Request{Action: "revoke"})
+				} else if err == nil && action == "sessions" {
 					sessions = append(sessions, report.Session)
 				}
 			}

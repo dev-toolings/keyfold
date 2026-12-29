@@ -21,7 +21,7 @@ var agentAPI = []apiFunction{
 	{"kf.request", "kf.request({service: string, method: string, path: string})", "Make an allowed API request."},
 	{"kf.call", "kf.call({service: string, tool: string, arguments: object})", "Call an allowed MCP tool with its declared arguments."},
 	{"kf.invoke", "kf.invoke({name: string})", "Run a declared operation by name."},
-	{"kf.deliver", "kf.deliver({name: string})", "Deliver an approved mapping by name and return its status."},
+	{"kf.deliver", "kf.deliver({name: string})", "Use a delivery from kf.permissions(), for example env.STRIPE_SECRET_KEY after kf init. Returns only a status or a pending approval."},
 	{"kf.requestAccess", "kf.requestAccess({name: string})", "Request approval for a declared operation."},
 }
 

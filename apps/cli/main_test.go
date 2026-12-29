@@ -80,7 +80,7 @@ func TestInitInstallTokenHeader(t *testing.T) {
 			defer ts.Close()
 
 			var stderr bytes.Buffer
-			err := cmdInit(&client.Client{Base: ts.URL}, func(string) (string, error) { return "fake-install-master-password", nil }, &stderr)
+			err := cmdInit(&client.Client{Base: ts.URL}, nil, func(string) (string, error) { return "fake-install-master-password", nil }, &stderr)
 			if tc.token == "" {
 				if err == nil || !strings.Contains(err.Error(), "server log") {
 					t.Fatal("a missing token must point the user to the server log")

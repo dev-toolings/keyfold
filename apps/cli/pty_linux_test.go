@@ -11,6 +11,12 @@ import (
 // openPTY returns the follower side of a new pseudo terminal.
 func openPTY(t *testing.T) *os.File {
 	t.Helper()
+	_, follower := openPTYPair(t)
+	return follower
+}
+
+func openPTYPair(t *testing.T) (*os.File, *os.File) {
+	t.Helper()
 	leader, err := os.OpenFile("/dev/ptmx", os.O_RDWR, 0)
 	if err != nil {
 		t.Skipf("no pty available: %v", err)
@@ -28,5 +34,5 @@ func openPTY(t *testing.T) *os.File {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { follower.Close() })
-	return follower
+	return leader, follower
 }

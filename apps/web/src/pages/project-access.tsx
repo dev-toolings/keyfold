@@ -90,7 +90,8 @@ export function ProjectAccessCard() {
   const t = useT().ai.localProject;
   const { hash } = useLocation();
   const project = useMemo(() => (hash.startsWith(prefix) ? parseProject(hash) : null), [hash]);
-  const cli = `kf -server '${window.location.origin.replaceAll("'", "'\\''")}'`;
+  const server = `'${window.location.origin.replaceAll("'", "'\\''")}'`;
+  const cli = `kf -server ${server}`;
   return (
     <Card className="min-w-0">
       <CardHeader>
@@ -109,8 +110,21 @@ export function ProjectAccessCard() {
                 {t.invalid}
               </p>
             )}
-            <OwnerCommand command={`${cli} project init`} />
-            <p className="text-sm text-muted-foreground">{t.privacy}</p>
+            <OwnerCommand command="kf init" />
+            <p className="text-sm wrap-anywhere">{t.folder}</p>
+            <p className="text-sm text-muted-foreground">{t.isolation}</p>
+            <details className="min-w-0 text-sm">
+              <summary className="cursor-pointer rounded-sm font-medium focus-visible:ring-2 focus-visible:ring-ring">
+                {t.options}
+              </summary>
+              <div className="mt-3 grid min-w-0 gap-3">
+                <p>{t.server}</p>
+                <OwnerCommand command={`export KEYFOLD_SERVER=${server}`} />
+                <p>{t.browser}</p>
+                <OwnerCommand command={`${cli} project init`} />
+                <p className="text-muted-foreground">{t.privacy}</p>
+              </div>
+            </details>
           </>
         )}
         {hash.startsWith(prefix) && (

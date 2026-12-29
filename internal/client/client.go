@@ -249,10 +249,27 @@ func (c *Client) Open() (vault.Identity, []Entry, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	entries, err := c.readEntries(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	return id, entries, nil
+}
+
+// OpenOnce authenticates in this process only, without an unlock socket.
+// The caller must log out after reading the entries.
+func (c *Client) OpenOnce(id vault.Identity) ([]Entry, error) {
+	if err := c.Login(id); err != nil {
+		return nil, err
+	}
+	return c.readEntries(id)
+}
+
+func (c *Client) readEntries(id vault.Identity) ([]Entry, error) {
 	var raw []store.Entry
 	if err := c.Do("GET", "/api/v1/items", nil, &raw); err != nil {
 		c.Logout()
-		return nil, nil, err
+		return nil, err
 	}
 	entries := make([]Entry, 0, len(raw))
 	c.Projects = nil
@@ -268,7 +285,7 @@ func (c *Client) Open() (vault.Identity, []Entry, error) {
 		}
 		entries = append(entries, Entry{ID: r.ID, ETag: r.ETag, Item: it})
 	}
-	return id, entries, nil
+	return entries, nil
 }
 
 // Whole returns an error when open skipped items. Their names are unknown, so

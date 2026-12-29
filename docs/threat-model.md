@@ -264,7 +264,14 @@ Limits:
 
 ## An isolated client with one restricted session
 
-The [owner's broker](agent-access.md) has the owner's vault privileges.
+The [owner's broker](agent-access.md) for a profile uses the owner's vault
+privileges. For `kf init` on an existing vault, the owner approves one
+attempt per selected variable. The detached folder process receives the
+approved values and their history through a private pipe. It holds them
+in memory for up to 20 minutes and has no vault identity or login token.
+Rotating or deleting an item does not invalidate this snapshot. Use
+`kf agent revoke` in that directory or `kf lock` for the whole server.
+Folder discovery selects a session and provides no process isolation.
 The isolated runtime must have only the session socket. Keep the owner
 socket, unlock socket, host processes, host configuration, local credentials,
 approved executables and downstream secret files outside its reach. A

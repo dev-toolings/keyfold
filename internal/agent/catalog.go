@@ -37,6 +37,21 @@ func ProjectProfilePath(id string, create bool) (string, error) {
 	return privateConfigPath("projects", id, create)
 }
 
+// FolderSocket identifies a single canonical working directory on this
+// server. Never search parents or pick an unrelated active session.
+func FolderSocket(server string) (string, error) {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	root, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", err
+	}
+	id := catalog.Digest([2]string{server, root})
+	return SiblingPath(server, "p"+id[:20]), nil
+}
+
 func privateConfigPath(area, id string, create bool) (string, error) {
 	config, err := os.UserConfigDir()
 	if err != nil {

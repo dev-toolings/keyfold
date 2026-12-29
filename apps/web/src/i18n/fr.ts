@@ -594,7 +594,12 @@ export const fr = {
     localProject: {
       title: "Relier un projet local",
       intro:
-        "Dans le terminal propriétaire, placez-vous dans le projet et lancez cette commande. Ouvrez ensuite le lien obtenu pour choisir les associations.",
+        "Dans votre terminal de confiance, ouvrez le dossier cible, même vide. Choisissez les variables et les éléments du coffre, puis confirmez chaque destination.",
+      folder:
+        "Vous pouvez fermer le terminal. L’agent dispose de 20 minutes pour écrire chaque variable une fois via le MCP ou kf agent deliver. Pour annuler les autorisations restantes de ce dossier, lancez kf agent revoke.",
+      options: "Configurer le serveur ou choisir les associations dans le navigateur",
+      server: "Si votre CLI ne connaît pas encore ce serveur, définissez son adresse avant de lancer kf init.",
+      browser: "Pour choisir les associations ici, ouvrez le lien produit par cette autre commande.",
       privacy:
         "Le lien contient le nom du projet, les variables détectées et les chemins relatifs. Gardez-le privé. Aucune valeur du coffre ou des fichiers .env n’y figure.",
       invalid: "Lien de projet invalide. Relancez la détection depuis le bon dossier.",

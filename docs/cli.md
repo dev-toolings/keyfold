@@ -9,15 +9,15 @@ The server URL comes from `-server`, then `KEYFOLD_SERVER`, then
 `https://`: `kf` refuses to send a session token in clear over a network, and
 never follows a redirect.
 
-For remote `kf init`, set `KEYFOLD_INSTALL_TOKEN` to the install token from
-the server log.
+For first-time creation on an empty remote server, set
+`KEYFOLD_INSTALL_TOKEN` to the install token from the server log.
 
 | Command | What it does |
 |---|---|
 | `kf version` | Prints the build version and commit (if available) without a server or agent. |
-| `kf init` | Asks the master password twice (no echo) and creates the vault. |
+| `kf init` | With an existing vault, [authorize local deliveries](agent-access.md#connect-a-local-project) in this exact folder. On an empty server, asks for the new master password twice and creates the vault. |
 | `kf unlock [-ttl 1h]` | Asks for the master password and a code if TOTP is enabled, decrypts the identity and starts a background agent for this server on `$XDG_RUNTIME_DIR/keyfold/agent-<key>.sock` (if unset, `keyfold-<uid>/agent-<key>.sock` in the temp directory), where `<key>` comes from the server URL. Each server has its own agent, so a local and a remote vault can be unlocked at the same time. |
-| `kf lock` | Stops the agent for this server. |
+| `kf lock` | Stops the unlock agent and revokes folder sessions for this server. |
 | `kf get <name>` | Prints the value and a newline to stdout. Refused (exit 1) when stdout is a terminal. |
 | `kf set <name> [-kind K] [-note N]` | Reads the value from stdin (no echo on a terminal; one trailing newline is dropped). Kinds: `login` (default), `token`, `note`, `identity`, `ssh-key`, `ssh-passphrase`. An existing item gets the new value and keeps every field no flag sets; the old value goes to its history (20 values kept). |
 | `kf read kf://<name>/<field>` | Prints one field, refused on a terminal like `get`. Fields: `value` (or `password`), `username`, `note`, `url` (the first), `totp` (the current code), or a custom field name. Without `/<field>`, the value. |
@@ -40,11 +40,14 @@ the server log.
 | `kf project status`, `kf project unlink KEY` | Shows this checkout's bindings or removes one. Delivered values remain in place. |
 | `kf project serve` | Opens the owner approval console and serves the project's restricted session until quit or expiry. |
 | `kf project run -- PROGRAM [ARGS]` | Runs a headless client with the project's restricted session under Linux Bubblewrap. |
+| `kf agent deliver KEY` | Uses this folder's approval for `env.KEY` once. The result contains only the status. |
+| `kf agent revoke` | Revokes the current folder's remaining grants. |
+| `kf agent run -- PROGRAM [ARGS]` | Runs a headless client with only the current folder's session in Linux Bubblewrap. |
 | `kf agent serve -profile FILE` | Starts a [restricted session](agent-access.md) for a separately isolated client. |
 | `kf agent run -profile FILE -- PROGRAM [ARGS]` | Starts a headless command in a Linux Bubblewrap sandbox for the session. |
 | `kf agent sessions`, `kf agent logs ID`, `kf agent console ID` | Lists sessions, shows the owner report or opens the interactive terminal. |
 | `kf agent approve ID REQUEST`, `kf agent deny ID REQUEST`, `kf agent revoke ID\|--all` | Decides one pending request or revokes sessions on this server. |
-| `kf agent session\|permissions\|services` | Discovers the current session on `KF_AGENT_SOCKET`. |
+| `kf agent session\|permissions\|services` | Uses the mounted `KF_AGENT_SOCKET` when set, otherwise the exact folder and server. |
 | `kf agent invoke\|deliver\|requestAccess NAME` | Calls a fixed operation, requests [delivery to a local or remote env file](agent-access.md#deliver-one-local-variable) or asks for approval. |
 | `kf api SERVICE METHOD PATH` | Calls an exact API binding through the same session socket. |
 | `kf ssh-agent [-socket PATH]` | Serves the SSH keys allowed for the agent on a Unix socket and prints the `SSH_AUTH_SOCK` line. Keys are read on each request, so `kf lock` stops it. See [SSH agent](#ssh-agent). |
