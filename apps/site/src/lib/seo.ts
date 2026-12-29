@@ -10,7 +10,7 @@ const LOCALES: Record<Lang, string> = { fr: "fr_FR", en: "en_US" };
 
 // Date of the last content change of the home pages (ISO), published as lastmod in the sitemap.
 // Change it with every edit of the home content, and only then.
-export const HOME_UPDATED = "2026-11-11";
+export const HOME_UPDATED = "2026-12-29";
 
 /** "/securite" in French, "/en/security" in English. */
 export function docPath(page: DocPage, lang: Lang): string {

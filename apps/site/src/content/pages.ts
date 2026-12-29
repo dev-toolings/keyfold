@@ -272,17 +272,30 @@ const security: DocPage = {
 
 const cli: DocPage = {
   key: "cli",
-  updated: "2026-12-23",
+  updated: "2026-12-29",
   content: {
     en: {
       slug: "cli",
       nav: "CLI",
       title: "kf: the command line for scripts and secrets | Keyfold",
       description:
-        "Reference of the kf command line: read one field, run a program with secrets in its environment, fill config templates, generate passwords, import and export.",
+        "Use the kf CLI to run trusted programs, inspect MCP catalogs, approve specific tools and revoke agent sessions.",
       h1: "The kf command line",
       lede: "`kf` is Keyfold's command line tool. It hands a secret to a script or a program without a `.env` file, and it refuses to print a value to a terminal.",
       sections: [
+        {
+          id: "sessions",
+          title: "How do I control a restricted session?",
+          blocks: [
+            {
+              p: "Use the gateway from source revision `215104c` or later. Run these commands on the owner machine. Replace ID with the session ID. The console lets you inspect pending operations and approve one call. Revoke the session when the task ends.",
+            },
+            { code: "kf agent sessions\nkf agent console ID\nkf agent logs ID\nkf agent revoke ID" },
+            {
+              p: "Inside the isolated client, `kf agent permissions` lists approved bindings. Use `kf agent invoke NAME` or `kf api SERVICE METHOD PATH` for an exact route. The client needs the session socket in `KF_AGENT_SOCKET`.",
+            },
+          ],
+        },
         {
           id: "install",
           title: "How do I install kf and reach the server?",
@@ -413,10 +426,23 @@ const cli: DocPage = {
       nav: "CLI",
       title: "kf : la ligne de commande pour vos scripts | Keyfold",
       description:
-        "Référence de kf : lire un champ, lancer un programme avec ses secrets dans l'environnement, remplir des modèles, générer, importer et exporter.",
+        "Utilisez la CLI kf pour lancer vos programmes, examiner les catalogues MCP, approuver des outils précis et révoquer les sessions des agents.",
       h1: "La ligne de commande kf",
       lede: "`kf` est l'outil en ligne de commande de Keyfold. Il passe un secret à un script ou à un programme sans fichier `.env`, et il refuse d'afficher une valeur dans un terminal.",
       sections: [
+        {
+          id: "sessions",
+          title: "Comment contrôler une session restreinte ?",
+          blocks: [
+            {
+              p: "Utilisez la passerelle depuis la révision `215104c` ou une version ultérieure. Sur le poste propriétaire, remplacez ID par l’identifiant de session. La console permet d’inspecter les demandes et d’autoriser un appel. Révoquez la session à la fin de la tâche.",
+            },
+            { code: "kf agent sessions\nkf agent console ID\nkf agent logs ID\nkf agent revoke ID" },
+            {
+              p: "Dans le client isolé, `kf agent permissions` liste les opérations autorisées. Utilisez `kf agent invoke NAME` ou `kf api SERVICE METHOD PATH` pour une route précise. Le client utilise le socket de session indiqué dans `KF_AGENT_SOCKET`.",
+            },
+          ],
+        },
         {
           id: "installation",
           title: "Comment installer kf et joindre le serveur ?",
@@ -547,23 +573,75 @@ const cli: DocPage = {
 
 const mcp: DocPage = {
   key: "mcp",
-  updated: "2026-12-23",
+  updated: "2026-12-29",
   content: {
     en: {
       slug: "mcp",
       nav: "MCP",
-      title: "MCP server: a secrets vault for AI agents | Keyfold",
+      title: "MCP gateway for AI agents | Keyfold",
       description:
-        "kf mcp gives an AI agent two tools, search and execute: its JavaScript lists items, creates a generated secret, imports a declared env file, writes vault values into an env file declared writable and reports vault health. No function returns a secret value, and none deletes.",
-      h1: "MCP server for AI agents",
-      lede: "`kf mcp` is a Model Context Protocol server built into the Keyfold command line. An AI agent can list the vault, create a generated secret, import an env file you declared and read the vault's health, and nothing it calls ever returns a secret value.",
+        "Connect APIs and MCP tools through one restricted session. Choose which operations an isolated agent may call and approve changes to monitored tools.",
+      h1: "One MCP connection for your services",
+      lede: "An isolated agent can check a pull request without receiving your GitHub token. In `kf mcp -agent`, Keyfold authenticates the request and returns only the fields you chose.",
       sections: [
         {
-          id: "tools",
-          title: "Which tools does the MCP server expose?",
+          id: "session",
+          title: "How do I connect an isolated agent?",
           blocks: [
             {
-              p: "Two tools, with or without a deposit key: `search` describes the functions of a `kf` object, and `execute` runs JavaScript that calls them, so one call can chain several operations and return only what the agent needs. The interpreter sees `kf` and `console.log` only: no file, network or process access, 30 seconds and 64 KiB at most. The functions:",
+              p: "The gateway is available in the source tree from commit `215104c`. The v0.1.1 archives predate it. Use a matching CLI and web UI.",
+            },
+            {
+              p: "On the AI page, create a profile with one rule per operation. Name a GET request `github.pr`, fix its path to one pull request and allow only `state` and `draft`. Set a duration and call limit. Save the profile as `agent.json` on your machine.",
+            },
+            { code: "chmod 600 agent.json\nkf unlock\nkf agent serve -profile agent.json" },
+            {
+              p: "For monitored tools, review the catalog below before starting the session. Mount only the returned session socket at `/run/session.sock` in the isolated runtime. Keep your home, profile, unlock socket and owner socket out of reach. Register this stdio command in the client.",
+            },
+            { code: "KF_AGENT_SOCKET=/run/session.sock kf mcp -agent" },
+            {
+              p: "The agent discovers authorized operations with `search` and calls them with `execute`. This example returns the state and draft flag of the selected pull request.",
+            },
+            { code: 'return kf.invoke({ name: "github.pr" })' },
+          ],
+        },
+        {
+          id: "changes",
+          title: "What happens when an MCP tool changes?",
+          blocks: [
+            {
+              p: "Choose a trusted HTTPS endpoint, a tool and fixed public arguments. Set `catalog` to `mcp`. Generate a report on the owner machine and open it under Integrations on the AI page. The browser reads the report locally.",
+            },
+            {
+              code: "kf mcp validate -profile agent.json\nkf mcp list -profile agent.json\nkf mcp diff -profile agent.json > report.json",
+            },
+            {
+              p: "Review the changes. Replace REVISION with the exact digest you inspected. Keyfold checks it again before saving a private local record of names and fingerprints.",
+            },
+            { code: "kf mcp sync -profile agent.json -approve REVISION\nkf mcp status -profile agent.json" },
+            {
+              p: "Keyfold listens for notifications, checks the catalog every minute and rechecks before monitored calls. A missing or changed definition blocks that operation. New tools require explicit profile rules. After approval, an existing rule can resume in the same session. Editing the profile requires a new session.",
+            },
+          ],
+        },
+        {
+          id: "approval",
+          title: "Does every call require a password?",
+          blocks: [
+            {
+              p: "Unlock once on the owner machine for private services. For sensitive rules, inspect the exact action in `kf agent console ID` and approve or deny it. After approval the agent retries the same operation once. Revocation blocks subsequent calls. Work already sent may finish.",
+            },
+            {
+              p: "Use trusted providers and safe result fields. A program running as your user on the unlocked machine could access the vault directly. Linux users can isolate a headless command with Bubblewrap. Coding agents need an isolated workspace with its own network policy.",
+            },
+          ],
+        },
+        {
+          id: "tools",
+          title: "Which functions manage the vault?",
+          blocks: [
+            {
+              p: "Vault maintenance uses `kf mcp` or `kf mcp -deposit`. Both expose `search` and `execute`. The JavaScript interpreter sees only `kf` and `console.log`. Scripts have a 30 second limit and 64 KiB of output. The following functions belong to the maintenance modes.",
             },
             {
               table: {
@@ -612,7 +690,7 @@ const mcp: DocPage = {
         },
         {
           id: "setup",
-          title: "How do I connect it to an agent?",
+          title: "How do I connect a trusted vault client?",
           blocks: [
             {
               p: "`kf mcp` serves `search` and `execute` on stdin and stdout. It uses the local agent, so run `kf unlock` first. To register it in Claude Code, from the repository, after `make build`:",
@@ -645,18 +723,70 @@ const mcp: DocPage = {
     fr: {
       slug: "mcp",
       nav: "MCP",
-      title: "Serveur MCP : un coffre de secrets pour agents IA | Keyfold",
+      title: "Passerelle MCP pour agents IA | Keyfold",
       description:
-        "kf mcp donne deux outils à un agent IA, search et execute : son JavaScript liste le coffre, crée un secret généré, importe un fichier env déclaré, écrit des valeurs du coffre dans un fichier env déclaré modifiable et lit l'état du coffre. Aucune fonction ne renvoie de valeur ni ne supprime rien.",
-      h1: "Serveur MCP pour agents IA",
-      lede: "`kf mcp` est un serveur Model Context Protocol intégré à la ligne de commande de Keyfold. Un agent IA peut lister le coffre, créer un secret généré, importer un fichier env que vous avez déclaré et lire l'état du coffre, et rien de ce qu'il appelle ne renvoie jamais la valeur d'un secret.",
+        "Reliez vos API et outils MCP à un agent isolé. Choisissez ses actions, approuvez les changements d’outils et révoquez sa session.",
+      h1: "Une connexion MCP pour vos services",
+      lede: "Un agent isolé peut consulter une pull request sans recevoir votre jeton GitHub. Avec `kf mcp -agent`, Keyfold authentifie la requête et renvoie uniquement les champs que vous avez choisis.",
       sections: [
         {
-          id: "outils",
-          title: "Quels outils le serveur MCP expose-t-il ?",
+          id: "session",
+          title: "Comment connecter un agent isolé ?",
           blocks: [
             {
-              p: "Deux outils, avec ou sans clé de dépôt : `search` décrit les fonctions d'un objet `kf`, et `execute` exécute du JavaScript qui les appelle : un seul appel enchaîne plusieurs opérations et ne renvoie que ce dont l'agent a besoin. L'interpréteur ne voit que `kf` et `console.log` : ni fichier, ni réseau, ni processus, 30 secondes et 64 Kio au plus. Les fonctions :",
+              p: "La passerelle est disponible dans les sources depuis le commit `215104c`. Les archives v0.1.1 ne la contiennent pas. Utilisez la CLI et l’interface web de la même révision.",
+            },
+            {
+              p: "Dans la page IA, créez un profil avec une règle par action. Nommez par exemple `github.pr` une requête GET vers une pull request précise et ne retenez que les champs `state` et `draft`. Fixez la durée et le nombre d’appels. Enregistrez le profil sous `agent.json` sur votre poste.",
+            },
+            { code: "chmod 600 agent.json\nkf unlock\nkf agent serve -profile agent.json" },
+            {
+              p: "Pour les outils surveillés, approuvez le catalogue ci-dessous avant de lancer la session. Dans l’environnement isolé, montez uniquement le socket de session indiqué par la commande sous `/run/session.sock`. Gardez hors de portée votre dossier personnel, le profil et les sockets de déverrouillage et d’administration. Enregistrez cette commande dans le client MCP.",
+            },
+            { code: "KF_AGENT_SOCKET=/run/session.sock kf mcp -agent" },
+            {
+              p: "L’agent découvre ses actions avec `search` et les appelle avec `execute`. Dans cet exemple, il reçoit l’état de la pull request et son statut de brouillon.",
+            },
+            { code: 'return kf.invoke({ name: "github.pr" })' },
+          ],
+        },
+        {
+          id: "changements",
+          title: "Que se passe-t-il quand un outil MCP change ?",
+          blocks: [
+            {
+              p: "Choisissez un service HTTPS de confiance, un outil et des arguments publics fixes. Pour activer le suivi, donnez à `catalog` la valeur `mcp`. Générez un rapport puis ouvrez-le dans la rubrique Intégrations de la page IA. Le navigateur lit ce rapport localement.",
+            },
+            {
+              code: "kf mcp validate -profile agent.json\nkf mcp list -profile agent.json\nkf mcp diff -profile agent.json > report.json",
+            },
+            {
+              p: "Examinez les changements et remplacez REVISION par l’empreinte vérifiée. Keyfold la contrôle à nouveau avant d’enregistrer les noms et empreintes dans un fichier local privé.",
+            },
+            { code: "kf mcp sync -profile agent.json -approve REVISION\nkf mcp status -profile agent.json" },
+            {
+              p: "Keyfold écoute les notifications, vérifie le catalogue chaque minute et le relit avant chaque appel surveillé. Si une définition change ou disparaît, l’action est suspendue. Tout nouvel outil exige une règle explicite. Après approbation, une règle existante peut reprendre dans la même session. Modifier le profil impose une nouvelle session.",
+            },
+          ],
+        },
+        {
+          id: "accord",
+          title: "Faut-il saisir le mot de passe à chaque appel ?",
+          blocks: [
+            {
+              p: "Pour un service privé, déverrouillez le coffre une fois sur votre poste. L’agent ne peut pas le faire à votre place. Vous pouvez imposer un accord par appel. Vérifiez la demande dans `kf agent console ID`, acceptez-la ou refusez-la. Après accord, l’agent relance la même opération. La révocation bloque les appels suivants. Une opération déjà envoyée peut se terminer.",
+            },
+            {
+              p: "Choisissez des services de confiance et des champs que l’agent peut lire. Un programme lancé sous votre compte sur le poste déverrouillé pourrait lire directement le coffre. Sous Linux, la CLI peut isoler une commande avec Bubblewrap. Pour un agent de développement, prévoyez un environnement isolé avec ses propres règles réseau.",
+            },
+          ],
+        },
+        {
+          id: "outils",
+          title: "Quelles fonctions permettent de gérer le coffre ?",
+          blocks: [
+            {
+              p: "Pour gérer le coffre, utilisez `kf mcp` ou `kf mcp -deposit`. Les deux modes exposent `search` et `execute`. L’interpréteur JavaScript ne voit que `kf` et `console.log`. Chaque script dispose de 30 secondes et de 64 Kio de sortie. Les fonctions ci-dessous concernent ces modes de gestion.",
             },
             {
               table: {
@@ -705,7 +835,7 @@ const mcp: DocPage = {
         },
         {
           id: "installation",
-          title: "Comment le brancher à un agent ?",
+          title: "Comment connecter un client de confiance au coffre ?",
           blocks: [
             {
               p: "`kf mcp` sert `search` et `execute` sur l'entrée et la sortie standard. Il passe par l'agent local : lancez d'abord `kf unlock`. Pour l'enregistrer dans Claude Code, depuis le dépôt, après `make build` :",

@@ -69,15 +69,14 @@ const CLI_ROWS: Row[] = [
 ];
 
 const MCP_ROWS: Row[] = [
-  ["execute", "accent", " kf.listItems()"],
-  ['  { "name": "ssh/prod-web-01",', "dim"],
-  ['    "kind": "ssh-passphrase" }', "dim"],
+  ["$ kf agent services"],
+  ['  ["github", "tracker"]', "dim"],
   [" "],
-  ["execute", "accent", " kf.generateItem({...})"],
-  ['  { "created": "api/staging",', "dim"],
-  ['    "kind": "token" }', "dim"],
+  ["$ kf agent invoke github.pr"],
+  ['  {"state":"open","draft":false}', "ok"],
   [" "],
-  ["value: never returned", "ok"],
+  ["$ kf agent invoke github.merge"],
+  ["kf: session request refused or operation failed", "warn"],
 ];
 
 const CRYPTO_STEPS = ["master password", "scrypt", "age identity (ML-KEM-768)", "items (age)"];
