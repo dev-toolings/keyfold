@@ -133,6 +133,19 @@ func readProfile(path string) (access.Profile, error) {
 	return p, nil
 }
 
+// Keep saved bindings readable for status and unlink after a deletion.
+// Check the targets separately when validating or starting a session.
+func checkLocalTargets(p access.Profile) error {
+	for _, r := range p.Rules {
+		if r.LocalEnv != "" {
+			if err := mcp.CheckLocalTarget(r.LocalEnv); err != nil {
+				return fmt.Errorf("%s: %w", r.Name, err)
+			}
+		}
+	}
+	return nil
+}
+
 func validateBinding(r access.Rule) error {
 	invalid := errors.New("invalid operation binding or missing approval")
 	if r.Ref != "" {
@@ -192,6 +205,9 @@ func dispatchRule(base string) access.Dispatch {
 func serveBroker(ctx context.Context, base, path string, args []string, in io.Reader, out, stderr io.Writer, ownerConsole bool) (int, error) {
 	p, err := readProfile(path)
 	if err != nil {
+		return 1, err
+	}
+	if err := checkLocalTargets(p); err != nil {
 		return 1, err
 	}
 	groups, err := catalog.Group(p)

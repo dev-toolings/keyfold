@@ -43,6 +43,9 @@ func cmdProject(c *client.Client, args []string, in io.Reader, out, stderr io.Wr
 		if len(args) != 0 {
 			return 2, errProjectUsage
 		}
+		if len(p.targets) == 0 {
+			return 1, errNoLocalEnv
+		}
 		if len(p.Variables) == 0 {
 			return 1, errors.New("no credential variables detected in .env.example, Symfony services or Compose")
 		}
@@ -79,7 +82,7 @@ func cmdProject(c *client.Client, args []string, in io.Reader, out, stderr io.Wr
 			return 1, errors.New("no bindings for this project and server, start with kf project init")
 		}
 		for _, r := range profile.Rules {
-			if p.destination(r.Key) != r.LocalEnv {
+			if !p.hasTarget(r.Key, r.LocalEnv) {
 				return 1, fmt.Errorf("destination changed for %s, unlink it and run kf project init again", r.Key)
 			}
 		}
@@ -100,6 +103,24 @@ func (p projectScan) destination(key string) string {
 		}
 	}
 	return ""
+}
+
+// A binding stays pinned to its chosen file. Never substitute another
+// variant when the selected file disappears.
+func (p projectScan) hasTarget(key, path string) bool {
+	if p.unavailable[key] {
+		return false
+	}
+	dir := "."
+	for _, v := range p.Variables {
+		if v.Key == key {
+			dir = filepath.Dir(v.File)
+			break
+		}
+	}
+	return slices.ContainsFunc(p.targets[dir], func(file string) bool {
+		return filepath.Join(p.root, file) == path
+	})
 }
 
 func localRule(item, key, path string) access.Rule {
@@ -133,7 +154,7 @@ func (p projectScan) profile() (string, access.Profile, error) {
 	seen := map[string]bool{}
 	for _, r := range profile.Rules {
 		if seen[r.Key] || !reflect.DeepEqual(r, localRule(r.Item, r.Key, r.LocalEnv)) ||
-			r.LocalEnv != filepath.Join(p.root, ".env") && r.LocalEnv != filepath.Join(p.root, "@docker/local/.env") {
+			filepath.Dir(r.LocalEnv) != p.root && filepath.Dir(r.LocalEnv) != filepath.Join(p.root, "@docker/local") {
 			return "", empty, invalid
 		}
 		seen[r.Key] = true
@@ -171,8 +192,18 @@ func (p projectScan) linkItems(c *client.Client, args []string, out io.Writer) e
 		return err
 	}
 	for i := 1; i < len(args); i += 2 {
-		if p.destination(args[i]) == "" {
+		dst := p.destination(args[i])
+		if dst == "" {
 			return errors.New("variable was not detected in this project")
+		}
+		if err := mcp.CheckLocalTarget(dst); err != nil {
+			return err
+		}
+		if !byID {
+			dir, err := filepath.Rel(p.root, filepath.Dir(dst))
+			if err != nil || len(p.targets[dir]) != 1 {
+				return errors.New("multiple destinations, run kf init to select one")
+			}
 		}
 	}
 	_, entries, err := c.Open()

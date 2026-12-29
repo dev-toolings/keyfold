@@ -20,7 +20,10 @@ const projectSchema = z.strictObject({
     .array(
       z.strictObject({
         key: variableName,
-        file: z.enum([".env", "@docker/local/.env"]),
+        file: z
+          .string()
+          .regex(/^(?:@docker\/local\/)?\.env(?:\.[a-zA-Z0-9_-]+)*$/)
+          .refine((file) => !/\.(?:example|sample|template|dist|bak)(?:\.|$)/i.test(file)),
         runtime: z.array(variableName).max(128).optional(),
       }),
     )

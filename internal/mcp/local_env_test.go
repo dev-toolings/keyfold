@@ -32,7 +32,7 @@ func TestLocalEnvBinding(t *testing.T) {
 		t.Fatal("approval must be required")
 	}
 	r.Approval = true
-	for _, path := range []string{"", ".env", "/tmp/../other/.env", "/private/.env.example", "/private/\n/.env"} {
+	for _, path := range []string{"", ".env", "/tmp/../other/.env", "/private/.env.example", "/private/.env.sample", "/private/.env.dev.template", "/private/.env.", "/private/.env..prod", "/private/.envrc", "/private/\n/.env"} {
 		r.LocalEnv = path
 		if ValidateDelivery(r) == nil {
 			t.Fatal("invalid destination")
@@ -43,6 +43,9 @@ func TestLocalEnvBinding(t *testing.T) {
 func TestLocalEnvItemScope(t *testing.T) {
 	base, _, _ := kftest.SetupVault(t)
 	r := access.Rule{Operation: access.Operation{Kind: "deliver", Approval: true}, Key: "KEY", LocalEnv: filepath.Join(localEnvTestDir(t), ".env")}
+	if err := os.WriteFile(r.LocalEnv, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, item := range []vault.Item{
 		{Name: "other-env", Kind: "token", Environment: "prod", Value: "fixture"},
 		{Name: "other-kind", Kind: "note", Note: "fixture"},
@@ -57,8 +60,8 @@ func TestLocalEnvItemScope(t *testing.T) {
 			t.Fatal("unsafe item or refusal")
 		}
 	}
-	if _, err := os.Lstat(r.LocalEnv); !os.IsNotExist(err) {
-		t.Fatal("refusal created a file")
+	if info, err := os.Lstat(r.LocalEnv); err != nil || info.Size() != 0 {
+		t.Fatal("refusal changed the file")
 	}
 }
 
@@ -112,9 +115,41 @@ func localEnvTestDir(t *testing.T) string {
 	return dir
 }
 
-func TestWriteLocalEnv(t *testing.T) {
+func TestLocalEnvRequiresExistingTarget(t *testing.T) {
 	dir := localEnvTestDir(t)
 	path := filepath.Join(dir, ".env")
+	if CheckLocalTarget(path) == nil {
+		t.Error("missing target accepted at setup")
+	}
+	if _, err := writeLocalEnv(t.Context(), path, "KEY", vault.Item{Value: "fixture"}); err == nil {
+		t.Error("missing target accepted at delivery")
+	}
+	if files, err := os.ReadDir(dir); err != nil || len(files) != 0 {
+		t.Fatal("delivery created a missing file")
+	}
+	// Even a deletion after the last content check must prevent publication.
+	fd, err := localEnvDir(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(fd)
+	if err := os.WriteFile(filepath.Join(dir, "tmp"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if exchangeLocalEnv(fd, "tmp", ".env") == nil {
+		t.Fatal("published to a missing name")
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatal("exchange recreated the target")
+	}
+}
+
+func TestWriteLocalEnv(t *testing.T) {
+	dir := localEnvTestDir(t)
+	path := filepath.Join(dir, ".env.development.local")
+	if err := os.WriteFile(path, nil, 0600); err != nil {
+		t.Fatal(err)
+	}
 	item := vault.Item{Value: "initial"}
 	write := func(want string) {
 		t.Helper()

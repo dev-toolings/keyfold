@@ -89,6 +89,9 @@ func cmdCatalog(base string, args []string, out, stderr io.Writer) error {
 		return enc.Encode(names)
 	}
 	if verb == "validate" {
+		if err := checkLocalTargets(p); err != nil {
+			return err
+		}
 		return enc.Encode(map[string]any{"valid": true, "services": names})
 	}
 	if len(names) == 0 {

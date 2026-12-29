@@ -20,10 +20,26 @@ import (
 var (
 	errLocalEnv  = errors.New("unsafe local env delivery")
 	bareEnvValue = regexp.MustCompile(`^[a-zA-Z0-9_./+~=:@%-]+$`)
+	envFilename  = regexp.MustCompile(`^\.env(?:\.[a-zA-Z0-9_-]+)*$`)
 )
 
+// LocalEnvName accepts dotenv files, including compound suffixes, but
+// excludes shared templates and backup files from secret delivery.
+func LocalEnvName(name string) bool {
+	if !envFilename.MatchString(name) {
+		return false
+	}
+	for _, part := range strings.Split(strings.ToLower(name), ".") {
+		switch part {
+		case "example", "sample", "template", "dist", "bak":
+			return false
+		}
+	}
+	return true
+}
+
 func validLocalEnv(path string) bool {
-	return filepath.IsAbs(path) && filepath.Clean(path) == path && filepath.Base(path) == ".env" &&
+	return filepath.IsAbs(path) && filepath.Clean(path) == path && LocalEnvName(filepath.Base(path)) &&
 		strings.IndexFunc(path, unicode.IsControl) < 0
 }
 
@@ -55,7 +71,7 @@ func localEnvDir(path string) (int, error) {
 }
 
 // CheckLocalTarget only inspects metadata. The write repeats every check
-// on the opened file, even if it did not exist when the owner approved it.
+// on the opened file and requires an existing destination at publication.
 func CheckLocalTarget(path string) error {
 	fd, err := localEnvDir(path)
 	if err != nil {
@@ -63,11 +79,8 @@ func CheckLocalTarget(path string) error {
 	}
 	defer unix.Close(fd)
 	info, err := os.Lstat(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
 	if err != nil || !safeLocalFile(info) {
-		return errors.New("use a regular .env you own, mode 0600, with one link and at most 1 MiB")
+		return errors.New("use an existing regular .env or .env.* you own, mode 0600, with one link and at most 1 MiB")
 	}
 	return nil
 }
@@ -77,15 +90,12 @@ func safeLocalFile(info os.FileInfo) bool {
 	return ok && info.Mode() == 0600 && info.Size() <= maxPushFile && int(st.Uid) == os.Getuid() && st.Nlink == 1
 }
 
-func readLocalEnv(dir int) ([]byte, os.FileInfo, error) {
-	fd, err := unix.Openat(dir, ".env", unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
-	if errors.Is(err, unix.ENOENT) {
-		return nil, nil, nil
-	}
+func readLocalEnv(dir int, name string) ([]byte, os.FileInfo, error) {
+	fd, err := unix.Openat(dir, name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, nil, err
 	}
-	f := os.NewFile(uintptr(fd), ".env")
+	f := os.NewFile(uintptr(fd), name)
 	defer f.Close()
 	info, err := f.Stat()
 	if err != nil || !safeLocalFile(info) {
@@ -155,7 +165,8 @@ func writeLocalEnv(ctx context.Context, path, key string, item vault.Item) (stri
 	if err := unix.Flock(dir, unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		return "", err
 	}
-	before, original, err := readLocalEnv(dir)
+	name := filepath.Base(path)
+	before, original, err := readLocalEnv(dir, name)
 	if err != nil {
 		return "", err
 	}
@@ -182,13 +193,14 @@ func writeLocalEnv(ctx context.Context, path, key string, item vault.Item) (stri
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	if original == nil {
-		// Publish only if the destination is still absent.
-		return status, unix.Linkat(dir, tmp, dir, ".env", 0)
-	}
-	current, now, err := readLocalEnv(dir)
-	if err != nil || now == nil || !os.SameFile(original, now) || !bytes.Equal(before, current) {
+	current, now, err := readLocalEnv(dir, name)
+	if err != nil || !os.SameFile(original, now) || !bytes.Equal(before, current) {
 		return "", errLocalEnv
 	}
-	return status, unix.Renameat(dir, tmp, dir, ".env")
+	// A normal rename would recreate a file removed after the last read.
+	// Exchange requires both names to exist at the instant of the swap.
+	if err := exchangeLocalEnv(dir, tmp, name); err != nil {
+		return "", err
+	}
+	return status, nil
 }

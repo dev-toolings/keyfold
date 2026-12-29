@@ -309,7 +309,7 @@ func ValidateDelivery(r access.Rule) error {
 		return errors.New("delivery requires approval, a vault item and a variable name")
 	}
 	if (r.Target == "") == (r.LocalEnv == "") || r.LocalEnv != "" && !validLocalEnv(r.LocalEnv) {
-		return errors.New("choose one delivery target or an absolute localEnv path ending in /.env")
+		return errors.New("choose one delivery target or an absolute localEnv path to a .env or .env.* file")
 	}
 	return nil
 }
@@ -321,6 +321,9 @@ func Deliver(ctx context.Context, base string, r access.Rule) (any, error) {
 		return nil, err
 	}
 	if r.LocalEnv != "" {
+		if CheckLocalTarget(r.LocalEnv) != nil {
+			return nil, errors.New("delivery refused")
+		}
 		c := &client.Client{Base: base, Ctx: ctx}
 		_, entries, err := c.Open()
 		if err != nil {

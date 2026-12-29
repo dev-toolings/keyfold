@@ -53,3 +53,27 @@ func TestFolderSelection(t *testing.T) {
 		t.Fatal("unsafe local target accepted")
 	}
 }
+
+func TestFolderMissingComposeDestination(t *testing.T) {
+	dir := projectFixture(t)
+	if err := os.Remove(filepath.Join(dir, "@docker/local/.env")); err != nil {
+		t.Fatal(err)
+	}
+	p, err := scanFolder(dir, "https://vault.example")
+	if err != nil || len(p.Variables) != 1 || p.Variables[0].Key != "STRIPE_SECRET_KEY" {
+		t.Fatal("unexpected destinations", err)
+	}
+	for _, key := range []string{"CORE_TOOLBOX_API_KEY", "TOOLBOX_API_KEY"} {
+		in := bufio.NewScanner(strings.NewReader(key))
+		if _, err := p.chooseVariables(in, io.Discard, access.Profile{}); err == nil {
+			t.Fatal("missing Compose destination redirected to the root file")
+		}
+	}
+	if err := os.Remove(filepath.Join(dir, ".env")); err != nil {
+		t.Fatal(err)
+	}
+	p, err = scanFolder(dir, "https://vault.example")
+	if err != nil || len(p.targets) != 0 || len(p.Variables) != 0 {
+		t.Fatal(".env.example alone is not a delivery target", err)
+	}
+}

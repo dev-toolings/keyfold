@@ -571,7 +571,7 @@ export const en: Messages = {
     localProject: {
       title: "Connect a local project",
       intro:
-        "Open the target folder in your trusted terminal, even if it is empty. Choose variables and vault items, then confirm each destination.",
+        "Open the folder in your trusted terminal. It needs an existing private file such as .env or .env.local with mode 0600. If several files qualify, choose one in kf init. A template such as .env.example alone is insufficient.",
       folder:
         "You can close the terminal. The agent has 20 minutes to write each variable once through MCP or kf agent deliver. Run kf agent revoke to cancel unused approvals in this folder.",
       options: "Configure the server or choose bindings in the browser",

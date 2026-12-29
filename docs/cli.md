@@ -15,7 +15,7 @@ For first-time creation on an empty remote server, set
 | Command | What it does |
 |---|---|
 | `kf version` | Prints the build version and commit (if available) without a server or agent. |
-| `kf init` | With an existing vault, [authorize local deliveries](agent-access.md#connect-a-local-project) in this exact folder. On an empty server, asks for the new master password twice and creates the vault. |
+| `kf init` | With an existing vault, [authorize local deliveries](agent-access.md#connect-a-local-project) to an existing private `.env` or `.env.*` file. On an empty server, asks for the new master password twice and creates the vault. |
 | `kf unlock [-ttl 1h]` | Asks for the master password and a code if TOTP is enabled, decrypts the identity and starts a background agent for this server on `$XDG_RUNTIME_DIR/keyfold/agent-<key>.sock` (if unset, `keyfold-<uid>/agent-<key>.sock` in the temp directory), where `<key>` comes from the server URL. Each server has its own agent, so a local and a remote vault can be unlocked at the same time. |
 | `kf lock` | Stops the unlock agent and revokes folder sessions for this server. |
 | `kf get <name>` | Prints the value and a newline to stdout. Refused (exit 1) when stdout is a terminal. |

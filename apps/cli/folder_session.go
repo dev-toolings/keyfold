@@ -10,7 +10,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -109,12 +108,8 @@ func serveFolder(base string, in, out *os.File) error {
 	for i := range setup.Grants {
 		g := &setup.Grants[i]
 		r := g.Rule
-		target := p.destination(r.Key)
-		if target == "" {
-			target = filepath.Join(p.root, ".env")
-		}
 		if !slices.ContainsFunc(saved.Rules, func(v access.Rule) bool { return reflect.DeepEqual(v, r) }) ||
-			!folderKey.MatchString(r.Key) || publicName.MatchString(r.Key) || g.Value == "" || target != r.LocalEnv || mcp.ValidateDelivery(r) != nil {
+			!folderKey.MatchString(r.Key) || publicName.MatchString(r.Key) || g.Value == "" || !p.hasTarget(r.Key, r.LocalEnv) || mcp.ValidateDelivery(r) != nil {
 			return errors.New("invalid folder binding")
 		}
 		profile.Rules = append(profile.Rules, r)

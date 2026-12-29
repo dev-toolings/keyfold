@@ -8,16 +8,19 @@ needed. The owner process and any programs it invokes must be trusted.
 ## Connect a local project
 
 With an existing vault, configure `KEYFOLD_SERVER` once for the CLI and
-your MCP client. In the trusted owner terminal, open the exact target
-directory, even an empty folder inside another checkout, and run:
+your MCP client. Open the directory containing an existing private
+`.env` or `.env.*` file in the trusted owner terminal and run
 
 ```sh
 kf init
 ```
 
-Choose up to 20 variable names or numbers. New names such as
-`STRIPE_SECRET_KEY` go into this directory's `.env`. Check the proposed
-destination for detected Compose variables. If the vault is locked, enter
+Choose up to 20 variable names or numbers. When multiple files qualify,
+select the destination for new bindings in each directory. A saved binding
+keeps its exact file. If you remove it, delivery fails without creating
+a replacement or switching to a sibling file. Use `kf project unlink KEY`
+before selecting a different file for that variable. Compose variables stay
+in the directory of their declaration. If the vault is locked, enter
 your password and, if enabled, your TOTP code at the terminal prompts.
 This authentication stays in the foreground process. Enter a vault item
 name or accept a unique suggestion. Check every mapping before confirming.
@@ -82,6 +85,8 @@ simple declarations. Inspect the destination and check the application's
 actual environment precedence. Use a [manual rule](#deliver-one-local-variable)
 for an unsupported layout.
 
+The browser shows the first eligible file in name order in each directory.
+Use `kf init` in your terminal to choose a different file.
 In the AI page, select a variable and a local vault item. Add each binding
 you want, review the list and copy the link command. In the same project,
 run `kf unlock` if needed and execute that command. The CLI checks the
@@ -298,9 +303,13 @@ absolute path with the ones for your application.
 ```
 
 Use an existing directory you own, with no group or other write access.
-Use the real path without symbolic links. Keyfold creates a missing `.env`
-with mode `0600`. An existing file must be a regular file you own with
-mode `0600` and no other hard links. The input and result are limited to
+Use the real path without symbolic links. An existing file such as `.env`,
+`.env.local` or `.env.development.local` must be a regular file you own
+with mode `0600` and no other hard links. It can be empty. Each suffix
+component may contain ASCII letters, digits, underscores and hyphens.
+Keyfold excludes `example`, `sample`, `template`, `dist` and `bak` components.
+The filesystem must support atomic file exchange so a removed file cannot
+be recreated during a write. The input and result are limited to
 1 MiB. Choose a single-line token, login or SSH passphrase with environment
 `local` or no environment. No SSH or `sources.json` entry is needed.
 
