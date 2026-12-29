@@ -161,6 +161,59 @@ approval rule. `kf.deliver({name})` accepts only a delivery rule. No function
 can grant a new permission. Missing sockets, refused operations and upstream
 failures produce an error. CLI failures exit nonzero.
 
+### Deliver one local variable
+
+The owner can allow an isolated agent to set one variable in a trusted
+application's local `.env`. Keep that directory outside the agent's mounts.
+The application and its launch scripts must also be outside the agent's
+control while they use the secret. See the [isolation limits](threat-model.md#an-isolated-client-with-one-restricted-session).
+
+Save a private profile on the owner host. Replace the example item and
+absolute path with the ones for your application.
+
+```json
+{
+  "name": "local-app",
+  "ttlSeconds": 1200,
+  "maxCalls": 20,
+  "rules": [{
+    "name": "configure-api",
+    "service": "app",
+    "kind": "deliver",
+    "approval": true,
+    "item": "app.dev",
+    "key": "API_KEY",
+    "localEnv": "/srv/private/app/.env"
+  }]
+}
+```
+
+Use an existing directory you own, with no group or other write access.
+Use the real path without symbolic links. Keyfold creates a missing `.env`
+with mode `0600`. An existing file must be a regular file you own with
+mode `0600` and no other hard links. The input and result are limited to
+1 MiB. Choose a single-line token, login or SSH passphrase with environment
+`local` or no environment. No SSH or `sources.json` entry is needed.
+
+Validate with `kf mcp validate -profile agent-profile.json` before opening
+the [restricted session](#2-connect-an-existing-agent-runtime). An older
+owner CLI rejects the unknown field. Upgrade it before using this profile.
+The isolated client can use `kf agent deliver configure-api` on the CLI.
+In an MCP session, it sends the following script to `execute`.
+
+```js
+return kf.deliver({name: "configure-api"});
+```
+
+On `pending`, the owner checks the item, path and variable in
+`kf agent console ID` and [approves once](#4-approve-once-or-revoke).
+The agent repeats the call in the same session. Only this call writes.
+The result contains just `status`, either `added`, `updated` or `unchanged`.
+Keyfold fills an empty variable or adds a missing one, and replaces a
+nonempty value only if the item's history contains it. An unknown value,
+duplicate target, ambiguous syntax or unsupported encoding stops the write.
+Keep other writers away during delivery. Revocation leaves the file in place.
+
 ## 4. Approve once or revoke
 
 An operation that needs confirmation returns `{"status":"pending","id":"..."}`.
@@ -211,7 +264,8 @@ vault or ending the owner process requires a fresh setup for that session.
   MCP accepts structured results or a single JSON object in one text block.
   Free text and nested selected fields fail. Keyfold's MCP script output
   limit remains 64 KiB.
-- A delivery rule can use
+- A delivery rule requires exactly one destination. Use
+  [`localEnv`](#deliver-one-local-variable) locally. For SSH delivery use
   `{"name":"deliver-staging","service":"shuttle","kind":"deliver","approval":true,"target":"staging","key":"APP_TOKEN","item":"staging.app"}`.
   Declare the target with `push: true` in [sources.json](mcp.md). The existing
   push rules handle known previous values. Conflicts fail without overwrite.

@@ -270,6 +270,13 @@ socket, unlock socket, host processes, host configuration, local credentials,
 approved executables and downstream secret files outside its reach. A
 same-user process on the host still has the access described below.
 
+Local delivery stores a plaintext value in the owner's `.env`. Mode `0600`
+still permits the same user to read it. Isolate the whole agent, including
+its shell, from that directory and the application consuming the file.
+An agent that can change and run that application can make it disclose the
+value. Revocation cannot withdraw a value already delivered. Rotate it at
+the provider if access to the application or file was compromised.
+
 Anyone with the mounted socket can exercise its full profile until revoked,
 expired or exhausted. Approval authorizes one matching invocation in that
 session. A second holder of the socket could consume it. Revocation stops

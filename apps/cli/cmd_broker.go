@@ -107,7 +107,7 @@ func validateBinding(r access.Rule) error {
 			return errors.New("expected a vault reference")
 		}
 	}
-	if r.Kind != "deliver" && (r.Target != "" || r.Key != "" || r.Item != "") {
+	if r.Kind != "deliver" && (r.Target != "" || r.LocalEnv != "" || r.Key != "" || r.Item != "") {
 		return invalid
 	}
 	if r.Kind != "command" && (r.Command != nil || r.Env != "") {
@@ -130,9 +130,7 @@ func validateBinding(r access.Rule) error {
 	case "command":
 		return gateway.ValidateCommand(r)
 	case "deliver":
-		if !r.Approval || r.Target == "" || r.Item == "" || r.Ref != "" || !regexp.MustCompile("^[A-Za-z_][A-Za-z0-9_]*$").MatchString(r.Key) {
-			return invalid
-		}
+		return mcp.ValidateDelivery(r)
 	default:
 		return invalid
 	}
@@ -261,7 +259,11 @@ func ownerHandler(b *broker.Broker, p access.Profile) func(context.Context, acce
 	for _, r := range p.Rules {
 		switch r.Kind {
 		case "deliver":
-			destinations[r.Name] = r.Item + " -> " + r.Target + " " + r.Key
+			target := r.Target
+			if r.LocalEnv != "" {
+				target = "local " + r.LocalEnv
+			}
+			destinations[r.Name] = r.Item + " -> " + target + " " + r.Key
 		case "command":
 			cmd, _ := json.Marshal(r.Command)
 			destinations[r.Name] = string(cmd)

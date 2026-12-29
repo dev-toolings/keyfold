@@ -113,7 +113,7 @@ func (f envFile) bytes() []byte { return []byte(strings.Join(f.lines, "")) }
 
 // lookup returns what Shuttle deploys for key, the last non-empty value, and
 // the line holding it; with no value, the last line that sets key empty, or -1.
-func (f envFile) lookup(key string) (string, int, bool) {
+func (f envFile) lookup(key string) (string, int) {
 	value, at, empty := "", -1, -1
 	for i, line := range f.lines {
 		k, v, ok := shuttleLine(line)
@@ -127,9 +127,9 @@ func (f envFile) lookup(key string) (string, int, bool) {
 		}
 	}
 	if at < 0 {
-		return "", empty, false
+		return "", empty
 	}
-	return value, at, true
+	return value, at
 }
 
 // set writes key=value on line i, or appends it when i is -1. The rewritten
@@ -174,6 +174,37 @@ func readsBack(encoded, value string) bool {
 	return ok && shuttle == value && kf["K"] == value
 }
 
+// Both delivery transports enforce the same item and rotation rules.
+func (k *pushedKey) resolve(entries []client.Entry, environment string) (vault.Item, bool) {
+	e, ok := client.Find(entries, k.Item)
+	switch {
+	case !envName.MatchString(k.Key):
+		k.Status, k.Reason = "refused", "key"
+	case !ok || e.Item.Value == "":
+		k.Status = "missing"
+	case !slices.Contains(pushKinds, e.Item.Kind):
+		k.Status, k.Reason = "refused", "kind"
+	case e.Item.Environment != "" && environment != "" && e.Item.Environment != environment:
+		k.Status, k.Reason = "refused", "environment"
+	default:
+		return e.Item, true
+	}
+	return vault.Item{}, false
+}
+
+func pushStatus(item vault.Item, current string) string {
+	switch {
+	case current == "":
+		return "added"
+	case current == item.Value:
+		return "unchanged"
+	case slices.ContainsFunc(item.History, func(h vault.Revision) bool { return h.Value == current }):
+		return "updated"
+	default:
+		return "conflict"
+	}
+}
+
 func pushEnv(ctx context.Context, base string, in pushInput) (pushOutput, error) {
 	src, err := loadSource(in.Target)
 	if err != nil {
@@ -212,37 +243,21 @@ func pushEnv(ctx context.Context, base string, in pushInput) (pushOutput, error)
 		}
 		out.Keys = append(out.Keys, r)
 		res := &out.Keys[len(out.Keys)-1]
-		e, ok := client.Find(entries, r.Item)
-		switch {
-		case !envName.MatchString(key):
-			res.Status, res.Reason = "refused", "key"
-			continue
-		case !ok || e.Item.Value == "":
-			res.Status = "missing"
-			continue
-		case !slices.Contains(pushKinds, e.Item.Kind):
-			res.Status, res.Reason = "refused", "kind"
-			continue
-		case e.Item.Environment != "" && src.Environment != "" && e.Item.Environment != src.Environment:
-			res.Status, res.Reason = "refused", "environment"
+		item, ok := res.resolve(entries, src.Environment)
+		if !ok {
 			continue
 		}
-		encoded, reason := encodeEnvValue(e.Item.Value)
+		encoded, reason := encodeEnvValue(item.Value)
 		if reason != "" {
 			res.Status, res.Reason = "refused", reason
 			continue
 		}
-		current, line, found := file.lookup(key)
-		switch {
-		case !found:
-			res.Status = "added"
-		case current == e.Item.Value:
-			res.Status = "unchanged"
+		current, line := file.lookup(key)
+		res.Status = pushStatus(item, current)
+		switch res.Status {
+		case "unchanged":
 			continue
-		case slices.ContainsFunc(e.Item.History, func(h vault.Revision) bool { return h.Value == current }):
-			res.Status = "updated"
-		default:
-			res.Status = "conflict"
+		case "conflict":
 			if !in.Overwrite {
 				continue
 			}
@@ -277,17 +292,47 @@ func pushEnv(ctx context.Context, base string, in pushInput) (pushOutput, error)
 	return out, nil
 }
 
+// ValidateDelivery checks the private binding, without opening the vault or file.
+func ValidateDelivery(r access.Rule) error {
+	if r.Kind != "deliver" || !r.Approval || r.Public || r.Ref != "" || r.Item == "" || !envName.MatchString(r.Key) {
+		return errors.New("delivery requires approval, a vault item and a variable name")
+	}
+	if (r.Target == "") == (r.LocalEnv == "") || r.LocalEnv != "" && !validLocalEnv(r.LocalEnv) {
+		return errors.New("choose one delivery target or an absolute localEnv path ending in /.env")
+	}
+	return nil
+}
+
 // Deliver applies one owner-approved mapping. Keep source and vault details
 // (including errors and per-key reasons) on the owner side.
 func Deliver(ctx context.Context, base string, r access.Rule) (any, error) {
-	if r.Kind != "deliver" || !r.Approval || r.Target == "" || r.Item == "" || !envName.MatchString(r.Key) {
-		return nil, errors.New("delivery denied")
+	if err := ValidateDelivery(r); err != nil {
+		return nil, err
 	}
-	out, err := pushEnv(ctx, base, pushInput{Target: r.Target, Keys: []string{r.Key}, Items: map[string]string{r.Key: r.Item}, Apply: true})
-	if err != nil || len(out.Keys) != 1 {
-		return nil, errors.New("delivery failed")
+	var status string
+	if r.LocalEnv != "" {
+		c := &client.Client{Base: base, Ctx: ctx}
+		_, entries, err := c.Open()
+		if err != nil {
+			return nil, errors.New("delivery failed")
+		}
+		defer c.Logout()
+		k := pushedKey{Key: r.Key, Item: r.Item}
+		item, ok := k.resolve(entries, "local")
+		if !ok {
+			return nil, errors.New("delivery refused")
+		}
+		status, err = writeLocalEnv(ctx, r.LocalEnv, r.Key, item)
+		if err != nil {
+			return nil, errors.New("delivery failed")
+		}
+	} else {
+		out, err := pushEnv(ctx, base, pushInput{Target: r.Target, Keys: []string{r.Key}, Items: map[string]string{r.Key: r.Item}, Apply: true})
+		if err != nil || len(out.Keys) != 1 {
+			return nil, errors.New("delivery failed")
+		}
+		status = out.Keys[0].Status
 	}
-	status := out.Keys[0].Status
 	switch status {
 	case "added", "updated", "unchanged":
 		return map[string]string{"status": status}, nil
