@@ -48,17 +48,17 @@ export const CONTENT: Record<Lang, Content> = {
   fr: {
     title: "Keyfold, votre coffre de secrets auto-hébergé",
     description:
-      "Coffre auto-hébergé pour vos mots de passe et clés d’API. Autorisez les actions de vos agents IA via MCP et révoquez leur accès à tout moment.",
+      "Avec Keyfold, votre coffre auto-hébergé, autorisez un agent IA à demander l’écriture d’une clé API dans un .env existant via la CLI ou le MCP.",
     nav: { features: "Fonctions", security: "Sécurité", stack: "Technique" },
     open: "Ouvrir le coffre",
     getIt: "Héberger le vôtre",
-    heroLine1: "Vos clés restent chez vous.",
-    heroLine2: "Vos agents ont accès.",
-    badge: "& auto-hébergé",
+    heroLine1: "Votre appli reçoit la clé.",
+    heroLine2: "L’agent voit le résultat.",
+    badge: "Coffre auto-hébergé",
     heroSub:
-      "Un agent peut consulter une pull request sans recevoir votre jeton GitHub. Avec Keyfold, vous choisissez les actions permises, la durée de la session et les appels à confirmer.",
-    seeFeatures: "Découvrir la passerelle MCP",
-    command: "kf mcp -agent",
+      "Avec kf init, choisissez une clé du coffre et un fichier .env ou .env.local existant. Quand l’agent isolé demande l’écriture via la CLI ou le MCP, Keyfold lui renvoie uniquement un statut.",
+    seeFeatures: "Configurer un projet",
+    command: "kf init",
     chipLabel: "Chiffrement",
     chipValue: "age",
     stackCaption: "Construit sur des briques ouvertes, sans service en ligne.",
@@ -67,28 +67,28 @@ export const CONTENT: Record<Lang, Content> = {
     seeVault: "Voir le coffre",
     features: [
       {
+        id: "cli",
+        title: "CLI et agent local",
+        tags: ["Jusqu’à 20 variables", "Fichier existant", "20 minutes"],
+        description:
+          "Dans le dossier du projet, lancez kf init depuis votre terminal. Confirmez la variable, la clé du coffre et le fichier de destination. Vous pouvez fermer le terminal. L’agent a 20 minutes pour demander une écriture par variable.",
+        link: { label: "Suivre le guide CLI", to: "/cli#dossier" },
+      },
+      {
+        id: "mcp",
+        title: "Passerelle MCP",
+        tags: ["Session du dossier", "Usage unique", "Révocation"],
+        description:
+          "Lancez kf mcp -agent dans le même dossier. L’agent peut demander l’écriture avec kf.deliver. Le MCP et la CLI partagent une seule tentative par variable. Pour annuler les autorisations restantes, lancez kf agent revoke.",
+        link: { label: "Connecter le client MCP", to: "/mcp#dossier" },
+      },
+      {
         id: "dashboard",
         title: "Tableau de bord",
         tags: ["Santé", "Indicateurs", "Graphiques"],
         description:
           "Voyez d'un coup d'œil les secrets à renouveler, les valeurs réutilisées et les mots de passe trop courts. Tout est calculé dans votre navigateur, à partir de vos seules données. L'interface existe en français et en anglais.",
         link: { label: "Voir le tableau de bord", to: "/personal/dashboard" },
-      },
-      {
-        id: "cli",
-        title: "CLI et agent local",
-        tags: ["SSH", "Scripts", "Sans affichage"],
-        description:
-          "kf run place un secret dans l'environnement d'une commande, sans fichier .env. kf ssh-agent sert à ssh les clés SSH que vous autorisez, et kf git-credential répond à git. Un agent local garde le coffre ouvert pour une durée limitée.",
-        link: { label: "Lire la référence de kf", to: "/cli" },
-      },
-      {
-        id: "mcp",
-        title: "Passerelle MCP",
-        tags: ["Profils", "Accord unique", "Révocation"],
-        description:
-          "Connectez vos services une fois. Un agent isolé ne voit que les opérations de son profil. Si un outil surveillé change, Keyfold le suspend jusqu’à votre accord. Les autres restent disponibles.",
-        link: { label: "Voir les outils MCP", to: "/mcp" },
       },
       {
         id: "crypto",
@@ -119,14 +119,24 @@ export const CONTENT: Record<Lang, Content> = {
     faqTitle: "Questions fréquentes.",
     faq: [
       {
-        question: "Keyfold est-il open source et auto-hébergé ?",
+        question: "Le fichier .env doit-il déjà exister ?",
         answer:
-          "Oui. Keyfold est publié sous licence GNU AGPL v3. Vous hébergez le serveur sur votre machine et gardez la maîtrise du stockage. La passerelle MCP est disponible dans les sources de la branche main depuis le commit 215104c. Les archives v0.1.1 ne la contiennent pas.",
+          "Oui. Avec un coffre existant, kf init exige un fichier privé .env ou .env.* en mode 0600. Il peut être vide et s’appeler .env.local ou .env.development.local. Un modèle comme .env.example ne suffit pas. Si vous supprimez le fichier choisi, Keyfold refuse l’écriture sans le recréer ni changer de destination.",
       },
       {
-        question: "Comment l'installer ?",
+        question: "L’agent peut-il lire la clé après l’écriture ?",
         answer:
-          "Téléchargez l'archive de votre plateforme sur la page des versions du dépôt GitHub, vérifiez-la avec sha256sum -c --ignore-missing checksums.txt, puis extrayez-la. Les archives Linux contiennent kf, keyfold-server, l'interface web et le kit de déploiement ; celles pour macOS contiennent kf seul. Vous pouvez aussi compiler depuis les sources avec Go. Le guide d'auto-hébergement décrit la suite.",
+          "Keyfold renvoie uniquement le statut de l’écriture. La clé reste en clair dans le fichier. Isolez le terminal et les outils de l’agent du fichier et de l’application qui le charge. Révoquer la session ne supprime pas une clé déjà écrite.",
+      },
+      {
+        question: "Keyfold est-il open source et auto-hébergé ?",
+        answer:
+          "Oui. Keyfold est publié sous licence GNU AGPL v3. Vous hébergez le serveur et gardez la maîtrise du stockage.",
+      },
+      {
+        question: "Comment installer Keyfold pour mon projet ?",
+        answer:
+          "Pour utiliser kf init dans un projet, compilez la CLI depuis la branche main à partir de la révision 26bfa37. Les archives v0.1.1 précèdent les sessions de dossier et la passerelle MCP. Le guide d’auto-hébergement décrit l’installation du serveur. Sur un serveur vierge, kf init crée d’abord le coffre.",
       },
       {
         question: "Que peut-on y ranger ?",
@@ -170,17 +180,17 @@ export const CONTENT: Record<Lang, Content> = {
   en: {
     title: "Keyfold, your self-hosted secrets vault",
     description:
-      "Self-hosted vault for passwords, API tokens and SSH keys. Give AI agents access to approved operations through MCP and revoke their sessions at any time.",
+      "Use Keyfold, a self-hosted vault, to let an AI agent request an API key in an existing .env file over the CLI or MCP. The agent gets only a status.",
     nav: { features: "Features", security: "Security", stack: "Stack" },
     open: "Open the vault",
     getIt: "Host your own",
-    heroLine1: "Your keys stay with you.",
-    heroLine2: "Your agents get access.",
-    badge: "& self-hosted",
+    heroLine1: "Your app gets the key.",
+    heroLine2: "Your agent sees the result.",
+    badge: "Self-hosted vault",
     heroSub:
-      "An agent can check a pull request without receiving your GitHub token. You choose which actions it can take, how long access lasts and which calls require your approval.",
-    seeFeatures: "Explore the MCP gateway",
-    command: "kf mcp -agent",
+      "Use kf init to choose a vault key and an existing .env or .env.local file. When your isolated agent requests the write through the CLI or MCP, Keyfold returns only a status.",
+    seeFeatures: "Set up a project",
+    command: "kf init",
     chipLabel: "Encryption",
     chipValue: "age",
     stackCaption: "Built on open building blocks, with no online service.",
@@ -189,28 +199,28 @@ export const CONTENT: Record<Lang, Content> = {
     seeVault: "See the vault",
     features: [
       {
+        id: "cli",
+        title: "CLI and local agent",
+        tags: ["Up to 20 variables", "Existing file", "20 minutes"],
+        description:
+          "Run kf init in your project folder from your own terminal. Confirm the variable, vault item and destination file. You can close the terminal. The agent has 20 minutes to request one write per variable.",
+        link: { label: "Follow the CLI guide", to: "/en/cli#folder" },
+      },
+      {
+        id: "mcp",
+        title: "MCP gateway",
+        tags: ["Folder session", "Single use", "Revocation"],
+        description:
+          "Start kf mcp -agent in the same folder. Your agent can request the write with kf.deliver. MCP and the CLI share one attempt per variable. Run kf agent revoke to cancel unused approvals.",
+        link: { label: "Connect your MCP client", to: "/en/mcp#folder" },
+      },
+      {
         id: "dashboard",
         title: "Dashboard",
         tags: ["Health", "Indicators", "Charts"],
         description:
           "See at a glance which secrets need renewing, which values are reused and which passwords are too short. Everything is computed in your browser, from your own data only. The interface comes in English and French.",
         link: { label: "See the dashboard", to: "/personal/dashboard" },
-      },
-      {
-        id: "cli",
-        title: "CLI and local agent",
-        tags: ["SSH", "Scripts", "Never printed"],
-        description:
-          "kf run puts a secret in a command's environment, with no .env file. kf ssh-agent serves the SSH keys you allow to ssh, and kf git-credential answers git. A local agent keeps the vault open for a limited time.",
-        link: { label: "Read the kf reference", to: "/en/cli" },
-      },
-      {
-        id: "mcp",
-        title: "MCP gateway",
-        tags: ["Profiles", "Approve once", "Revocation"],
-        description:
-          "Connect your services once. An isolated agent sees only the operations in its profile. When a monitored tool changes, Keyfold suspends it until you approve the change. Other tools stay available.",
-        link: { label: "See the MCP tools", to: "/en/mcp" },
       },
       {
         id: "crypto",
@@ -241,14 +251,23 @@ export const CONTENT: Record<Lang, Content> = {
     faqTitle: "Frequently asked questions.",
     faq: [
       {
-        question: "Is Keyfold open source and self-hosted?",
+        question: "Does the .env file have to exist already?",
         answer:
-          "Yes. Keyfold is available under the GNU AGPL v3 license. You run the server and control storage. The MCP gateway is available on the main branch from commit 215104c. The v0.1.1 archives do not include it.",
+          "Yes. With an existing vault, kf init requires a private .env or .env.* file with mode 0600. The file can be empty and named .env.local or .env.development.local. A template like .env.example alone won’t work. If you delete the selected file, Keyfold refuses the write without recreating it or switching to another file.",
       },
       {
-        question: "How do I install it?",
+        question: "Can the agent read the key after the write?",
         answer:
-          "Download the archive for your platform from the releases page of the GitHub repository, check it with sha256sum -c --ignore-missing checksums.txt, then extract it. The Linux archives hold kf, keyfold-server, the web UI and the deployment kit; the macOS ones hold kf alone. You can also build from source with Go. The self-hosting guide covers the rest.",
+          "Keyfold returns only the write status. The file holds the key in plain text. Isolate the agent’s shell and tools from the file and the application that loads it. Revoking the session leaves previously written keys in place.",
+      },
+      {
+        question: "Is Keyfold open source and self-hosted?",
+        answer: "Yes. Keyfold is available under the GNU AGPL v3 license. You run the server and control storage.",
+      },
+      {
+        question: "How do I install Keyfold for my project?",
+        answer:
+          "To use kf init in a project, build the CLI from the main branch at revision 26bfa37 or later. The v0.1.1 archives predate folder sessions and the MCP gateway. Follow the self-hosting guide to set up the server. On an empty server, kf init creates the vault first.",
       },
       {
         question: "What can I store in it?",

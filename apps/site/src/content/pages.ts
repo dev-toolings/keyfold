@@ -279,16 +279,16 @@ const cli: DocPage = {
       nav: "CLI",
       title: "kf: the command line for scripts and secrets | Keyfold",
       description:
-        "Use the kf CLI to run trusted programs, inspect MCP catalogs, approve specific tools and revoke agent sessions.",
+        "Use kf init to approve a write to an existing .env file. Learn how to run trusted programs, inspect MCP catalogs and revoke agent sessions.",
       h1: "The kf command line",
-      lede: "`kf` is Keyfold's command line tool. It hands a secret to a script or a program without a `.env` file, and it refuses to print a value to a terminal.",
+      lede: "With `kf init`, you can let an isolated agent request a write to an existing `.env` file. For trusted programs, `kf run` passes secrets directly through the environment.",
       sections: [
         {
           id: "folder",
           title: "How do I let an agent put an API key in .env?",
           blocks: [
             {
-              p: "Point the CLI at your existing vault. Open the target folder in a trusted terminal. It must already contain a private file such as `.env`, `.env.local` or `.env.development.local` with mode `0600`. Keyfold skips templates such as `.env.example` and never creates a missing destination.",
+              p: "Use the CLI from revision `26bfa37` or later and point it at your existing vault. Open the target folder in a trusted terminal. It must already contain a private file such as `.env`, `.env.local` or `.env.development.local` with mode `0600`. Keyfold skips templates such as `.env.example` and never creates a missing destination.",
             },
             { code: "kf init" },
             {
@@ -443,16 +443,16 @@ const cli: DocPage = {
       nav: "CLI",
       title: "kf : la ligne de commande pour vos scripts | Keyfold",
       description:
-        "Utilisez la CLI kf pour lancer vos programmes, examiner les catalogues MCP, approuver des outils précis et révoquer les sessions des agents.",
+        "Autorisez une écriture dans un .env existant avec kf init. Lancez vos programmes, examinez les catalogues MCP et révoquez les sessions des agents.",
       h1: "La ligne de commande kf",
-      lede: "`kf` est l'outil en ligne de commande de Keyfold. Il passe un secret à un script ou à un programme sans fichier `.env`, et il refuse d'afficher une valeur dans un terminal.",
+      lede: "Avec `kf init`, vous pouvez autoriser un agent isolé à demander une écriture dans un fichier `.env` existant. Pour les programmes de confiance, `kf run` transmet les secrets directement dans l’environnement.",
       sections: [
         {
           id: "dossier",
           title: "Comment laisser un agent ajouter une clé API dans .env ?",
           blocks: [
             {
-              p: "Ouvrez le dossier cible dans votre terminal de confiance. Il doit déjà contenir un fichier privé en mode `0600`, par exemple `.env`, `.env.local` ou `.env.development.local`. Keyfold ignore les modèles comme `.env.example` et ne crée jamais de fichier de destination.",
+              p: "Utilisez la CLI à partir de la révision `26bfa37` et connectez-la à votre coffre existant. Ouvrez le dossier cible dans votre terminal de confiance. Il doit déjà contenir un fichier privé en mode `0600`, par exemple `.env`, `.env.local` ou `.env.development.local`. Keyfold ignore les modèles comme `.env.example` et ne crée jamais de fichier de destination.",
             },
             { code: "kf init" },
             {
@@ -623,7 +623,10 @@ const mcp: DocPage = {
           title: "How does MCP use a local folder?",
           blocks: [
             {
-              p: "Run `kf init` in the folder containing an existing private file such as `.env.local`. Approve the variable, vault item and destination. The MCP client can run `kf mcp -agent` there and discover permissions with `search`. Removing the selected file blocks delivery.",
+              p: "Use revision `26bfa37` or later. Set `KEYFOLD_SERVER` to the same vault for the CLI and the MCP client. Run `kf init` in the folder containing an existing private file such as `.env.local` (mode `0600`). Approve the variable, vault item and destination. Removing the selected file blocks delivery.",
+            },
+            {
+              p: "Configure the MCP client to run `kf mcp -agent` in that folder. Use `search` to see the approved operations and send this request to `execute`.",
             },
             { code: 'return kf.deliver({name: "env.STRIPE_SECRET_KEY"})' },
             {
@@ -781,7 +784,10 @@ const mcp: DocPage = {
           title: "Comment le MCP utilise-t-il un dossier local ?",
           blocks: [
             {
-              p: "Lancez `kf init` dans le dossier qui contient déjà un fichier privé comme `.env.local`. Confirmez la variable, l’élément du coffre et la destination. Le client MCP peut lancer `kf mcp -agent` dans ce dossier et découvrir ses autorisations avec `search`. La suppression du fichier choisi bloque l’écriture.",
+              p: "Utilisez la révision `26bfa37` ou une version ultérieure. Indiquez la même adresse de coffre dans `KEYFOLD_SERVER` pour la CLI et le client MCP. Lancez `kf init` dans le dossier qui contient déjà un fichier privé comme `.env.local` (mode `0600`). Confirmez la variable, l’élément du coffre et la destination. La suppression du fichier choisi bloque l’écriture.",
+            },
+            {
+              p: "Configurez le client MCP pour lancer `kf mcp -agent` dans ce dossier. Consultez les autorisations avec `search`, puis envoyez cette demande à `execute`.",
             },
             { code: 'return kf.deliver({name: "env.STRIPE_SECRET_KEY"})' },
             {
