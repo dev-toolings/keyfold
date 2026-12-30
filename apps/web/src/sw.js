@@ -2,7 +2,8 @@
 // It holds the built UI files only. Requests to /api/ never go through it, so
 // no vault data, even encrypted, reaches its cache.
 // The build (vite.config.ts) puts VERSION and SHELL above this code.
-// No skipWaiting: an open tab keeps the files of the version it started with.
+// A new version waits until every window is closed, or until the installed app
+// asks for it (src/lib/app-update.ts).
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -33,4 +34,10 @@ self.addEventListener("fetch", (event) => {
       ? cached().then((response) => response ?? fetch(request))
       : fetch(request).catch(async () => (await cached()) ?? Response.error()),
   );
+});
+
+self.addEventListener("message", (event) => {
+  const { kind, assets } = event.data;
+  if (kind === "activate") self.skipWaiting();
+  if (kind === "holds") event.ports[0].postMessage(assets.every((path) => SHELL.includes(path)));
 });

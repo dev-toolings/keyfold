@@ -3,6 +3,7 @@ import "./index.css";
 import App from "./App";
 import { ToastProvider } from "./components/ui/toast";
 import { I18nProvider } from "./i18n";
+import { followUpdates } from "./lib/app-update";
 import { restoreSession } from "./vault";
 
 // Read by the focus-visible variant in index.css. Typing in a text field and a
@@ -32,5 +33,8 @@ restoreSession().finally(() =>
 
 // Built by vite.config.ts, absent in dev. Without it (plain HTTP, private window) the app still works online.
 if (import.meta.env.PROD && "serviceWorker" in navigator) {
-  navigator.serviceWorker.register("/sw.js").catch(() => {});
+  navigator.serviceWorker
+    .register("/sw.js")
+    .then(followUpdates)
+    .catch(() => {});
 }
