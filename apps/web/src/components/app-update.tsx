@@ -26,15 +26,18 @@ export function AppUpdate({ className }: { className?: string }) {
     <div role="status" className={className}>
       <Button
         type="button"
-        size="sm"
+        variant="info"
+        size="lg"
         aria-haspopup="dialog"
+        title={t.update.ready}
+        className="w-full rounded-xl in-data-[mobile=true]:h-11 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:p-0"
         onClick={() => {
           setLosesText(isWriting());
           setOpen(true);
         }}
       >
         <CircleArrowUp aria-hidden="true" />
-        {t.update.short}
+        <span className="group-data-[collapsible=icon]:sr-only">{t.update.short}</span>
       </Button>
       <AlertDialog open={open} onOpenChange={(next) => !busy && setOpen(next)}>
         <AlertDialogContent>

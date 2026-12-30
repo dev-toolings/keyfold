@@ -442,6 +442,7 @@ export function AppShell() {
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
+          <AppUpdate />
           <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
             <LockKeyhole aria-hidden="true" className="size-3 shrink-0" />
             {t.shell.encryptedNote}
@@ -463,7 +464,6 @@ export function AppShell() {
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-center" />
           <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{page.title}</h1>
-          <AppUpdate />
           <ThemeToggle />
           <Button variant="outline" size="sm" onClick={lock}>
             <LogOut aria-hidden="true" />

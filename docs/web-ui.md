@@ -15,7 +15,8 @@ loopback host. Its service worker keeps the built UI files only, never an API
 response: without a network the app opens, but the vault needs its server. In a
 browser tab, an update of the server shows on the next page load. The installed
 app looks for one when it comes back to the front and every hour, then shows an
-Update button: it asks first, and reloads on the new version.
+Update button at the bottom of the sidebar and on the unlock page: it asks
+first, and reloads on the new version. Reloading the app by hand updates it too.
 
 `/personal/health` is the health check: what the server stores (item and
 attachment counts, sizes, free disk space, TOTP, open sessions, from the
