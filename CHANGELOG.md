@@ -10,6 +10,15 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
   keeps the UI files only, never vault data: the vault still needs its server.
 - The installed app shows an Update button when a new version is ready, and
   reloads on it after confirmation. A browser tab does not show it.
+- `make reset-password` sets a local demo vault's password back to the demo one
+  and keeps its items.
+
+### Fixed
+
+- `make reseed` accepts `y` or `reseed` at its confirmation, where it canceled
+  unless `reset` was typed. It asks once, keeps the vault locked until the demo
+  vault is written and says to run `make dev` again when it stopped it. `YES=1`
+  answers for `make seed`, `make reset` and `make reseed` without a terminal.
 
 ## [0.1.1] - 2026-12-23
 

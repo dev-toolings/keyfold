@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -54,6 +55,138 @@ func TestSeedCreatesReadableDemoVault(t *testing.T) {
 		if !kinds[kind] {
 			t.Errorf("missing demo item of kind %s", kind)
 		}
+	}
+}
+
+// TestMain lets a test run the tool as its own process, as make does: the
+// vault lock is only released when the process ends.
+func TestMain(m *testing.M) {
+	if action := os.Getenv("KEYFOLD_DEV_TEST_ACTION"); action != "" {
+		os.Args = []string{"dev-vault", action}
+		main()
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func TestReseedConfirmation(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("KEYFOLD_DEV_DATA", dir)
+	t.Setenv("KEYFOLD_DEV_YES", "")
+	run := func(action, answer string) error {
+		cmd := exec.Command(os.Args[0])
+		cmd.Env = append(os.Environ(), "KEYFOLD_DEV_TEST_ACTION="+action)
+		cmd.Stdin = strings.NewReader(answer)
+		return cmd.Run()
+	}
+	recipient := func() string {
+		t.Helper()
+		st, err := store.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		_, recipient, err := st.Identity()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return recipient
+	}
+	if err := run("seed", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, answer := range []string{"", "\n", "n\n", "reset\n"} {
+		before := recipient()
+		if err := run("reseed", answer); err == nil {
+			t.Errorf("answer %q was accepted", answer)
+		}
+		if recipient() != before {
+			t.Errorf("answer %q replaced the vault", answer)
+		}
+	}
+	for _, answer := range []string{"y\n", "oui\n", "reseed\n", "YES \n"} {
+		before := recipient()
+		if err := run("reseed", answer); err != nil {
+			t.Errorf("answer %q: %v", answer, err)
+		}
+		if recipient() == before {
+			t.Errorf("answer %q kept the old vault", answer)
+		}
+	}
+	t.Setenv("KEYFOLD_DEV_YES", "1")
+	before := recipient()
+	if err := run("reseed", ""); err != nil {
+		t.Fatal(err)
+	}
+	if recipient() == before {
+		t.Error("YES=1 kept the old vault")
+	}
+}
+
+func TestResetPasswordKeepsItems(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "data")
+	if err := resetPassword(dir); err == nil {
+		t.Fatal("a missing vault was accepted")
+	}
+	st, err := store.OpenOffline(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := seed(st); err != nil {
+		t.Fatal(err)
+	}
+	id, err := demoIdentity(st, dir)
+	if err != nil || id == nil {
+		t.Fatalf("demo identity: %v, %v", id, err)
+	}
+	if info, err := os.Stat(keyFile(dir)); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("key file: %v, %v", info, err)
+	}
+	forget := func() {
+		t.Helper()
+		wrapped, err := vault.WrapIdentity(id, "a forgotten password")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetIdentity(wrapped); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// st still holds the vault, as make dev does.
+	forget()
+	if err := resetPassword(dir); err != nil {
+		t.Fatal(err)
+	}
+	wrapped, _, err := st.Identity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := vault.UnwrapIdentity(wrapped, demoPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := st.Items()
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("entries: %d, %v", len(entries), err)
+	}
+	for _, entry := range entries {
+		if _, err := vault.DecryptItem(entry.Ciphertext, again); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The key of another vault must not replace this one's.
+	forget()
+	other, err := vault.GenerateIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(keyFile(dir), []byte(other.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := resetPassword(dir); err == nil {
+		t.Fatal("the key of another vault was accepted")
 	}
 }
 
@@ -142,7 +275,7 @@ func TestStopsOnlyMakeDev(t *testing.T) {
 	if group != dev.Process.Pid {
 		t.Fatalf("found process group %d, make dev is %d", group, dev.Process.Pid)
 	}
-	st, err := stopMakeDev(group, dir)
+	st, err := stopMakeDev(group, dir, "reset")
 	if err != nil {
 		t.Fatal(err)
 	}

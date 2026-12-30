@@ -3,6 +3,8 @@ SHELL := /bin/sh
 
 LISTEN ?= 127.0.0.1:8717
 DATA   ?= ./data
+# YES=1 answers the confirmation of seed, reset and reseed.
+YES    ?=
 # Owner email of the local server: the web login asks it. No email leaves the
 # machine: the SMTP address is the local Mailpit.
 DEV_EMAIL ?= demo@example.test
@@ -23,8 +25,10 @@ C_OK      := \033[32m
 C_WARN    := \033[33m
 C_ERR     := \033[31m
 C_RESET   := \033[0m
+# Read by tools/dev-vault, so its messages use the same colors.
+export C_TARGET C_OK C_WARN C_ERR C_RESET
 
-.PHONY: help install seed reset reseed dev server web-dev site-dev build image web-build site-build fmt vet test typecheck lint ts-test check fuzz deploy-prod deploy-site-dry-run deploy-site clean
+.PHONY: help install seed reset reseed reset-password dev server web-dev site-dev build image web-build site-build fmt vet test typecheck lint ts-test check fuzz deploy-prod deploy-site-dry-run deploy-site clean
 
 # ─── Install / Setup ──────────────────────────────────────────────────────────
 
@@ -44,20 +48,21 @@ install: ## Check the toolchain, then install and verify the locked Go modules a
 	@bun install --frozen-lockfile
 	@printf "$(C_OK)[make] dependencies installed and verified$(C_RESET)\n"
 
-seed reset reseed: export KEYFOLD_DEV_DATA = $(DATA)
-seed reseed: export KEYFOLD_DEV_EMAIL = $(DEV_EMAIL)
+seed reset reseed reset-password: export KEYFOLD_DEV_DATA = $(DATA)
+seed reset reseed: export KEYFOLD_DEV_YES = $(YES)
+seed reseed reset-password: export KEYFOLD_DEV_EMAIL = $(DEV_EMAIL)
 
-seed: ## Create a local demo vault with fake entries and print its login (DATA, DEV_EMAIL; offers to stop a running make dev)
+seed: ## Fill an empty local vault with fake entries and print its login (DATA, DEV_EMAIL, YES=1 skips the question)
 	@go run ./tools/dev-vault seed
-	@printf "$(C_OK)[make] demo vault ready$(C_RESET)\n"
 
-reset: ## Empty the local vault after confirmation (DATA; offers to stop a running make dev)
+reset: ## Empty the local vault after confirmation (DATA, YES=1 skips the question)
 	@go run ./tools/dev-vault reset
 
-reseed: ## Replace the local vault with the demo vault after confirmation and print its login (DATA, DEV_EMAIL)
-	@go run ./tools/dev-vault reset
-	@go run ./tools/dev-vault seed
-	@printf "$(C_OK)[make] log in at the URL make dev prints with the email and password above$(C_RESET)\n"
+reseed: ## Replace the local vault with the demo vault after confirmation and print its login (DATA, DEV_EMAIL, YES=1)
+	@go run ./tools/dev-vault reseed
+
+reset-password: ## Set the local vault's master password back to the demo one, items kept, and print its login (DATA, DEV_EMAIL)
+	@go run ./tools/dev-vault reset-password
 
 # ─── Run ──────────────────────────────────────────────────────────────────────
 
