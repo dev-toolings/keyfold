@@ -29,3 +29,8 @@ restoreSession().finally(() =>
     </I18nProvider>,
   ),
 );
+
+// Built by vite.config.ts, absent in dev. Without it (plain HTTP, private window) the app still works online.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
+}
