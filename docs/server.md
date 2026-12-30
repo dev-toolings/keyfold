@@ -48,8 +48,15 @@ development, `apps/web/vite.config.ts` proxies `/api` to `127.0.0.1:8717`.
 `KEYFOLD_SERVER` says (`make web-dev` alone follows it). The local server's
 owner email is `DEV_EMAIL` (`demo@example.test` by default), so the web login
 asks it. `make seed` fills an empty `DATA` directory with a demo vault and
-prints its login: that email and the demo password. `make` alone lists every
-target.
+prints its login: that email and the demo password. `make reseed` replaces an
+existing local vault with that demo vault, and `make reset` only empties it.
+Both ask first (`y` to continue, or `YES=1` without a terminal). If `make dev`
+is using the vault, they stop it: run `make dev` again afterwards.
+`make reset-password` sets the local vault's password back to the demo one and
+keeps the items, while `make dev` runs. It needs the vault's key, which these
+targets keep in clear beside the vault (`data.dev-key`, ignored by Git) while the
+vault has the demo password: never put real secrets in it. `make` alone lists
+every target.
 
 Access logs go to stdout in JSON by default. Each access line includes the method,
 path, status, duration, client IP, request ID (`requestId`, also returned as
