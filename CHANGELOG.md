@@ -8,6 +8,8 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
 
 - The web UI installs as an app (PWA) and opens without a network. The browser
   keeps the UI files only, never vault data: the vault still needs its server.
+- The installed app shows an Update button when a new version is ready, and
+  reloads on it after confirmation. A browser tab does not show it.
 
 ## [0.1.1] - 2026-12-23
 

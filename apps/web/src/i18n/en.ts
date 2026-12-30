@@ -136,6 +136,14 @@ export const en: Messages = {
     health: { title: "System status", description: "Status of the Keyfold server and of the vault items." },
   },
 
+  update: {
+    short: "Update",
+    ready: "Update ready",
+    detail: "Keyfold reloads on the new version. An unlocked vault stays unlocked.",
+    textLost: "The text you are typing will be lost.",
+    action: "Update now",
+    running: "Updating…",
+  },
   shell: {
     itemTab: "Item",
     personalVault: "Personal vault",

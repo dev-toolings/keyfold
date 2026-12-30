@@ -16,6 +16,7 @@ import {
 import { Collapsible } from "radix-ui";
 import { type Dispatch, type MouseEvent, type SetStateAction, useEffect, useMemo, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
+import { AppUpdate } from "@/components/app-update";
 import { ProjectDialog } from "@/components/project-dialog";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
@@ -444,8 +445,9 @@ export function AppShell() {
         <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
           <SidebarTrigger className="-ml-1" />
           <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-center" />
-          <h1 className="min-w-0 truncate text-sm font-medium">{page.title}</h1>
-          <ThemeToggle className="ml-auto" />
+          <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{page.title}</h1>
+          <AppUpdate />
+          <ThemeToggle />
           <Button variant="outline" size="sm" onClick={lock}>
             <LogOut aria-hidden="true" />
             {t.shell.signOut}

@@ -141,6 +141,14 @@ export const fr = {
     health: { title: "État du système", description: "État du serveur Keyfold et des éléments du coffre." },
   },
 
+  update: {
+    short: "Mise à jour",
+    ready: "Mise à jour prête",
+    detail: "Keyfold se recharge sur la nouvelle version. Un coffre déverrouillé le reste.",
+    textLost: "Le texte en cours de saisie sera perdu.",
+    action: "Mettre à jour",
+    running: "Mise à jour…",
+  },
   shell: {
     itemTab: "Élément",
     personalVault: "Coffre personnel",

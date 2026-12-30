@@ -2,6 +2,7 @@ import { ArrowLeft, ArrowRight, Check, KeyRound, LoaderCircle, Mail, ShieldCheck
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type Location, Navigate, useLocation, useNavigate } from "react-router";
 import { z } from "zod";
+import { AppUpdate } from "@/components/app-update";
 import { TotpCodeInput } from "@/components/totp-code-input";
 import { TotpSetup } from "@/components/totp-setup";
 import { Button } from "@/components/ui/button";
@@ -129,6 +130,7 @@ export function UnlockPage() {
           <div className="unlock-brand flex items-center gap-3 font-semibold">
             <img src="/brand/logo-tile.png" alt="" width={32} height={32} className="size-8" />
             Keyfold
+            <AppUpdate className="ml-auto" />
           </div>
 
           {showSetup && (
