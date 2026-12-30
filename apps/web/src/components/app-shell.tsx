@@ -321,11 +321,9 @@ export function AppShell() {
                             to={vaultLocation({ kind: "project", name })}
                             aria-current={active ? "page" : undefined}
                             onClick={(event) => {
-                              // A plain click toggles the branch; the scope reveal must not reopen it.
-                              if (opensInPlace(event) && availableEnvironments.length > 0) {
-                                setProjectExpanded(key, !expanded);
-                                setRevealedScope(vaultScopeSearch({ kind: "project", name }));
-                              }
+                              // On the open page, a click toggles the branch. From elsewhere, the scope
+                              // reveal above opens it once the page changes, never before.
+                              if (active && opensInPlace(event)) setProjectExpanded(key, !expanded);
                               resetVaultSearch(event);
                             }}
                           >
