@@ -155,7 +155,8 @@ export const en: Messages = {
     projects: "Projects",
     environmentsOf: (name) => `Environments of ${name}`,
     noProjectYet: "No project yet.",
-    encryptedNote: "Encrypted with age. Values are decrypted in this browser only.",
+    encryptedNote: "Decrypted in this browser",
+    healthShort: "Health",
     signOut: "Sign out",
     unreadable: (n) =>
       `${plural(n, "item cannot be read and stays hidden", "items cannot be read and stay hidden")}. The others can still be opened, but the vault is read-only and the indicators count the readable items only.`,

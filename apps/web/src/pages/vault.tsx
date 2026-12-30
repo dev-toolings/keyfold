@@ -502,7 +502,7 @@ export function VaultPage() {
           <summary className="cursor-pointer rounded-sm py-3 font-medium focus-visible:outline-2">
             {t.vault.googleImport.summary}
           </summary>
-          <ol className="mb-4 max-w-prose list-decimal space-y-3 pl-5">
+          <ol className="mb-4 list-decimal space-y-3 pl-5">
             <li>
               {t.vault.googleImport.openProfile}{" "}
               <code className="wrap-anywhere">chrome://password-manager/settings</code>{" "}
