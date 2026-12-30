@@ -8,6 +8,7 @@ const fr = {
   nameTaken:
     "Un élément portant ce nom a été ajouté ou renommé ailleurs entre-temps : rechargez la page et recommencez.",
   sessionExpired: "session expirée",
+  serverUnreachable: "Serveur du coffre injoignable. Vérifiez votre connexion, puis réessayez.",
   apiVersionUnknown: "Le serveur du coffre ne connaît pas cette version de l'API. Relancez-le (make dev).",
   itemChangedElsewhere: "Cet élément a été modifié ailleurs entre-temps : rechargez la page et recommencez.",
   attachmentTooLarge: "Pièce jointe trop volumineuse pour ce serveur (option -max-blob).",
@@ -50,6 +51,7 @@ type Messages = typeof fr;
 const en: Messages = {
   nameTaken: "An item with this name was added or renamed elsewhere in the meantime: reload the page and try again.",
   sessionExpired: "session expired",
+  serverUnreachable: "Vault server unreachable. Check your connection, then try again.",
   apiVersionUnknown: "The vault server does not know this version of the API. Restart it (make dev).",
   itemChangedElsewhere: "This item was changed elsewhere in the meantime: reload the page and try again.",
   attachmentTooLarge: "Attachment too large for this server (-max-blob option).",

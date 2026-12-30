@@ -170,7 +170,10 @@ export class VaultClient {
     const identity = this.identity;
     if (token) headers.Authorization = `Bearer ${token}`;
     if (this.setupToken) headers["X-Setup-Token"] = this.setupToken;
-    const res = await fetch(this.baseURL + path, { method, headers, body });
+    const res = await fetch(this.baseURL + path, { method, headers, body }).catch((cause: unknown) => {
+      // Offline or server down: the browser's own text ("Failed to fetch") says neither.
+      throw new Error(messages().serverUnreachable, { cause });
+    });
     if (res.status === 401 && identity !== null) {
       if (this.identity === identity) this.setSession(null);
       throw new LockedError(messages().sessionExpired);

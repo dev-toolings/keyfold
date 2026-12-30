@@ -10,6 +10,11 @@ The UI is available in English and French. It follows the browser language by
 default (French when the browser's first language is French, English
 otherwise), and the language can be changed in Settings.
 
+The UI is an installable web app (PWA) when it is served over HTTPS or on a
+loopback host. Its service worker keeps the built UI files only, never an API
+response: without a network the app opens, but the vault needs its server. An
+update of the server shows on the next page load.
+
 `/personal/health` is the health check: what the server stores (item and
 attachment counts, sizes, free disk space, TOTP, open sessions, from the
 authenticated `GET /api/v1/health`, which sees ciphertext only), attachment

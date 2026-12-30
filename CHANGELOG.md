@@ -2,6 +2,13 @@
 
 This changelog follows Keep a Changelog and uses Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- The web UI installs as an app (PWA) and opens without a network. The browser
+  keeps the UI files only, never vault data: the vault still needs its server.
+
 ## [0.1.1] - 2026-12-23
 
 ### Added
