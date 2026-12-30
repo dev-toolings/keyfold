@@ -15,6 +15,8 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
 
 ### Fixed
 
+- A project folder closed in the sidebar stays closed when another project is
+  opened. It used to reopen on that click.
 - `make reseed` accepts `y` or `reseed` at its confirmation, where it canceled
   unless `reset` was typed. It asks once, keeps the vault locked until the demo
   vault is written and says to run `make dev` again when it stopped it. `YES=1`
