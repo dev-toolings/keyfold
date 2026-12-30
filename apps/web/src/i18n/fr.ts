@@ -160,7 +160,8 @@ export const fr = {
     projects: "Projets",
     environmentsOf: (name: string) => `Environnements de ${name}`,
     noProjectYet: "Aucun projet pour le moment.",
-    encryptedNote: "Chiffré avec age. Les valeurs ne sont déchiffrées que dans ce navigateur.",
+    encryptedNote: "Déchiffré dans ce navigateur",
+    healthShort: "État",
     signOut: "Se déconnecter",
     unreadable: (n: number) =>
       `${plural(n, "élément ne peut pas être lu et reste masqué", "éléments ne peuvent pas être lus et restent masqués")}. Les autres restent consultables, mais le coffre est en lecture seule et les indicateurs ne comptent que les éléments lisibles.`,

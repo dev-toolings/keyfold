@@ -6,6 +6,7 @@ import {
   FolderOpen,
   Inbox,
   LayoutDashboard,
+  LockKeyhole,
   LogOut,
   Plus,
   Search,
@@ -59,6 +60,10 @@ import { useVault } from "@/vault-context";
 
 const sidebarLinkClass =
   "h-9 cursor-pointer rounded-xl pl-8 in-data-[mobile=true]:h-11 data-active:bg-chart-1/10 data-active:font-semibold data-active:[&>svg]:text-chart-1";
+
+/** The footer's two links share one row; collapsed, they stack like the other icons. */
+const sidebarFooterLinkClass =
+  "h-9 cursor-pointer justify-center rounded-xl group-data-[collapsible=icon]:justify-start in-data-[mobile=true]:h-11 data-active:bg-chart-1/10 data-active:font-semibold data-active:[&>svg]:text-chart-1";
 
 /** Tree rows (BoardUI tree view): icons at half opacity, full color once the row is current. */
 const treeRowClass = `${sidebarLinkClass} relative [&>svg]:opacity-50 data-active:[&>svg]:opacity-100`;
@@ -119,6 +124,8 @@ export function AppShell() {
     if (vaultScope.kind === "project") setProjectExpanded(classificationKey(vaultScope.name), true);
     else if (vaultKind) setVaultExpanded(true);
   }
+  // Without a project there is no tree to line up with: these rows drop the chevron's space.
+  const flatLinkClass = !loading && projects.length === 0 ? `${sidebarLinkClass} pl-2` : sidebarLinkClass;
   const onDashboard = pathname === "/personal/dashboard";
   const onHealth = pathname === "/personal/health";
   const onAi = pathname === "/personal/ai";
@@ -155,12 +162,16 @@ export function AppShell() {
       <meta name="description" content={page.description} />
       <CloseDrawerOnNavigate />
       <Sidebar variant="inset" collapsible="icon">
-        <SidebarHeader className="border-b border-sidebar-border pb-3">
-          <SidebarMenu>
+        <SidebarHeader className="pb-1">
+          <SidebarMenu className="gap-2">
             <SidebarMenuItem>
-              <SidebarMenuButton size="lg" asChild tooltip="Keyfold">
+              <SidebarMenuButton size="lg" asChild tooltip="Keyfold" className="gap-3 rounded-xl">
                 <Link to="/personal/dashboard">
-                  <img src="/brand/logo-tile.png" alt="" className="size-8 shrink-0" />
+                  <img
+                    src="/brand/logo-tile.png"
+                    alt=""
+                    className="size-8 shrink-0 rounded-lg ring-1 ring-foreground/15"
+                  />
                   <div className="grid min-w-0 flex-1 text-left leading-tight group-data-[collapsible=icon]:sr-only">
                     <span className="truncate font-semibold">Keyfold</span>
                     <span className="truncate text-xs text-muted-foreground">{t.shell.personalVault}</span>
@@ -177,7 +188,7 @@ export function AppShell() {
                 aria-haspopup="dialog"
                 aria-expanded={searchOpen}
                 aria-keyshortcuts="Control+K Meta+K"
-                className="cursor-pointer text-muted-foreground in-data-[mobile=true]:h-11"
+                className="h-9 cursor-pointer rounded-xl px-3 text-muted-foreground in-data-[mobile=true]:h-11"
                 onClick={() => setSearchOpen(true)}
               >
                 <Search aria-hidden="true" />
@@ -366,7 +377,7 @@ export function AppShell() {
                       asChild
                       isActive={onVault && vaultScope.kind === "unassigned"}
                       tooltip={t.common.noProject}
-                      className={sidebarLinkClass}
+                      className={flatLinkClass}
                     >
                       <Link
                         to={vaultLocation({ kind: "unassigned" })}
@@ -387,7 +398,7 @@ export function AppShell() {
             </SidebarGroup>
             <SidebarMenu className="gap-1">
               <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={onAi} tooltip={t.pages.ai.title} className={sidebarLinkClass}>
+                <SidebarMenuButton asChild isActive={onAi} tooltip={t.pages.ai.title} className={flatLinkClass}>
                   <Link to="/personal/ai" aria-current={onAi ? "page" : undefined}>
                     <Bot aria-hidden="true" />
                     <span>{t.pages.ai.title}</span>
@@ -397,14 +408,14 @@ export function AppShell() {
             </SidebarMenu>
           </nav>
         </SidebarContent>
-        <SidebarFooter className="border-t border-sidebar-border pt-3">
-          <SidebarMenu>
-            <SidebarMenuItem>
+        <SidebarFooter className="gap-3 border-t border-sidebar-border pt-3">
+          <SidebarMenu className="flex-row gap-1 group-data-[collapsible=icon]:flex-col">
+            <SidebarMenuItem className="flex-1">
               <SidebarMenuButton
                 asChild
                 isActive={onSettings}
                 tooltip={t.pages.settings.title}
-                className={sidebarLinkClass}
+                className={sidebarFooterLinkClass}
               >
                 <Link to="/personal/settings" aria-current={onSettings ? "page" : undefined}>
                   <Settings aria-hidden="true" />
@@ -412,21 +423,27 @@ export function AppShell() {
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
-            <SidebarMenuItem>
+            <SidebarMenuItem className="flex-1">
               <SidebarMenuButton
                 asChild
                 isActive={onHealth}
                 tooltip={t.pages.health.title}
-                className={sidebarLinkClass}
+                className={sidebarFooterLinkClass}
               >
-                <Link to="/personal/health" aria-current={onHealth ? "page" : undefined}>
+                <Link
+                  to="/personal/health"
+                  aria-label={t.pages.health.title}
+                  title={t.pages.health.title}
+                  aria-current={onHealth ? "page" : undefined}
+                >
                   <Activity aria-hidden="true" />
-                  <span>{t.pages.health.title}</span>
+                  <span>{t.shell.healthShort}</span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
-          <p className="px-2 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+          <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
+            <LockKeyhole aria-hidden="true" className="size-3 shrink-0" />
             {t.shell.encryptedNote}
           </p>
         </SidebarFooter>
