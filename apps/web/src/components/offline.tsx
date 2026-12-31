@@ -65,10 +65,10 @@ function ConfirmRemoval({
 }
 
 export function OfflineCard() {
-  const { device } = useVault();
+  const { device, synchronize } = useVault();
   const { offline: text, common } = useT();
   const notify = useToast();
-  const [hours, setHours] = useState<vault.OfflineHours>(device.hours ?? 24);
+  const [hours, setHours] = useState<vault.OfflineHours>(device.hours ?? 0);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -77,9 +77,10 @@ export function OfflineCard() {
     setBusy(true);
     setError("");
     try {
-      if (duration && !(await navigator.serviceWorker?.getRegistration())?.active) throw new Error(text.unsupported);
+      if (duration !== null && !(await navigator.serviceWorker?.getRegistration())?.active)
+        throw new Error(text.unsupported);
       await vault.configureOffline(duration, password);
-      notify("success", duration ? text.enabled : text.disabled);
+      notify("success", duration !== null ? text.enabled : text.disabled);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -104,6 +105,11 @@ export function OfflineCard() {
             void configure(hours);
           }}
         >
+          {device.hours === 0 && (
+            <p role="status" className="text-sm">
+              {text.permanent}
+            </p>
+          )}
           {device.expires > 0 && (
             <p role="status" className="text-sm">
               {text.until(formatDate(new Date(device.expires).toISOString()))}
@@ -153,10 +159,23 @@ export function OfflineCard() {
           <div className="flex flex-wrap gap-2">
             {!device.offline && (
               <Button type="submit" disabled={busy || !!device.pending}>
-                {busy ? common.loading : device.hours ? text.update : text.enable}
+                {busy ? common.loading : device.hours !== undefined ? text.update : text.enable}
               </Button>
             )}
-            {device.hours && (
+            {device.hours !== undefined && !device.offline && (
+              <Button
+                type="button"
+                disabled={busy}
+                variant="outline"
+                onClick={() => {
+                  setBusy(true);
+                  void synchronize().finally(() => setBusy(false));
+                }}
+              >
+                {text.sync}
+              </Button>
+            )}
+            {device.hours !== undefined && (
               <ConfirmRemoval disabled={busy || !!device.pending} onConfirm={() => void configure(null)} />
             )}
           </div>
@@ -170,6 +189,12 @@ export function OfflineNotice() {
   const { device, synchronize } = useVault();
   const { offline: text, common } = useT();
   const [busy, setBusy] = useState(false);
+  if (device.storageError)
+    return (
+      <p role="alert" className="rounded-md border px-3 py-2 text-sm text-destructive">
+        {text.unsupported}
+      </p>
+    );
   if (!device.offline && !device.pending) return null;
   return (
     <div className="grid gap-3 rounded-md border px-3 py-2 text-sm">
@@ -178,7 +203,7 @@ export function OfflineNotice() {
         <div role="status" className="flex-1 basis-56">
           {device.offline && (
             <p>
-              {text.disconnected} {text.until(formatDate(new Date(device.expires).toISOString()))}
+              {text.disconnected} {device.expires > 0 && text.until(formatDate(new Date(device.expires).toISOString()))}
             </p>
           )}
           {device.pending > 0 && <p>{text.pending(device.pending)}</p>}
@@ -196,9 +221,7 @@ export function OfflineNotice() {
           {busy ? common.loading : text.sync}
         </Button>
       </div>
-      {device.conflicts.map((change) => (
-        <OfflineConflict key={change.etag} {...change} />
-      ))}
+      {!device.offline && device.conflicts.map((change) => <OfflineConflict key={change.etag} {...change} />)}
     </div>
   );
 }

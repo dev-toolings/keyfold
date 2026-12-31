@@ -237,7 +237,7 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
 
 export function VaultPage() {
   const t = useT();
-  const { entries, projects, removeProject, renameProject, loading, error, flags, now } = useVault();
+  const { entries, projects, removeProject, renameProject, loading, error, flags, now, device } = useVault();
   const notify = useToast();
   const [deletingProject, setDeletingProject] = useState(false);
   // After a confirmed deletion the trigger disappears: focus moves to the page title instead.
@@ -423,7 +423,7 @@ export function VaultPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {vaultScope.kind === "project" && (
+          {!device.offline && vaultScope.kind === "project" && (
             <RenameProjectDialog
               name={vaultScope.name}
               onRename={async (newName) => {
@@ -439,7 +439,7 @@ export function VaultPage() {
               }}
             />
           )}
-          {vaultScope.kind === "project" && (
+          {!device.offline && vaultScope.kind === "project" && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
                 <Button variant="destructive" size="sm" disabled={deletingProject}>
@@ -488,12 +488,14 @@ export function VaultPage() {
               </AlertDialogContent>
             </AlertDialog>
           )}
-          <Button size="sm" asChild>
-            <Link to={newItem} state={{ fromVault: true }}>
-              <Plus />
-              {t.common.newItem}
-            </Link>
-          </Button>
+          {!device.offline && (
+            <Button size="sm" asChild>
+              <Link to={newItem} state={{ fromVault: true }}>
+                <Plus />
+                {t.common.newItem}
+              </Link>
+            </Button>
+          )}
         </div>
       </div>
 
@@ -729,12 +731,14 @@ export function VaultPage() {
               title={vaultScope.kind === "all" ? t.common.emptyVault : t.vault.emptyView}
               text={vaultScope.kind === "all" ? t.vault.emptyVaultText : t.vault.emptyViewText}
               action={
-                <Button size="sm" asChild>
-                  <Link to={newItem} state={{ fromVault: true }}>
-                    <Plus />
-                    {t.common.addItem}
-                  </Link>
-                </Button>
+                !device.offline && (
+                  <Button size="sm" asChild>
+                    <Link to={newItem} state={{ fromVault: true }}>
+                      <Plus />
+                      {t.common.addItem}
+                    </Link>
+                  </Button>
+                )
               }
             />
           ) : rows.length === 0 ? (

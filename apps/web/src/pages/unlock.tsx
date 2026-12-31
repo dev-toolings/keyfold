@@ -66,11 +66,12 @@ export function UnlockPage() {
   const contentRef = useRef<HTMLDivElement>(null);
   const done = () => navigate(target, { replace: true });
 
+  const [serverLogin, setServerLogin] = useState(false);
   const refreshStatus = useCallback(async () => {
     setRefreshing(true);
     setError("");
     try {
-      const next = await vault.unlockStatus();
+      const next = await vault.unlockStatus(serverLogin);
       setStatus(next);
       return next;
     } catch (err) {
@@ -80,7 +81,7 @@ export function UnlockPage() {
     } finally {
       setRefreshing(false);
     }
-  }, []);
+  }, [serverLogin]);
   useEffect(() => {
     void refreshStatus();
     const update = () => void refreshStatus();
@@ -174,6 +175,7 @@ export function UnlockPage() {
             <PasswordForm
               key={String(status.offline)}
               offline={status.offline}
+              onServerLogin={() => setServerLogin(true)}
               first={first}
               totp={status.totp}
               emailLogin={emailSetup}
@@ -196,6 +198,11 @@ export function UnlockPage() {
                 <h1 tabIndex={-1}>{t.unlock.unavailable}</h1>
               </header>
               <p className="text-sm leading-relaxed text-destructive">{error}</p>
+              {serverLogin && (
+                <Button variant="outline" type="button" onClick={() => setServerLogin(false)}>
+                  {t.offline.useLocal}
+                </Button>
+              )}
               <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={refreshStatus}>
                 {t.common.retry}
               </Button>
@@ -490,6 +497,7 @@ function ServerAccessGuide({
 
 function PasswordForm({
   offline,
+  onServerLogin,
   first,
   totp,
   emailLogin,
@@ -504,6 +512,7 @@ function PasswordForm({
   refreshStatus,
 }: {
   offline: boolean;
+  onServerLogin: () => void;
   first: boolean;
   totp: boolean;
   /** The server knows the owner's email: the login asks it, like a classic login. */
@@ -616,6 +625,9 @@ function PasswordForm({
         </p>
       </header>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
+        {vault.installed && !offline && !showTotpCode && (
+          <p className="text-sm text-muted-foreground">{t.offline.installed}</p>
+        )}
         {showInstallToken && (
           <div className="flex flex-col gap-2">
             <Label htmlFor="install-token" isRequired>
@@ -730,6 +742,11 @@ function PasswordForm({
                 : t.unlock.form.unlock}
           {!busy && <ArrowRight aria-hidden="true" />}
         </Button>
+        {offline && (
+          <Button type="button" variant="ghost" size="sm" disabled={busy || refreshing} onClick={onServerLogin}>
+            {t.offline.serverLogin}
+          </Button>
+        )}
         {showTotpCode && (
           <Button
             type="button"

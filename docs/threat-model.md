@@ -373,8 +373,8 @@ in the UI, or web files changed on the server.
 
 It can:
 
-- Decrypt the identity while the browser is unlocked. By default the web UI keeps the
-  decrypted identity for 7 days in IndexedDB, encrypted with an AES-GCM key
+- Decrypt the identity while the browser is unlocked. A browser tab without offline
+  access keeps the decrypted identity for 7 days in IndexedDB, encrypted with an AES-GCM key
   the browser made non extractable. The script cannot export that key, but it
   can use it.
 - Read every item with that identity, and send requests with the session
@@ -398,11 +398,12 @@ Limits:
 
 - The policy allows inline styles.
 - The browser profile holds no identity in clear, but other tabs and later
-  browser runs stay unlocked for the 7 days by default.
-- Offline access removes the auto-unlock key. A script can still copy the
+  browser runs can stay unlocked for 7 days without offline access.
+- The installed app stores an encrypted copy automatically. Offline access
+  removes the auto-unlock key. A script can still copy the
   password-wrapped identity, encrypted records and pending edits from
   IndexedDB. A local attacker can try passwords without a TOTP code. The
-  offline time limit is enforced by the app and depends on the device clock.
+  default copy has no time limit. Optional time limits depend on the device clock.
   Remote revocation cannot reach a disconnected device or erase a stolen copy.
   Browser storage eviction can destroy changes that have yet to sync.
 

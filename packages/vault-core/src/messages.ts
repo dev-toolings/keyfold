@@ -8,6 +8,7 @@ const fr = {
   nameTaken:
     "Un élément portant ce nom a été ajouté ou renommé ailleurs entre-temps : rechargez la page et recommencez.",
   sessionExpired: "session expirée",
+  offlineReadOnly: "Le coffre est en lecture seule hors ligne.",
   offlineExpired: "Accès hors ligne expiré. Reconnectez-vous au serveur pour le renouveler.",
   pendingChanges: "Synchronisez les modifications locales avant de continuer.",
   passwordChangedOfflineSuspended:
@@ -56,6 +57,7 @@ type Messages = typeof fr;
 const en: Messages = {
   nameTaken: "An item with this name was added or renamed elsewhere in the meantime: reload the page and try again.",
   sessionExpired: "session expired",
+  offlineReadOnly: "The vault is read-only while offline.",
   offlineExpired: "Offline access expired. Reconnect to the server to renew it.",
   pendingChanges: "Sync local changes before continuing.",
   passwordChangedOfflineSuspended: "Password changed on the server. Reload the vault online to restore offline access.",

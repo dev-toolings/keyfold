@@ -26,14 +26,9 @@ self.addEventListener("fetch", (event) => {
   // Every page is the same index.html, stored under "/".
   const path = request.mode === "navigate" ? "/" : pathname;
   if (!SHELL.includes(path)) return;
-  const cached = () => caches.open(VERSION).then((cache) => cache.match(path));
-  event.respondWith(
-    // Names under /assets/ carry a content hash. The rest asks the server
-    // first, so an update shows on the next load.
-    path.startsWith("/assets/")
-      ? cached().then((response) => response ?? fetch(request))
-      : fetch(request).catch(async () => (await cached()) ?? Response.error()),
-  );
+  // A phone can have mobile data while the self-hosted server is unreachable.
+  // Never wait for a network timeout to boot the installed shell.
+  event.respondWith(caches.open(VERSION).then(async (cache) => (await cache.match(path)) ?? fetch(request)));
 });
 
 self.addEventListener("message", (event) => {

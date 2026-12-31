@@ -85,7 +85,7 @@ export function AppShell() {
   const t = useT();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const { entries, projects: projectEntries, createProject, loading, oldFormat, unreadable, lock } = useVault();
+  const { entries, projects: projectEntries, createProject, loading, oldFormat, unreadable, lock, device } = useVault();
   const { projects, unassigned } = useMemo(
     () => groupVaultProjects(entries, projectEntries),
     [entries, projectEntries],
@@ -287,6 +287,7 @@ export function AppShell() {
               <ProjectDialog
                 trigger={
                   <SidebarGroupAction
+                    disabled={device.offline}
                     aria-label={t.common.createProject}
                     title={t.common.createProject}
                     className="right-2 cursor-pointer after:-inset-3"
@@ -465,8 +466,8 @@ export function AppShell() {
           <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{page.title}</h1>
           <ThemeToggle />
           <Button variant="outline" size="sm" onClick={lock}>
-            <LogOut aria-hidden="true" />
-            {t.shell.signOut}
+            {device.hours === undefined ? <LogOut aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}
+            {device.hours === undefined ? t.shell.signOut : t.offline.lock}
           </Button>
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6">

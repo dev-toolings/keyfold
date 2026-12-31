@@ -84,19 +84,22 @@ password.
 - The CLI agent receives the identity through a pipe, never argv or env, and
   serves it on a `0600` socket in a `0700` directory. It exits after its TTL or
   on `kf lock`.
-- The web UI never sees its session token. By default it keeps the decrypted identity
+- The web UI never sees its session token. A regular browser tab without
+  offline access keeps the decrypted identity
   for 7 days in IndexedDB, encrypted with an AES-GCM key the browser made non
   extractable, so other tabs and later browser runs stay unlocked. Locking the
   vault, a session-expired response or the end of the 7 days deletes both.
   The browser profile holds no identity in clear, but a script running on the
   vault origin can still use the key to decrypt it.
-- Enabling offline access replaces that automatic unlock key with the
-  password-wrapped identity, encrypted items and a queue of encrypted edits.
-  IndexedDB also holds item IDs, ETags, the public recipient and expiry
-  metadata. Locking retains that copy. A rejected session suspends offline
-  unlock until online authentication. The app checks expiry against the
-  device clock. Someone who obtains the stored data can still try passwords
-  offline, even after expiry. Only enable this on a trusted device.
+- The installed PWA automatically retains the password-wrapped identity and
+  encrypted records after synchronization. This removes the automatic unlock
+  key. A browser tab can opt in. IndexedDB also holds item IDs, ETags, the
+  public recipient, expiry metadata and any previously queued ciphertext.
+  Locking clears the decrypted identity in memory and keeps the encrypted
+  copy and server cookie. Logging out removes the copy and attempts to revoke
+  the cookie. A rejected session suspends local unlock until online login.
+  The default local copy has no time limit. A stolen copy allows password
+  guessing even if a time limit was set. Install only on a trusted device.
 
 ## Rebuilding a release binary
 

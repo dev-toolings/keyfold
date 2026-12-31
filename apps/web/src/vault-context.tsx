@@ -153,14 +153,17 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     [navigate, location],
   );
 
-  // Each listing also rewrites the catalogs of the deposit keys, so an agent
-  // lists the names as they are now. A failure there leaves the vault usable.
-  const reload = useCallback(async () => {
-    const listing = await vault.listItems();
+  const display = useCallback((listing: vault.Listing) => {
     setEntries(listing.entries);
     setProjects(listing.projects);
     setUnreadable(listing.unreadable);
     setNow(new Date());
+  }, []);
+
+  // Publish only a synchronized inventory to the deposit keys.
+  const reload = useCallback(async () => {
+    const listing = await vault.listItems();
+    display(listing);
     if (vault.offlineState().offline) return listing;
     try {
       await vault.refreshCatalogs(listing.entries);
@@ -169,7 +172,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       setError(t().vaultErrors.catalogNotUpdated(errorMessage(e)));
     }
     return listing;
-  }, []);
+  }, [display]);
 
   // Deposits of agents enter the vault when it opens, then each deposit key gets
   // the item names it may list. A vault with an unreadable item is left alone:
@@ -195,7 +198,14 @@ export function VaultProvider({ children }: { children: ReactNode }) {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: load once on mount
   useEffect(() => {
-    run(async () => settleDeposits(await reload())).finally(() => setLoading(false));
+    run(async () => {
+      // Render local records before the first request to the self-hosted server.
+      if (vault.offlineState().offline) {
+        display(await vault.localListing());
+        setLoading(false);
+      }
+      await settleDeposits(await reload());
+    }).finally(() => setLoading(false));
   }, []);
 
   const synchronize = useCallback(async () => {
@@ -203,24 +213,25 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   }, [run, reload]);
 
   useEffect(() => {
-    if (!device.hours) return;
+    if (device.hours === undefined) return;
     const refresh = () => {
       if (!vault.isUnlocked()) return;
-      if (device.offline && Date.now() >= device.expires) {
+      if (device.offline && device.expires > 0 && Date.now() >= device.expires) {
         void vault.lock();
         navigate("/personal/unlock", { replace: true, state: { from: location } });
       } else void synchronize();
     };
     const resume = () => {
-      if (document.visibilityState === "visible" && (device.offline || Date.now() >= device.expires)) refresh();
+      if (document.visibilityState === "visible") refresh();
     };
     const expiry = device.expires ? window.setTimeout(refresh, Math.max(0, device.expires - Date.now())) : undefined;
     // The browser may stay online while the vault server alone is unreachable.
-    const retry = device.offline
-      ? window.setInterval(() => {
-          if (navigator.onLine && document.visibilityState === "visible") refresh();
-        }, 30000)
-      : undefined;
+    const retry = window.setInterval(
+      () => {
+        if (navigator.onLine && document.visibilityState === "visible") refresh();
+      },
+      device.offline ? 30000 : 5 * 60000,
+    );
     window.addEventListener("online", refresh);
     window.addEventListener("offline", refresh);
     document.addEventListener("visibilitychange", resume);
@@ -240,9 +251,10 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   // such an item since this page loaded, and a listing that fails proves
   // nothing. The entries on screen are left alone, with their ETags: a write
   // over an item changed elsewhere must still be refused as a conflict.
-  const writable = useCallback(async (allowOffline = false) => {
+  const writable = useCallback(async () => {
+    if (vault.offlineState().offline) throw new Error(t().offline.onlineOnly);
     const listing = await vault.listItems();
-    if (!allowOffline && vault.offlineState().offline) throw new Error(t().offline.onlineOnly);
+    if (vault.offlineState().offline) throw new Error(t().offline.onlineOnly);
     setUnreadable(listing.unreadable);
     if (listing.unreadable.length > 0) {
       throw new Error(t().vaultErrors.readOnly);
@@ -253,7 +265,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const save = useCallback(
     (id: string | null, draft: Draft, state?: ItemSaveState) =>
       run(async () => {
-        const { entries: fresh } = await writable(true);
+        const { entries: fresh } = await writable();
         const pageEntries = state?.entries ?? entries;
         const pending = state?.pending;
         let attempt = pending;
@@ -283,12 +295,6 @@ export function VaultProvider({ children }: { children: ReactNode }) {
           attempt = { edited, target, item, write: await vault.prepareItemSave(target, item) };
         }
         const { edited, target, item, write } = attempt;
-        if (
-          vault.offlineState().offline &&
-          ((edited && edited.id !== target?.id) ||
-            JSON.stringify(item.attachments ?? []) !== JSON.stringify(target?.item.attachments ?? []))
-        )
-          throw new Error(t().offline.onlineOnly);
         const saved = write.id;
         if (!pending || !confirmsWrite(fresh, write)) {
           if (pending) {

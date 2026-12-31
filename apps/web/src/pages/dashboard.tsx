@@ -84,24 +84,28 @@ export function DashboardPage() {
 
 function PageHeader() {
   const t = useT();
+  const { device } = useVault();
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 className="text-xl font-semibold tracking-tight">{t.pages.dashboard.title}</h2>
         <p className="text-sm text-muted-foreground">{t.dashboard.subtitle}</p>
       </div>
-      <Button size="sm" asChild>
-        <Link to="/personal/vault/new">
-          <Plus />
-          {t.common.newItem}
-        </Link>
-      </Button>
+      {!device.offline && (
+        <Button size="sm" asChild>
+          <Link to="/personal/vault/new">
+            <Plus />
+            {t.common.newItem}
+          </Link>
+        </Button>
+      )}
     </div>
   );
 }
 
 function EmptyVault() {
   const t = useT();
+  const { device } = useVault();
   return (
     <Frame>
       <FramePanel className="flex flex-col items-center gap-3 py-16 text-center">
@@ -112,12 +116,14 @@ function EmptyVault() {
           <p className="font-medium">{t.common.emptyVault}</p>
           <p className="text-sm text-muted-foreground">{t.dashboard.emptyText}</p>
         </div>
-        <Button size="sm" asChild>
-          <Link to="/personal/vault/new">
-            <Plus />
-            {t.common.addItem}
-          </Link>
-        </Button>
+        {!device.offline && (
+          <Button size="sm" asChild>
+            <Link to="/personal/vault/new">
+              <Plus />
+              {t.common.addItem}
+            </Link>
+          </Button>
+        )}
       </FramePanel>
     </Frame>
   );

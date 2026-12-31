@@ -216,7 +216,7 @@ function ItemHeader({
 
 function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => void; onDeleted: () => void }) {
   const t = useT();
-  const { entries, flags, now, remove, save, download, error } = useVault();
+  const { entries, flags, now, remove, save, download, error, device } = useVault();
   const { item } = entry;
   const classification = CLASSIFICATION_FIELDS.flatMap((field) => {
     const values = classificationValues(item, field);
@@ -353,6 +353,7 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
                   <Button
                     variant="ghost"
                     size="icon-sm"
+                    disabled={device.offline}
                     onClick={() => download(a)}
                     aria-label={t.item.download(a.name)}
                   >
@@ -382,6 +383,7 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
                   <Button
                     variant="ghost"
                     size="sm"
+                    disabled={device.offline}
                     onClick={() => save(entry.id, { ...toDraft(item), value: h.value })}
                   >
                     <RotateCcw />
@@ -407,7 +409,7 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
       <DialogFooter className="shrink-0 flex-row justify-between rounded-none sm:justify-between sm:rounded-b-xl">
         <AlertDialog>
           <AlertDialogTrigger asChild>
-            <Button variant="destructive" size="sm">
+            <Button variant="destructive" size="sm" disabled={device.offline}>
               <Trash />
               {t.common.delete}
             </Button>
@@ -430,7 +432,7 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
-        <Button size="sm" onClick={onEdit}>
+        <Button size="sm" disabled={device.offline} onClick={onEdit}>
           <Pencil />
           {t.item.edit}
         </Button>
@@ -545,7 +547,7 @@ function ItemForm({
   onCancel: () => void;
 }) {
   const t = useT();
-  const { entries, projects: projectEntries, save, createProject, attach, error } = useVault();
+  const { entries, projects: projectEntries, save, createProject, attach, error, device } = useVault();
   const [initialDraft] = useState<Draft>(() => ({
     ...toDraft(entry?.item),
     project: entry?.item.project ?? initialProject,
@@ -693,9 +695,14 @@ function ItemForm({
   return (
     <form noValidate onSubmit={submit} className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
       <ItemHeader title={entry ? t.item.editTitle : t.common.newItem} description={t.item.formText} item={draft} />
+      {device.offline && (
+        <p role="status" className="text-sm">
+          {t.offline.disconnected}
+        </p>
+      )}
       <fieldset
         className="-m-1 min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-py-1 p-1"
-        disabled={busy || saveUnconfirmed}
+        disabled={device.offline || busy || saveUnconfirmed}
       >
         <div className="grid gap-5 sm:grid-cols-2 sm:gap-6">
           <section className="flex min-w-0 flex-col gap-4" aria-label={t.item.content}>
@@ -1108,7 +1115,7 @@ function ItemForm({
           variant="ghost"
           size="sm"
           aria-pressed={draft.favorite}
-          disabled={busy || saveUnconfirmed}
+          disabled={device.offline || busy || saveUnconfirmed}
           className="pointer-coarse:min-h-11 aria-pressed:[&_svg]:fill-current aria-pressed:[&_svg]:text-amber-500"
           onClick={() => set({ favorite: !draft.favorite })}
         >
@@ -1133,7 +1140,7 @@ function ItemForm({
             type="submit"
             size="sm"
             className="pointer-coarse:min-h-11"
-            disabled={busy || uploading || (!saveUnconfirmed && crossProjectClash)}
+            disabled={device.offline || busy || uploading || (!saveUnconfirmed && crossProjectClash)}
           >
             {busy && <LoaderCircle className="animate-spin" />}
             {saveUnconfirmed ? t.item.checkAndRetry : t.item.save}
