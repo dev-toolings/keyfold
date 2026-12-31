@@ -5,6 +5,39 @@ against a local profile, resolves the vault reference and returns only the
 configured fields or an operation status. No remote Keyfold server change is
 needed. The owner process and any programs it invokes must be trusted.
 
+## Let agents work without you
+
+On Linux with systemd 256 or later, the owner can allow chosen vault items
+once, in a trusted terminal:
+
+```sh
+kf agent grant "panel prod" github.token
+```
+
+The command always asks for the master password (and the TOTP code if
+enabled), even when the vault is already unlocked. An agent with a terminal
+cannot extend its own access. From then on, any agent of this user account
+runs commands with these items, without `kf unlock`, also after a restart:
+
+```sh
+kf agent grants
+kf agent exec -env "PASSWORD=kf://panel prod/value" -env "CODE=kf://panel prod/totp" -- ./login.sh
+```
+
+`exec` accepts only granted items and returns the exit code of the command.
+It replaces the values in the output by `[keyfold]`, so they do not end up in
+a transcript by accident. Remove an access with `kf agent ungrant ITEM`.
+`kf lock` does not remove it. After you change an item in the vault, grant it
+again: a grant is a copy of the item, without its former values.
+
+**What this does not protect.** A grant trusts every program of your user
+account. A command chosen by an agent can send the value elsewhere or encode
+it in a way the masking does not know. An agent misled by a web page or an
+issue can do it too. Grant the items your agents need, never the whole vault,
+and prefer credentials you can revoke. The copy is encrypted for this user on
+this machine: a backup or another machine cannot read it. For an agent you do
+not trust with a value, use a restricted session below.
+
 ## Connect a local project
 
 With an existing vault, configure `KEYFOLD_SERVER` once for the CLI and

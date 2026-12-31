@@ -52,6 +52,12 @@ func FolderSocket(server string) (string, error) {
 	return SiblingPath(server, "p"+id[:20]), nil
 }
 
+// GrantDir holds the standing grants of this user, sealed for this machine.
+func GrantDir(create bool) (string, error) {
+	path, err := privateConfigPath("grants", "x", create)
+	return filepath.Dir(path), err
+}
+
 func privateConfigPath(area, id string, create bool) (string, error) {
 	config, err := os.UserConfigDir()
 	if err != nil {

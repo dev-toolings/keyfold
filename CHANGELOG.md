@@ -6,6 +6,11 @@ This changelog follows Keep a Changelog and uses Semantic Versioning.
 
 ### Added
 
+- `kf agent grant ITEM...` lets the agents of this user account use chosen
+  items without `kf unlock`, also after a restart. The owner confirms once with
+  the master password. Agents run `kf agent exec -env VAR=kf://item/field -- cmd`,
+  which masks the values in the output. `kf agent grants` lists them and
+  `kf agent ungrant ITEM` removes one. Linux with systemd 256 or later.
 - The web UI installs as an app (PWA) and opens without a network. The browser
   keeps the UI files only, never vault data: the vault still needs its server.
 - The installed app shows an Update button when a new version is ready, and
