@@ -194,3 +194,31 @@ test("a v1 item is read upgraded, and never written", async () => {
   expect(item.kind).toBe("login");
   await expect(encryptItem({ ...v1, v: 1, kind: "login" }, recipient)).rejects.toThrow();
 });
+
+test("Go opens cards, archived and reprompted items written by TypeScript as v6", async () => {
+  const id = await generateX25519Identity();
+  const recipient = await identityToRecipient(id);
+  const identity = toBase64(await wrapIdentity(id, password, 10));
+  for (const changes of [
+    { kind: "card" as const, fields: [{ name: "number", value: "00000000", hidden: true }] },
+    { archived: true },
+    { reprompt: true },
+  ]) {
+    const item: Item = {
+      v: 2,
+      name: "synthetic",
+      kind: "login",
+      value: "",
+      note: "",
+      created_at: "",
+      updated_at: "",
+      ...changes,
+    };
+    const ciphertext = await encryptItem(item, recipient);
+    expect(
+      JSON.parse(goInterop("decrypt", JSON.stringify({ identity, recipient, item: toBase64(ciphertext) }))),
+    ).toEqual({ ...item, v: 6 });
+    const plain = await decryptItem(ciphertext, id);
+    expect(isItem(plain)).toBe(true);
+  }
+}, 60000);

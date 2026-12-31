@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { generatePassphrase, generatePassword, MAX_HISTORY, totpCode, withValue } from "./generate";
+import { generatePassphrase, generatePassword, generateUsername, MAX_HISTORY, totpCode, withValue } from "./generate";
 import { pwnedCount } from "./hibp";
 import type { Item } from "./item";
 import { noTotpEntries, strengthBits, weakEntries } from "./stats";
@@ -61,4 +61,22 @@ test("strength and missing TOTP", () => {
   ];
   expect(weakEntries(entries).map((e) => e.id)).toEqual(["weak"]);
   expect(noTotpEntries(entries).map((e) => e.id)).toEqual(["site"]);
+});
+
+test("random usernames and plus addresses enforce bounds and preserve the base", () => {
+  expect(generateUsername(8)).toMatch(/^[a-z][a-z0-9]{7}$/);
+  expect(generateUsername(32)).toHaveLength(32);
+  expect(generateUsername(12, "a.b@example.test")).toMatch(/^a\.b\+[a-z0-9]{12}@example\.test$/);
+  for (const length of [7, 33, 12.5, NaN]) expect(() => generateUsername(length)).toThrow();
+  for (const base of [
+    "invalid",
+    "@host.test",
+    "a+tag@example.test",
+    "a@b@c.test",
+    "a\n@example.test",
+    "a@-example.test",
+    "a..b@example.test",
+    `${"a".repeat(60)}@example.test`,
+  ])
+    expect(() => generateUsername(8, base)).toThrow();
 });

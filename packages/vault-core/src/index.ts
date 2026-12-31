@@ -1,3 +1,4 @@
+export * from "./chrome";
 export * from "./client";
 export * from "./crypto";
 export * from "./generate";
@@ -6,3 +7,4 @@ export * from "./item";
 export { type Locale, setLocale } from "./messages";
 export * from "./offline";
 export * from "./stats";
+export * from "./trash";

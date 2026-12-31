@@ -4,7 +4,7 @@ import { ConflictError, LockedError, NetworkError, type StoredItem } from "./cli
 import { encryptItem, toBase64, wrapIdentity } from "./crypto";
 import { totpCode } from "./generate";
 import type { Entry, Item } from "./item";
-import { type OfflineCopy, type OfflineStore, OfflineVaultClient } from "./offline";
+import { copyStatus, type OfflineCopy, type OfflineStore, OfflineVaultClient } from "./offline";
 
 const password = "fixture-only-password";
 const item: Item = {
@@ -118,6 +118,7 @@ test("expiry blocks both a new unlock and an already open offline vault", async 
   await enroll();
   const copy = (await store.read()) as OfflineCopy;
   await store.write({ ...copy, expires: Date.now() - 1 });
+  expect(await reopen().localAccess()).toBe("expired");
   await expect(reopen().unlockOffline(password)).rejects.toBeInstanceOf(LockedError);
   await expect(client.listItems()).rejects.toBeInstanceOf(LockedError);
   expect(client.isUnlocked()).toBe(false);
@@ -309,4 +310,44 @@ test("replacing the wrapped identity changes the password required on this devic
   await expect(device.unlockOffline(password)).rejects.toThrow("Wrong password");
   await device.unlockOffline(next);
   expect(device.isUnlocked()).toBe(true);
+});
+
+test("only complete committed refreshes advance freshness, including an empty vault", async () => {
+  const { client, server, store, original, reopen } = await fixture(true);
+  const clock = spyOn(Date, "now").mockReturnValue(10000);
+  try {
+    expect(copyStatus(client.offlineState())).toBe("missing");
+    server.items = [];
+    await client.listItems();
+    expect(client.offlineState().count).toBe(0);
+    expect(client.offlineState().syncedAt).toBe(10000);
+    expect(copyStatus(client.offlineState())).toBe("ready");
+    expect(copyStatus(client.offlineState(), 10000 + 86400000)).toBe("stale");
+    expect(copyStatus({ ...client.offlineState(), expires: 9999 })).toBe("expired");
+    clock.mockReturnValue(20000);
+    server.items = [{ ...original, ciphertext: "invalid" }];
+    await client.listItems();
+    expect(copyStatus(client.offlineState())).toBe("partial");
+    expect((await store.read())?.syncedAt).toBe(10000);
+    server.items = [original];
+    await client.listItems();
+    const next = reopen();
+    server.online = false;
+    await next.unlockOffline(password);
+    await next.localListing();
+    expect(next.offlineState().count).toBe(1);
+    clock.mockReturnValue(30000);
+    await next.listItems();
+    expect(next.offlineState().syncedAt).toBe(20000);
+    server.online = true;
+    store.write = async () => {
+      throw new Error("quota");
+    };
+    await expect(next.listItems()).rejects.toThrow("quota");
+    expect(copyStatus(next.offlineState())).toBe("storageError");
+    expect(next.offlineState().syncedAt).toBe(20000);
+    expect((await store.read())?.syncedAt).toBe(20000);
+  } finally {
+    clock.mockRestore();
+  }
 });

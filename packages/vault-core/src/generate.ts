@@ -81,3 +81,26 @@ export async function totpCode(spec: string, now = Date.now()): Promise<TotpCode
   const code = String(bin % 10 ** digits).padStart(digits, "0");
   return { code, remaining: period - (Math.floor(now / 1000) % period), period };
 }
+
+/** Generate locally. Accept only simple, untagged mailbox addresses for plus addressing. */
+export function generateUsername(length = 12, base?: string): string {
+  if (!Number.isInteger(length) || length < 8 || length > 32) throw new RangeError("Invalid username length");
+  const letters = "abcdefghijklmnopqrstuvwxyz",
+    alphabet = `${letters}0123456789`;
+  const name =
+    letters[pick(letters.length)] + Array.from({ length: length - 1 }, () => alphabet[pick(alphabet.length)]).join("");
+  if (base === undefined) return name;
+  const [local, host, ...extra] = base.split("@");
+  if (
+    !local ||
+    !host ||
+    extra.length ||
+    local.length + 1 + length > 64 ||
+    base.length + 1 + length > 254 ||
+    !local.split(".").every((part) => /^[a-z0-9_-]+$/i.test(part)) ||
+    !host.includes(".") ||
+    !host.split(".").every((part) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(part))
+  )
+    throw Error("Invalid base email");
+  return `${local}+${name}@${host}`;
+}

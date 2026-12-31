@@ -49,6 +49,9 @@ const (
 // A v3 client would silently drop the environment when saving an item.
 const environmentItemVersion = 5
 
+// Earlier clients cannot preserve archive and reprompt flags or handle cards.
+const extendedItemVersion = 6
+
 // Item is the plaintext of one items/<id>.age file. Value is the main secret:
 // the password of a login, the token, the note text is in Note.
 type Item struct {
@@ -66,6 +69,8 @@ type Item struct {
 	History     []Revision `json:"history,omitempty"`
 	Passkeys    []Passkey  `json:"passkeys,omitempty"`
 	SSHKey      *SSHKey    `json:"ssh_key,omitempty"`
+	Archived    bool       `json:"archived,omitempty"`
+	Reprompt    bool       `json:"reprompt,omitempty"`
 	Favorite    bool       `json:"favorite,omitempty"`
 	Folder      string     `json:"folder,omitempty"`
 	Project     string     `json:"project,omitempty"`
@@ -119,7 +124,7 @@ type SSHKey struct {
 }
 
 // Kinds lists the item kinds of the current format.
-var Kinds = []string{"login", "token", "note", "identity", "ssh-key", "ssh-passphrase"}
+var Kinds = []string{"login", "token", "note", "identity", "card", "ssh-key", "ssh-passphrase"}
 
 // Environments lists the optional environments an item can carry.
 var Environments = []string{"prod", "preprod", "local"}
@@ -163,13 +168,13 @@ func Check(it Item) error {
 			it.CreatedAt == "" || it.UpdatedAt == "" ||
 			it.Value != "" || it.Note != "" || it.Username != "" || len(it.URLs) > 0 || it.TOTP != "" ||
 			len(it.Fields) > 0 || len(it.Attachments) > 0 || len(it.History) > 0 || len(it.Passkeys) > 0 ||
-			it.SSHKey != nil || it.Favorite || it.Folder != "" || it.Project != "" || it.Environment != "" {
+			it.SSHKey != nil || it.Archived || it.Reprompt || it.Favorite || it.Folder != "" || it.Project != "" || it.Environment != "" {
 			return fmt.Errorf("invalid project record")
 		}
 		return nil
 	}
-	if it.V != ItemVersion && it.V != classifiedItemVersion && it.V != environmentItemVersion {
-		return fmt.Errorf("item %q is format v%d, want v%d, v%d or v%d", it.Name, it.V, ItemVersion, classifiedItemVersion, environmentItemVersion)
+	if it.V != ItemVersion && it.V != classifiedItemVersion && it.V != environmentItemVersion && it.V != extendedItemVersion {
+		return fmt.Errorf("item %q is format v%d, want v%d, v%d, v%d or v%d", it.Name, it.V, ItemVersion, classifiedItemVersion, environmentItemVersion, extendedItemVersion)
 	}
 	if !slices.Contains(Kinds, it.Kind) {
 		return fmt.Errorf("unknown kind %q", it.Kind)
@@ -303,7 +308,9 @@ func EncryptItem(it Item, r age.Recipient) ([]byte, error) {
 	}
 	if it.Kind != ProjectKind {
 		it.V = ItemVersion
-		if it.Environment != "" {
+		if it.Archived || it.Reprompt || it.Kind == "card" {
+			it.V = extendedItemVersion
+		} else if it.Environment != "" {
 			it.V = environmentItemVersion
 		} else if it.Project != "" || it.Specialty != "" || len(it.Languages) > 0 || len(it.Tags) > 0 {
 			it.V = classifiedItemVersion
@@ -331,10 +338,10 @@ func DecodeItem(plain []byte) (Item, error) {
 	if err := json.Unmarshal(plain, &it); err != nil {
 		return it, fmt.Errorf("item is not valid JSON")
 	}
-	if it.V > environmentItemVersion {
-		return it, fmt.Errorf("item is format v%d, newer than this program (v%d)", it.V, environmentItemVersion)
+	if it.V > extendedItemVersion {
+		return it, fmt.Errorf("item is format v%d, newer than this program (v%d)", it.V, extendedItemVersion)
 	}
-	if it.V == environmentItemVersion {
+	if it.V >= environmentItemVersion {
 		// Decoding into Item loses the distinction between a missing or null
 		// string and an empty string, which is valid for these fields.
 		var fields map[string]json.RawMessage

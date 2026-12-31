@@ -95,6 +95,7 @@ test("countByKind includes kinds with no items", () => {
     token: 0,
     note: 1,
     identity: 0,
+    card: 0,
     "ssh-key": 0,
     "ssh-passphrase": 0,
   });
@@ -183,4 +184,16 @@ test("same health rules as Go (internal/vault/testdata/health.json)", async () =
     weak: names("weak"),
     no_totp: names("no2fa"),
   }).toEqual(c.want);
+});
+
+test("missing second factors exclude archived records, passkeys and declared alternate factors", () => {
+  const base = { urls: ["https://example.test"] };
+  const entries = [
+    entry("archived", { ...base, archived: true }),
+    entry("hardware", { ...base, fields: [{ name: "keyfold:alternate-factor", value: "yes" }] }),
+    entry("missing", base),
+    entry("passkey", { ...base, passkeys: [{}] as Item["passkeys"] }),
+    entry("totp", { ...base, totp: "fixture" }),
+  ];
+  expect([...flaggedIds(entries, now).no2fa]).toEqual(["missing"]);
 });

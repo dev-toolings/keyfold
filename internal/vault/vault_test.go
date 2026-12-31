@@ -211,3 +211,22 @@ func TestOldFormatIsUpgradedNeverWritten(t *testing.T) {
 		t.Fatalf("upgraded item refused: %v", err)
 	}
 }
+
+func TestExtendedItemsRequireNewReader(t *testing.T) {
+	id, err := GenerateIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range []Item{{Kind: "card"}, {Kind: "login", Archived: true}, {Kind: "login", Reprompt: true}} {
+		item.Name = "fixture"
+		item.V = ItemVersion
+		encrypted, err := EncryptItem(item, id.Recipient())
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := DecryptItem(encrypted, id)
+		if err != nil || got.V != 6 || got.Kind != item.Kind || got.Archived != item.Archived || got.Reprompt != item.Reprompt {
+			t.Fatal("extended format not preserved", err)
+		}
+	}
+}

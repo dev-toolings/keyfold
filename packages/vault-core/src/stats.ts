@@ -34,7 +34,7 @@ export function ageDays(iso: string, now: Date): number {
 /** Entries not modified for more than STALE_DAYS, oldest first. */
 export function staleEntries(entries: Entry[], now: Date): Entry[] {
   return entries
-    .filter((e) => ageDays(e.item.updated_at, now) > STALE_DAYS)
+    .filter((e) => !e.item.archived && ageDays(e.item.updated_at, now) > STALE_DAYS)
     .sort((a, b) => a.item.updated_at.localeCompare(b.item.updated_at));
 }
 
@@ -42,7 +42,7 @@ export function staleEntries(entries: Entry[], now: Date): Entry[] {
 export function reusedGroups(entries: Entry[]): Entry[][] {
   const byValue = new Map<string, Entry[]>();
   for (const e of entries) {
-    if (!SECRET_KINDS.includes(e.item.kind) || e.item.value === "") continue;
+    if (e.item.archived || !SECRET_KINDS.includes(e.item.kind) || e.item.value === "") continue;
     const group = byValue.get(e.item.value);
     if (group) group.push(e);
     else byValue.set(e.item.value, [e]);
@@ -52,7 +52,7 @@ export function reusedGroups(entries: Entry[]): Entry[][] {
 
 /** Passwords and SSH passphrases. A login without one (an imported bookmark) is not counted. */
 export function passwordEntries(entries: Entry[]): Entry[] {
-  return entries.filter((e) => PASSWORD_KINDS.includes(e.item.kind) && e.item.value !== "");
+  return entries.filter((e) => !e.item.archived && PASSWORD_KINDS.includes(e.item.kind) && e.item.value !== "");
 }
 
 /** Passwords and SSH passphrases with fewer than SHORT_LENGTH characters. */
@@ -84,7 +84,15 @@ export function weakEntries(entries: Entry[]): Entry[] {
 
 /** Logins for a website (with a URL) that hold no TOTP secret. */
 export function noTotpEntries(entries: Entry[]): Entry[] {
-  return entries.filter((e) => e.item.kind === "login" && (e.item.urls?.length ?? 0) > 0 && !e.item.totp);
+  return entries.filter(
+    (e) =>
+      !e.item.archived &&
+      e.item.kind === "login" &&
+      (e.item.urls?.length ?? 0) > 0 &&
+      !e.item.totp &&
+      !e.item.passkeys?.length &&
+      !e.item.fields?.some((f) => f.name === "keyfold:alternate-factor" && f.value === "yes"),
+  );
 }
 
 /** Entries modified within the last RECENT_DAYS days. */
