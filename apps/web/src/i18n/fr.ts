@@ -19,6 +19,19 @@ export const fr = {
   languages: { en: "English", fr: "Français" },
 
   offline: {
+    readiness: {
+      rejected: "Accès local suspendu. Reconnectez-vous au serveur pour déverrouiller le coffre.",
+      missing: "Aucune copie locale. Activez l’accès hors ligne avant de partir.",
+      storageError: "Stockage indisponible. Vérifiez l’espace libre et les autorisations du navigateur.",
+      unknown: "Dernière synchronisation inconnue. Synchronisez cet appareil.",
+      partial: "Copie incomplète. Vérifiez les éléments illisibles et relancez la synchronisation.",
+      expired: "Copie expirée. Reconnectez-vous au serveur.",
+      stale: "Copie disponible, mais sa date est ancienne ou incertaine. Synchronisez si possible.",
+      ready: "Copie disponible hors ligne.",
+    },
+    count: (n: number) => plural(n, "élément lisible", "éléments lisibles"),
+    lastSync: (date: string) => `Dernière synchronisation complète le ${date}.`,
+
     title: "Accès hors ligne",
     details:
       "Sur un appareil de confiance, la copie chiffrée permet de lire vos secrets et vos codes TOTP sans joindre le serveur. Le mot de passe principal suffit pour la déverrouiller.",
@@ -105,6 +118,7 @@ export const fr = {
     login: "Identifiant",
     token: "Jeton d'API",
     note: "Note",
+    card: "Carte bancaire",
     identity: "Identité",
     "ssh-key": "Clé SSH",
     "ssh-passphrase": "Phrase de passe SSH",
@@ -114,6 +128,7 @@ export const fr = {
     login: "Identifiants",
     token: "Jetons d'API",
     note: "Notes",
+    card: "Cartes bancaires",
     identity: "Identités",
     "ssh-key": "Clés SSH",
     "ssh-passphrase": "Phrases SSH",
@@ -124,6 +139,7 @@ export const fr = {
     login: "Mot de passe",
     token: "Jeton",
     note: "Contenu",
+    card: "Valeur",
     identity: "Valeur",
     "ssh-key": "Valeur",
     "ssh-passphrase": "Phrase de passe",
@@ -134,7 +150,7 @@ export const fr = {
     reused: "Réutilisé",
     short: "Court",
     weak: "Faible",
-    no2fa: "Sans 2FA",
+    no2fa: "TOTP non enregistré",
   } satisfies Record<Filter, string>,
 
   classification: {
@@ -151,6 +167,7 @@ export const fr = {
   } satisfies Record<Environment, string>,
 
   validation: {
+    recoveryCode: "Saisissez un code à six chiffres ou un code de récupération.",
     totpCode: "Saisissez le code à 6 chiffres.",
     ownerEmail: "Saisissez l'adresse email du propriétaire.",
     email: "Saisissez une adresse email valide.",
@@ -190,6 +207,7 @@ export const fr = {
     running: "Mise à jour…",
   },
   shell: {
+    breadcrumb: "Fil d’Ariane",
     itemTab: "Élément",
     personalVault: "Coffre personnel",
     searchVault: "Rechercher dans le coffre",
@@ -335,6 +353,23 @@ export const fr = {
   },
 
   settings: {
+    menu: {
+      back: "Retour au coffre",
+      navigation: "Rubriques des paramètres",
+      application: "Application",
+      general: "Général",
+      offline: "Accès hors ligne",
+      security: "Sécurité",
+      password: "Mot de passe",
+      authentication: "Authentification",
+      devices: "Appareils et sessions",
+      breaches: "Fuites de données",
+      vault: "Coffre",
+      import: "Importer",
+      trash: "Corbeille",
+      shares: "Liens de partage",
+      family: "Famille et organisation",
+    },
     currentRequired: "Saisissez le mot de passe actuel.",
     confirmNewRequired: "Confirmez le nouveau mot de passe.",
     newMismatch: "Les nouveaux mots de passe ne correspondent pas.",
@@ -401,6 +436,7 @@ export const fr = {
   },
 
   vault: {
+    archived: "Archives",
     moveProgress: (moved: number, total: number) => `${moved} sur ${total} déplacements ont été confirmés.`,
     renameProgress: (moved: number, total: number) => `${moved} sur ${total} éléments portent déjà le nouveau nom.`,
     projectRecordOldName: "La fiche du projet porte encore l’ancien nom.",
@@ -463,7 +499,7 @@ export const fr = {
     actions: "Actions",
     sortBy: (column: string) => `Trier par ${column}`,
     copyValue: "Copier la valeur",
-    copiedCleared: (seconds: number) => `Copié, effacé dans ${seconds} s`,
+    copiedCleared: "Copié",
   },
 
   item: {
@@ -492,14 +528,12 @@ export const fr = {
     created: "Créé le",
     modified: "Modifié le",
     deleteTitle: (name: string) => `Supprimer « ${name} » ?`,
-    deleteText: "L'élément et ses pièces jointes sont effacés du coffre. Cette action ne peut pas être annulée.",
+    deleteText: "L’élément et ses pièces jointes seront conservés dans la corbeille pendant 30 jours.",
     edit: "Modifier",
     hide: (label: string) => `Masquer : ${label}`,
     show: (label: string) => `Afficher : ${label}`,
     copy: (label: string) => `Copier : ${label}`,
-    /** clearSeconds: set for a secret, which leaves the clipboard after that delay. */
-    copied: (clearSeconds: number | null) =>
-      `Copié dans le presse-papiers${clearSeconds === null ? "" : `, effacé dans ${clearSeconds} s`}.`,
+    copied: "Copié dans le presse-papiers.",
     totpInvalid: "Le secret TOTP enregistré est invalide.",
     copyCode: "Copier le code",
     editTitle: "Modifier l'élément",
@@ -558,7 +592,7 @@ export const fr = {
     weak: "Mots de passe faibles",
     weakHelper: (bits: number, passwords: number) =>
       `Force estimée sous ${bits} bits, sur ${plural(passwords, "mot de passe ou phrase de passe", "mots de passe et phrases de passe")}`,
-    no2fa: "Sites sans double authentification",
+    no2fa: "Identifiants sans second facteur enregistré",
     no2faHelper: (sites: number) =>
       `Identifiants avec une adresse et sans secret TOTP, sur ${plural(sites, "site", "sites")}`,
     breaches: "Fuites connues",

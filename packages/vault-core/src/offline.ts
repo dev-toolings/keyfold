@@ -1,3 +1,4 @@
+import { identityToRecipient } from "age-encryption";
 import {
   ConflictError,
   decryptEntries,
@@ -23,6 +24,8 @@ export type OfflineCopy = {
   expires: number;
   items: StoredItem[];
   pending: Pending[];
+  syncedAt?: number;
+  partial?: boolean;
 };
 
 export type OfflineStore = {
@@ -36,11 +39,24 @@ export type OfflineState = {
   expires: number;
   offline: boolean;
   storageError?: boolean;
+  syncedAt?: number;
+  partial?: boolean;
+  count?: number;
   pending: number;
   conflicts: { id: string; etag: string; name: string }[];
 };
 
 const initial: OfflineState = { expires: 0, offline: false, pending: 0, conflicts: [] };
+
+export function copyStatus(state: OfflineState, now = Date.now()) {
+  if (state.storageError) return "storageError";
+  if (state.hours === undefined) return "missing";
+  if (state.expires && now >= state.expires) return "expired";
+  if (state.partial) return "partial";
+  if (!state.syncedAt) return "unknown";
+  if (now - state.syncedAt >= 86400000 || now < state.syncedAt) return "stale";
+  return "ready";
+}
 
 function localItems(copy: OfflineCopy) {
   const items = new Map(copy.items.map((row) => [row.id, row]));
@@ -68,8 +84,9 @@ export class OfflineVaultClient extends VaultClient {
   constructor(
     private readonly store: OfflineStore,
     private readonly installed = false,
+    baseURL = "",
   ) {
-    super();
+    super(baseURL);
   }
 
   readonly offlineState = () => this.state;
@@ -107,6 +124,20 @@ export class OfflineVaultClient extends VaultClient {
     return this.identity;
   }
 
+  /** Locked views get a reason, never an item count or a list of names. */
+  async localAccess(): Promise<"available" | "expired" | "storageError" | "missing" | "rejected"> {
+    try {
+      return await this.store.exclusive(async () => {
+        const copy = await this.store.read();
+        if (!copy) return "missing" as const;
+        if (!copy.wrapped) return "rejected" as const;
+        return available(copy) ? ("available" as const) : ("expired" as const);
+      });
+    } catch {
+      return "storageError";
+    }
+  }
+
   async offlineAvailable(): Promise<boolean> {
     return this.store.exclusive(async () => available(await this.store.read()));
   }
@@ -121,6 +152,11 @@ export class OfflineVaultClient extends VaultClient {
     const identity = this.checkSession(copy.recipient);
     const listing = await decryptEntries(localItems(copy), identity);
     this.checkSession(copy.recipient);
+    this.publish({
+      ...this.state,
+      count: listing.entries.length,
+      partial: !!copy.partial || listing.unreadable.length > 0,
+    });
     return listing;
   }
 
@@ -131,11 +167,18 @@ export class OfflineVaultClient extends VaultClient {
   }
 
   async unlockOffline(password: string): Promise<void> {
+    return this.unlockLocal((copy) =>
+      this.openIdentity({ identity: copy.wrapped, recipient: copy.recipient }, password),
+    );
+  }
+
+  protected async unlockLocal(open: (copy: OfflineCopy) => Promise<string>): Promise<void> {
     await this.store.exclusive(async () => {
       const copy = await this.store.read();
       if (!copy) throw new Error(messages().offlineUnavailable);
       checkExpiry(copy);
-      const identity = await this.openIdentity({ identity: copy.wrapped, recipient: copy.recipient }, password);
+      const identity = await open(copy);
+      if ((await identityToRecipient(identity)) !== copy.recipient) throw new Error(messages().identityMismatch);
       checkExpiry(copy);
       // A local unlock must never create a persistent browser session.
       super.setSession({ identity, recipient: copy.recipient });
@@ -145,6 +188,8 @@ export class OfflineVaultClient extends VaultClient {
         expires: copy.expires,
         hours: copy.hours,
         pending: copy.pending.length,
+        syncedAt: copy.syncedAt,
+        partial: copy.partial,
       });
     });
   }
@@ -164,6 +209,10 @@ export class OfflineVaultClient extends VaultClient {
       const wrapped = await this.api<{ identity: string; recipient: string }>("GET", "/api/v1/identity");
       const identity = await this.openIdentity(wrapped, password);
       if (identity !== this.checkSession(wrapped.recipient)) throw new Error(messages().identityMismatch);
+      const listing = await decryptEntries(items, identity);
+      this.checkSession(wrapped.recipient);
+      const partial = listing.unreadable.length > 0;
+      const syncedAt = partial ? current?.syncedAt : Date.now();
       const expires = expiresAt(hours);
       await this.store.write({
         recipient: wrapped.recipient,
@@ -171,9 +220,12 @@ export class OfflineVaultClient extends VaultClient {
         hours,
         expires,
         items,
+        syncedAt,
+        partial,
         pending: [],
       });
-      this.publish({ ...initial, expires, hours });
+      this.checkSession(wrapped.recipient);
+      this.publish({ ...initial, expires, hours, syncedAt, partial, count: listing.entries.length });
     });
   }
 
@@ -193,7 +245,13 @@ export class OfflineVaultClient extends VaultClient {
       } catch {
         throw new Error(messages().passwordChangedOfflineSuspended);
       }
-      this.publish({ ...initial, hours: copy.hours, expires: copy.expires });
+      this.publish({
+        ...initial,
+        hours: copy.hours,
+        expires: copy.expires,
+        syncedAt: copy.syncedAt,
+        partial: copy.partial,
+      });
     });
   }
 
@@ -203,8 +261,8 @@ export class OfflineVaultClient extends VaultClient {
       try {
         copy = await this.store.read();
       } catch (error) {
+        this.publish({ ...this.state, storageError: true });
         if (this.state.hours !== undefined) throw error;
-        this.publish({ ...initial, storageError: this.installed });
         return super.listItems();
       }
       if (!copy) {
@@ -255,16 +313,22 @@ export class OfflineVaultClient extends VaultClient {
       const local = await decryptEntries(conflicts, identity);
       this.checkSession(copy.recipient);
       if (refreshed) {
+        copy.partial = offline || listing.unreadable.length > 0 || local.unreadable.length > 0;
+        if (!copy.partial) copy.syncedAt = Date.now();
         try {
           await this.store.write(copy);
         } catch (error) {
+          this.publish({ ...this.state, storageError: true });
           if (this.state.hours !== undefined || copy.pending.length) throw error;
-          this.publish({ ...initial, storageError: true });
           return listing;
         }
       }
+      this.checkSession(copy.recipient);
       this.publish({
         offline,
+        syncedAt: copy.syncedAt,
+        partial: copy.partial || listing.unreadable.length > 0,
+        count: listing.entries.length,
         hours: copy.hours,
         expires: copy.expires,
         pending: copy.pending.length,

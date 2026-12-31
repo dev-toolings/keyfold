@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // HeaderSize bounds the age header PostQuantum reads: one hybrid stanza takes
@@ -82,6 +83,16 @@ func (s *Store) StartRekey(k Rekey) (int, error) {
 				return nil
 			}
 			return ErrRekeyPending
+		}
+		if err := expireTrash(tx, time.Now()); err != nil {
+			return err
+		}
+		var hasTrash bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM trash)").Scan(&hasTrash); err != nil {
+			return err
+		}
+		if hasTrash {
+			return ErrTrashNotEmpty
 		}
 		var waiting int
 		if err := tx.QueryRow(`SELECT count(*) FROM deposits`).Scan(&waiting); err != nil {

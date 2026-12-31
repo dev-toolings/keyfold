@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Keyfold</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.js"></script>
+</head>
+<body>
+  <header><strong>Keyfold</strong><button id="lock" type="button" hidden>Lock</button></header>
+  <p id="server"></p>
+  <form id="login">
+    <label>Email <input type="email" id="email" autocomplete="username"></label>
+    <label>Master password <input type="password" id="password" required autocomplete="current-password"></label>
+    <label>Verification code <input id="code" inputmode="numeric" autocomplete="one-time-code"></label>
+    <label><input id="trust" type="checkbox"> Keep an encrypted copy for 24 hours</label>
+    <button id="connect" type="submit">Sign in</button>
+    <button id="local" type="button" hidden>Open offline</button>
+  </form>
+  <main hidden id="vault">
+    <p id="site"></p>
+    <label>Search logins, cards and identities <input type="search" id="search"></label>
+    <div id="items"></div>
+    <details>
+      <summary>Website passkeys</summary>
+      <p>Use the website’s passkey button and confirm with your browser or operating system. This extension cannot register or use Keyfold passkeys for other websites.</p>
+    </details>
+    <details id="edit">
+      <summary>Save or update a login</summary>
+      <form id="save">
+        <label>Username <input id="username" autocomplete="off" required></label>
+        <label>Password <input type="password" id="secret" autocomplete="new-password" required></label>
+        <button type="submit">Review login</button>
+        <button type="reset">Cancel</button>
+      </form>
+    </details>
+    <details id="import">
+      <summary>Import Chrome CSV</summary>
+      <p>Export from Google Password Manager settings. Keyfold cannot read saved browser passwords directly. This file stays on this device.</p>
+      <label>Choose CSV <input id="file" type="file" accept=".csv"></label>
+      <div id="preview"></div>
+      <button id="apply" type="button" hidden>Import selected</button>
+      <button id="cancel" type="button" hidden>Cancel</button>
+    </details>
+  </main>
+  <p role="status" id="message"></p>
+  <button id="forget" type="button" hidden>Sign out and remove this copy</button>
+</body>
+</html>

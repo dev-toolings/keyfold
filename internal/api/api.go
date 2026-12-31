@@ -85,8 +85,9 @@ const (
 )
 
 type challenge struct {
-	answer  []byte
-	expires time.Time
+	revokeFor, device string
+	answer            []byte
+	expires           time.Time
 }
 
 type clientState struct {
@@ -97,10 +98,16 @@ type clientState struct {
 }
 
 type server struct {
-	store   *store.Store
-	maxBlob int64        // attachment size limit, in bytes
-	hosts   []string     // host names accepted besides loopback ones
-	web     http.Handler // built web UI, nil when the API is served alone
+	oidcTransport   http.RoundTripper // nil in production
+	family          *Family
+	shares          shareStore
+	enableMachines  bool
+	changes         changeFeed
+	extensionOrigin string
+	store           *store.Store
+	maxBlob         int64        // attachment size limit, in bytes
+	hosts           []string     // host names accepted besides loopback ones
+	web             http.Handler // built web UI, nil when the API is served alone
 
 	now     func() time.Time // replaced by tests
 	started time.Time
@@ -133,6 +140,10 @@ type Mailer interface {
 
 // Options configures the handler New returns.
 type Options struct {
+	Family         *Family
+	EnableMachines bool
+	// ExtensionOrigin permits one exact browser extension origin for bearer requests only.
+	ExtensionOrigin string
 	// MaxBlob limits the size of one attachment, in bytes. Zero means DefaultMaxBlob.
 	MaxBlob int64
 	// Hosts are the host names accepted besides loopback ones, lower case and
@@ -156,6 +167,11 @@ func New(st *store.Store, o Options) http.Handler {
 		s.maxBlob = o.MaxBlob
 	}
 	s.hosts = o.Hosts
+	s.enableMachines = o.EnableMachines
+	s.family = o.Family
+	if ValidExtensionOrigin(o.ExtensionOrigin) {
+		s.extensionOrigin = o.ExtensionOrigin
+	}
 	s.web = o.Web
 	s.ownerEmail, s.mailer = o.OwnerEmail, o.Mailer
 	if s.emailSetup() {
@@ -189,10 +205,18 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/identity", s.limitCalls(s.identity))
 	mux.HandleFunc("POST /api/v1/challenge", s.limitCalls(s.challenge))
 	mux.HandleFunc("POST /api/v1/session", s.limitCalls(s.session))
+	mux.HandleFunc("GET /api/v1/sessions", s.auth(s.listSessions))
+	mux.HandleFunc("POST /api/v1/sessions/challenge", s.auth(s.revokeChallenge))
+	mux.HandleFunc("POST /api/v1/sessions/revoke", s.auth(s.revokeSessions))
 	mux.HandleFunc("GET /api/v1/health", s.auth(s.health))
+	mux.HandleFunc("GET /api/v1/changes", s.auth(s.listChanges))
 	mux.HandleFunc("GET /api/v1/items", s.auth(s.listItems))
 	mux.HandleFunc("PUT /api/v1/items/{id}", s.auth(s.putItem))
 	mux.HandleFunc("DELETE /api/v1/items/{id}", s.auth(s.deleteItem))
+	mux.HandleFunc("POST /api/v1/items/{id}/trash", s.auth(s.deleteItem))
+	mux.HandleFunc("GET /api/v1/trash", s.auth(s.listTrash))
+	mux.HandleFunc("POST /api/v1/trash/{id}/restore", s.auth(s.restoreTrash))
+	mux.HandleFunc("DELETE /api/v1/trash/{id}", s.auth(s.purgeTrash))
 	mux.HandleFunc("PUT /api/v1/blobs/{id}", s.auth(s.putBlob))
 	mux.HandleFunc("GET /api/v1/blobs", s.auth(s.listBlobs))
 	mux.HandleFunc("GET /api/v1/blobs/{id}", s.auth(s.getBlob))
@@ -204,6 +228,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/totp/setup", s.auth(s.totpSetup))
 	mux.HandleFunc("POST /api/v1/totp/enable", s.auth(s.totpEnable))
 	mux.HandleFunc("POST /api/v1/totp/disable", s.auth(s.totpDisable))
+	mux.HandleFunc("POST /api/v1/totp/recovery", s.auth(s.recoveryCodes))
 	mux.HandleFunc("GET /api/v1/deposit-keys", s.auth(s.listDepositKeys))
 	mux.HandleFunc("POST /api/v1/deposit-keys", s.auth(s.createDepositKey))
 	mux.HandleFunc("DELETE /api/v1/deposit-keys/{id}", s.auth(s.deleteDepositKey))
@@ -212,11 +237,28 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/deposits/{key}/{id}", s.auth(s.deleteDeposit))
 	mux.HandleFunc("POST /api/v1/inbox", s.limitCalls(s.depositAuth(s.inboxPut)))
 	mux.HandleFunc("GET /api/v1/inbox/catalog", s.limitCalls(s.depositAuth(s.inboxCatalog)))
+	if s.family != nil {
+		if s.store == s.family.primary && os.Getenv("KEYFOLD_SCIM_TOKEN_SHA256") != "" {
+			mux.HandleFunc("/api/scim/v2/{kind}", s.limitCalls(s.scim))
+			mux.HandleFunc("/api/scim/v2/{kind}/{resource}", s.limitCalls(s.scim))
+		}
+		if os.Getenv("KEYFOLD_LDAP_FILE") != "" {
+			mux.HandleFunc("POST /api/v1/family/ldap", s.limitCalls(s.auth(s.ldapSync)))
+		}
+		org := s.registerOrganization(mux)
+		mux.HandleFunc("GET /api/v1/family", s.auth(org))
+		mux.HandleFunc("POST /api/v1/family", s.limitCalls(s.auth(org)))
+	}
+	s.registerWebAuthn(mux)
+	s.shareRoutes(mux)
+	if s.enableMachines {
+		s.machineRoutes(mux)
+	}
 	if s.web != nil {
 		mux.Handle("/api/", http.NotFoundHandler()) // an unknown API path is not a page of the UI
 		mux.Handle("/", s.web)
 	}
-	return logger.Access(s.allowedHost(secure(http.NewCrossOriginProtection().Handler(s.limitBody(mux)))))
+	return logger.Access(s.allowedHost(secure(s.extensionAccess(s.limitBody(mux)))))
 }
 
 // limitsFor returns a client's state, or the wait for an available slot, with s.mu held.
@@ -288,9 +330,10 @@ func (s *server) limitCalls(next http.HandlerFunc) http.HandlerFunc {
 // answers (ciphertext, session tokens) are never cached. HSTS is sent on a
 // declared host only: a loopback name is served over plain HTTP.
 func secure(next http.Handler) http.Handler {
+	_, policy := aliasPolicy()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("Content-Security-Policy", policy)
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
@@ -375,9 +418,17 @@ func (s *server) status(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{
-		"initialized": s.store.Initialized(), "totp": t.Enabled, "emailSetup": s.emailSetup(),
-	})
+	status := map[string]any{"initialized": s.store.Initialized(), "totp": t.Enabled, "emailSetup": s.emailSetup()}
+	if s.family != nil {
+		status["family"] = true
+	}
+	if sharesEnabled(r) {
+		status["shares"] = true
+	}
+	if providers, _ := aliasPolicy(); len(providers) > 0 {
+		status["aliasProviders"] = providers
+	}
+	writeJSON(w, http.StatusOK, status)
 }
 
 func (s *server) emailSetup() bool {
@@ -553,7 +604,7 @@ func (s *server) identity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if t.Enabled && !live {
-		if code, msg := s.checkTOTP(w, r, t.Secret, r.Header.Get(totpHeader)); code != 0 {
+		if code, msg := s.checkFactor(w, r, t.Secret, r.Header.Get(totpHeader), true); code != 0 {
 			fail(w, code, msg)
 			return
 		}
@@ -575,6 +626,10 @@ func (s *server) identity(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) challenge(w http.ResponseWriter, r *http.Request) {
+	s.issueChallenge(w, "", "")
+}
+
+func (s *server) issueChallenge(w http.ResponseWriter, revokeFor, device string) {
 	if !s.store.Initialized() {
 		fail(w, http.StatusNotFound, "not initialized")
 		return
@@ -615,7 +670,7 @@ func (s *server) challenge(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(s.challenges, oldest)
 	}
-	s.challenges[id] = challenge{answer: answer, expires: now.Add(challengeTTL)}
+	s.challenges[id] = challenge{revokeFor: revokeFor, device: device, answer: answer, expires: now.Add(challengeTTL)}
 	s.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{"id": id, "ciphertext": ct})
 }
@@ -635,7 +690,7 @@ func (s *server) session(w http.ResponseWriter, r *http.Request) {
 	c, ok := s.challenges[req.ID]
 	delete(s.challenges, req.ID) // single use, whatever the answer
 	s.mu.Unlock()
-	if !ok || now.After(c.expires) || subtle.ConstantTimeCompare(c.answer, req.Answer) != 1 {
+	if !ok || c.revokeFor != "" || now.After(c.expires) || subtle.ConstantTimeCompare(c.answer, req.Answer) != 1 {
 		fail(w, http.StatusUnauthorized, "challenge failed")
 		return
 	}
@@ -646,15 +701,27 @@ func (s *server) session(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := randomHex(32)
+	client := "api"
+	if s.extensionOrigin != "" && r.Header.Get("Origin") == s.extensionOrigin {
+		if req.Cookie {
+			fail(w, http.StatusForbidden, "extension requires bearer session")
+			return
+		}
+		client = "extension"
+	}
 	if !req.Cookie {
-		if err := s.store.AddSession(tokenHash(token), now, now.Add(sessionMaxAge), sessionIdle); err != nil {
+		if err := s.store.AddClientSession(tokenHash(token), now, now.Add(sessionMaxAge), sessionIdle, client, "", sessionAgent(r)); err != nil {
 			internalError(w, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"token": token})
 		return
 	}
-	if err := s.store.AddSession(tokenHash(token), now, now.Add(cookieMaxAge), 0); err != nil {
+	var previous string
+	if old, err := r.Cookie(cookieName); err == nil {
+		previous = tokenHash(old.Value)
+	}
+	if err := s.store.AddClientSession(tokenHash(token), now, now.Add(cookieMaxAge), 0, "web", previous, sessionAgent(r)); err != nil {
 		internalError(w, err)
 		return
 	}
@@ -690,7 +757,7 @@ func (s *server) liveSession(r *http.Request) (bool, error) {
 	if token == "" {
 		return false, nil
 	}
-	return s.store.TouchSession(tokenHash(token), s.now())
+	return s.store.TouchClientSession(tokenHash(token), s.now(), sessionAgent(r))
 }
 
 // auth rejects requests without a live session token, and a state-changing
@@ -718,6 +785,10 @@ func (s *server) auth(next http.HandlerFunc) http.HandlerFunc {
 // The count and lockout expire 15 minutes after the last counted failure.
 // A wrong code answers 403 so the caller's session stays open.
 func (s *server) checkTOTP(w http.ResponseWriter, r *http.Request, secret, code string) (int, string) {
+	return s.checkFactor(w, r, secret, code, false)
+}
+
+func (s *server) checkFactor(w http.ResponseWriter, r *http.Request, secret, code string, allowRecovery bool) (int, string) {
 	s.mu.Lock()
 	now := s.now()
 	client, retry := s.limitsFor(r, now)
@@ -735,6 +806,17 @@ func (s *server) checkTOTP(w http.ResponseWriter, r *http.Request, secret, code 
 	}
 	if code == "" {
 		return http.StatusForbidden, "TOTP code required"
+	}
+	if allowRecovery && store.ValidID(code) {
+		used, err := s.store.ConsumeRecoveryCode(secret, code)
+		if err != nil {
+			return http.StatusInternalServerError, "could not verify recovery code"
+		}
+		if used {
+			client.totpFailures = 0
+			client.totpUntil = time.Time{}
+			return 0, ""
+		}
 	}
 	for _, skew := range []int64{0, -1, 1} {
 		at := now.Add(time.Duration(skew*totpPeriod) * time.Second)
@@ -877,7 +959,7 @@ func (s *server) totpDisable(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "TOTP is not enabled")
 		return
 	}
-	if code, msg := s.checkTOTP(w, r, t.Secret, req.Code); code != 0 {
+	if code, msg := s.checkFactor(w, r, t.Secret, req.Code, true); code != 0 {
 		fail(w, code, msg)
 		return
 	}
@@ -932,6 +1014,7 @@ func (s *server) putItem(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
+	s.changes.notify()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -941,7 +1024,11 @@ func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "invalid item id")
 		return
 	}
-	err := s.store.Delete(id, strings.Trim(r.Header.Get("If-Match"), `"`))
+	err := s.store.MoveToTrash(id, strings.Trim(r.Header.Get("If-Match"), `"`), s.now())
+	if errors.Is(err, store.ErrRekeyPending) {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	}
 	if errors.Is(err, os.ErrNotExist) {
 		fail(w, http.StatusNotFound, "no such item")
 		return
@@ -952,6 +1039,7 @@ func (s *server) deleteItem(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
+	s.changes.notify()
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -1024,6 +1112,10 @@ func (s *server) listBlobs(w http.ResponseWriter, r *http.Request) {
 // startRekey records the hybrid key a vault converts to. kf rekey then
 // re-encrypts every item and attachment and calls finishRekey.
 func (s *server) startRekey(w http.ResponseWriter, r *http.Request) {
+	if s.family != nil {
+		fail(w, http.StatusConflict, "detach family membership and disable family mode before rekey")
+		return
+	}
 	var req store.Rekey
 	if !decode(w, r, &req) {
 		return
@@ -1041,7 +1133,7 @@ func (s *server) startRekey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	revoked, err := s.store.StartRekey(req)
-	if errors.Is(err, store.ErrRekeyPending) || errors.Is(err, store.ErrDepositsWaiting) {
+	if errors.Is(err, store.ErrTrashNotEmpty) || errors.Is(err, store.ErrRekeyPending) || errors.Is(err, store.ErrDepositsWaiting) {
 		fail(w, http.StatusConflict, err.Error())
 		return
 	} else if err != nil {

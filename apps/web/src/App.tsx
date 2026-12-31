@@ -1,7 +1,10 @@
 import { createBrowserRouter, createRoutesFromElements, Navigate, Route, useLocation } from "react-router";
 import { RouterProvider } from "react-router/dom";
 import { AppShell } from "@/components/app-shell";
+import { EmergencyNotice } from "@/components/emergency";
+import { ShareReceiver } from "@/components/share";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { useIdleLock } from "@/hooks/use-idle-lock";
 import { AiPage } from "@/pages/ai";
 import { DashboardPage } from "@/pages/dashboard";
 import { HealthPage } from "@/pages/health";
@@ -19,6 +22,7 @@ const router = createBrowserRouter(
       <Route path="/en" element={<Navigate to="/personal/dashboard" replace />} />
       <Route path="/personal">
         <Route path="unlock" element={<UnlockPage />} />
+        <Route path="share" element={<ShareReceiver />} />
         <Route element={<RequireUnlocked />}>
           <Route path="dashboard" element={<DashboardPage />} />
           <Route path="health" element={<HealthPage />} />
@@ -38,9 +42,10 @@ const router = createBrowserRouter(
 );
 
 export default function App() {
+  const generation = useIdleLock();
   return (
     <TooltipProvider delayDuration={300}>
-      <RouterProvider router={router} />
+      <RouterProvider key={generation} router={router} />
     </TooltipProvider>
   );
 }
@@ -56,6 +61,7 @@ function RequireUnlocked() {
   if (!isUnlocked()) return <Navigate to="/personal/unlock" replace state={{ from: location }} />;
   return (
     <VaultProvider>
+      <EmergencyNotice />
       <AppShell />
     </VaultProvider>
   );

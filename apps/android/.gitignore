@@ -1,0 +1,5 @@
+.gradle/
+build/
+local.properties
+Mobile.aar
+Mobile-sources.jar

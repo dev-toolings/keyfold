@@ -9,6 +9,7 @@ export const CLASSIFIED_ITEM_VERSION = 3;
 export const PROJECT_VERSION = 4;
 // Older clients must refuse items with an environment to avoid dropping it on save.
 export const ENVIRONMENT_ITEM_VERSION = 5;
+export const EXTENDED_ITEM_VERSION = 6;
 
 export const ENVIRONMENTS = ["prod", "preprod", "local"] as const;
 export type Environment = (typeof ENVIRONMENTS)[number];
@@ -23,7 +24,7 @@ export function checkEnvironment(value: unknown): Environment | undefined {
   throw new Error(messages().unknownEnvironment(String(value), ENVIRONMENTS.join(", ")));
 }
 
-export const KINDS = ["login", "token", "note", "identity", "ssh-key", "ssh-passphrase"] as const;
+export const KINDS = ["login", "token", "note", "card", "identity", "ssh-key", "ssh-passphrase"] as const;
 export type Kind = (typeof KINDS)[number];
 
 export type Field = { name: string; value: string; hidden?: boolean };
@@ -58,6 +59,8 @@ export type Item = {
   passkeys?: Passkey[];
   ssh_key?: SSHKey;
   favorite?: boolean;
+  archived?: boolean;
+  reprompt?: boolean;
   folder?: string;
   project?: string;
   environment?: Environment;
@@ -119,6 +122,8 @@ export function isProject(value: unknown): value is Project {
       return value === undefined || (Array.isArray(value) && value.length === 0);
     }) &&
     project.ssh_key === undefined &&
+    (project.archived === undefined || project.archived === false) &&
+    (project.reprompt === undefined || project.reprompt === false) &&
     (project.favorite === undefined || project.favorite === false) &&
     (project.specialty === undefined || typeof project.specialty === "string") &&
     [project.languages, project.tags].every(
@@ -143,12 +148,17 @@ export function isItem(x: unknown): x is Item {
 
   return (
     isObject(x) &&
-    (x.v === ITEM_VERSION || x.v === CLASSIFIED_ITEM_VERSION || x.v === ENVIRONMENT_ITEM_VERSION) &&
+    (x.v === ITEM_VERSION ||
+      x.v === CLASSIFIED_ITEM_VERSION ||
+      x.v === ENVIRONMENT_ITEM_VERSION ||
+      x.v === EXTENDED_ITEM_VERSION) &&
     KINDS.some((kind) => kind === x.kind) &&
     hasStrings(x, "name", "value", "note", "updated_at") &&
     [x.username, x.totp, x.folder, x.project, x.specialty, x.created_at].every((v) => optional(v, isString)) &&
     optional(x.environment, isEnvironment) &&
     optional(x.favorite, isBoolean) &&
+    optional(x.archived, isBoolean) &&
+    optional(x.reprompt, isBoolean) &&
     optionalList(x.urls, isString) &&
     optionalList(x.languages, isString) &&
     optionalList(x.tags, isString) &&
@@ -186,12 +196,17 @@ export function upgrade(
     Partial<Pick<Item, "value" | "note" | "updated_at">> & { v?: number; kind: string; environment?: unknown },
 ) {
   const v = raw.v ?? 1;
-  if (v > ENVIRONMENT_ITEM_VERSION) throw new Error(messages().itemTooRecent(v));
+  if (v > EXTENDED_ITEM_VERSION) throw new Error(messages().itemTooRecent(v));
   if (v === PROJECT_VERSION) throw new Error(messages().projectFormatReserved);
   const { environment, ...fields } = raw;
   const checked = environment === null ? undefined : checkEnvironment(environment);
   const item = checked === undefined ? fields : { ...fields, environment: checked };
-  if (v === ITEM_VERSION || v === CLASSIFIED_ITEM_VERSION || v === ENVIRONMENT_ITEM_VERSION)
+  if (
+    v === ITEM_VERSION ||
+    v === CLASSIFIED_ITEM_VERSION ||
+    v === ENVIRONMENT_ITEM_VERSION ||
+    v === EXTENDED_ITEM_VERSION
+  )
     return { item, old: false };
   const kind = raw.kind === "password" ? "login" : raw.kind;
   const { value = "", note = "", updated_at = "" } = raw;

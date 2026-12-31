@@ -5,6 +5,7 @@
 // and the profile on disk holds no identity in clear. Locking deletes both.
 import type { OfflineCopy, OfflineStore } from "@keyfold/vault-core";
 import { t } from "@/i18n";
+import { removeStaleEnrollment } from "./device-unlock";
 
 const DB_NAME = "keyfold";
 const STORE = "session";
@@ -75,6 +76,7 @@ export const offlineStore: OfflineStore = {
       await withStore("readwrite", (s) => s.delete(OFFLINE));
       return;
     }
+    await removeStaleEnrollment(copy);
     await withStore("readwrite", (s) => {
       // The seven-day auto-unlock key must never coexist with an offline vault.
       s.delete(RECORD);

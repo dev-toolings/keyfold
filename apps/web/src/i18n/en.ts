@@ -16,6 +16,19 @@ export const en: Messages = {
   languages: { en: "English", fr: "Français" },
 
   offline: {
+    readiness: {
+      rejected: "Local access suspended. Sign in to the server to unlock the vault.",
+      missing: "No local copy. Enable offline access before leaving.",
+      storageError: "Storage unavailable. Check free space and browser permissions.",
+      unknown: "Last sync unknown. Sync this device.",
+      partial: "Incomplete copy. Check unreadable records and retry sync.",
+      expired: "Copy expired. Reconnect to the server.",
+      stale: "Local copy available, but its date is old or uncertain. Sync when possible.",
+      ready: "Available offline.",
+    },
+    count: (n) => plural(n, "readable item", "readable items"),
+    lastSync: (date) => `Last complete sync on ${date}.`,
+
     title: "Offline access",
     details:
       "On a trusted device, the encrypted copy lets you read secrets and TOTP codes without reaching the server. Unlock it with your master password.",
@@ -99,6 +112,7 @@ export const en: Messages = {
     login: "Login",
     token: "API token",
     note: "Note",
+    card: "Payment card",
     identity: "Identity",
     "ssh-key": "SSH key",
     "ssh-passphrase": "SSH passphrase",
@@ -108,6 +122,7 @@ export const en: Messages = {
     login: "Logins",
     token: "API tokens",
     note: "Notes",
+    card: "Payment cards",
     identity: "Identities",
     "ssh-key": "SSH keys",
     "ssh-passphrase": "SSH passphrases",
@@ -117,6 +132,7 @@ export const en: Messages = {
     login: "Password",
     token: "Token",
     note: "Content",
+    card: "Value",
     identity: "Value",
     "ssh-key": "Value",
     "ssh-passphrase": "Passphrase",
@@ -127,7 +143,7 @@ export const en: Messages = {
     reused: "Reused",
     short: "Short",
     weak: "Weak",
-    no2fa: "No 2FA",
+    no2fa: "No stored TOTP",
   },
 
   classification: {
@@ -144,6 +160,7 @@ export const en: Messages = {
   },
 
   validation: {
+    recoveryCode: "Enter a six-digit code or a recovery code.",
     totpCode: "Enter the 6-digit code.",
     ownerEmail: "Enter the owner's email address.",
     email: "Enter a valid email address.",
@@ -182,6 +199,7 @@ export const en: Messages = {
     running: "Updating…",
   },
   shell: {
+    breadcrumb: "Breadcrumb",
     itemTab: "Item",
     personalVault: "Personal vault",
     searchVault: "Search the vault",
@@ -321,6 +339,23 @@ export const en: Messages = {
   },
 
   settings: {
+    menu: {
+      back: "Back to vault",
+      navigation: "Settings sections",
+      application: "Application",
+      general: "General",
+      offline: "Offline access",
+      security: "Security",
+      password: "Password",
+      authentication: "Authentication",
+      devices: "Devices and sessions",
+      breaches: "Data breaches",
+      vault: "Vault",
+      import: "Import",
+      trash: "Trash",
+      shares: "Sharing links",
+      family: "Family and organization",
+    },
     currentRequired: "Enter the current password.",
     confirmNewRequired: "Confirm the new password.",
     newMismatch: "The new passwords do not match.",
@@ -386,6 +421,7 @@ export const en: Messages = {
   },
 
   vault: {
+    archived: "Archived",
     moveProgress: (moved, total) => `${moved} of ${total} moves were confirmed.`,
     renameProgress: (moved, total) => `${moved} of ${total} items already have the new name.`,
     projectRecordOldName: "The project record still has the old name.",
@@ -444,7 +480,7 @@ export const en: Messages = {
     actions: "Actions",
     sortBy: (column) => `Sort by ${column}`,
     copyValue: "Copy the value",
-    copiedCleared: (seconds) => `Copied, cleared in ${seconds} s`,
+    copiedCleared: "Copied",
   },
 
   item: {
@@ -473,13 +509,12 @@ export const en: Messages = {
     created: "Created on",
     modified: "Modified on",
     deleteTitle: (name) => `Delete "${name}"?`,
-    deleteText: "The item and its attachments are erased from the vault. This cannot be undone.",
+    deleteText: "The item and its attachments will remain in the trash for 30 days.",
     edit: "Edit",
     hide: (label) => `Hide: ${label}`,
     show: (label) => `Show: ${label}`,
     copy: (label) => `Copy: ${label}`,
-    copied: (clearSeconds) =>
-      `Copied to the clipboard${clearSeconds === null ? "" : `, cleared in ${clearSeconds} s`}.`,
+    copied: "Copied to the clipboard.",
     totpInvalid: "The saved TOTP secret is invalid.",
     copyCode: "Copy the code",
     editTitle: "Edit the item",
@@ -536,7 +571,7 @@ export const en: Messages = {
     weak: "Weak passwords",
     weakHelper: (bits, passwords) =>
       `Estimated strength under ${bits} bits, out of ${plural(passwords, "password or passphrase", "passwords and passphrases")}`,
-    no2fa: "Sites without two-factor authentication",
+    no2fa: "Logins without a recorded second factor",
     no2faHelper: (sites) => `Logins with an address and no TOTP secret, out of ${plural(sites, "site", "sites")}`,
     breaches: "Known breaches",
     breachesText:

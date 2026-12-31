@@ -3,10 +3,10 @@
 package store
 
 import (
+	"crypto/cipher"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 	_ "modernc.org/sqlite"
@@ -79,7 +80,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 	expires    INTEGER NOT NULL,
 	idle       INTEGER NOT NULL -- 0: no idle limit
 ) STRICT;
-`
+` + sessionSchema + trashSchema
 
 // sessionsIdle adds the idle column to a sessions table made before it. The
 // sessions open at that time keep the 15 minute limit they were made with.
@@ -96,9 +97,10 @@ var ErrConflict = errors.New("item changed since it was read")
 // Store is a vault data directory. Its database has one connection: every
 // transaction runs alone, which makes each compare-and-write atomic.
 type Store struct {
-	dir  string
-	db   *sql.DB
-	lock *os.File // held open by Lock for the life of the process
+	factor cipher.AEAD
+	dir    string
+	db     *sql.DB
+	lock   *os.File // held open by Lock for the life of the process
 }
 
 // querier is a *sql.DB or a *sql.Tx.
@@ -344,8 +346,7 @@ func (s *Store) SetIdentity(identity []byte) error {
 	})
 }
 
-// TOTP is the second factor state. The secret is stored in clear: the server
-// must read it alone to check a code. Pending means set up, not yet confirmed.
+// TOTP is the login factor. ProtectFactor optionally encrypts it at rest.
 type TOTP struct {
 	Secret  string `json:"secret"`
 	Enabled bool   `json:"enabled"`
@@ -353,31 +354,27 @@ type TOTP struct {
 
 // TOTP returns the second factor state; the zero value when none is set.
 func (s *Store) TOTP() (TOTP, error) {
-	var t TOTP
-	data, err := setting(s.db, settingTOTP)
-	if errors.Is(err, sql.ErrNoRows) {
-		return t, nil
-	}
-	if err != nil {
-		return t, err
-	}
-	return t, json.Unmarshal(data, &t)
+	return s.readTOTP(s.db)
 }
 
 // SetTOTP stores the second factor state.
 func (s *Store) SetTOTP(t TOTP) error {
-	data, err := json.Marshal(t)
-	if err != nil {
-		return err
-	}
-	return putSetting(s.db, settingTOTP, data)
+	return s.storeFactor(s.db, t)
 }
 
 // ClearTOTP removes the second factor. Removing a missing one is not an error.
 // It also removes the layout 1 file, which a directory not imported yet holds:
 // the import must not bring the second factor back.
 func (s *Store) ClearTOTP() error {
-	if _, err := s.db.Exec(`DELETE FROM settings WHERE name = ?`, settingTOTP); err != nil {
+	if err := s.write(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM settings WHERE name IN (?,?,?)`, settingTOTP, settingRecovery, settingWebAuthn); err != nil {
+			return err
+		}
+		if s.factor != nil {
+			return s.storeFactor(tx, TOTP{})
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	if err := remove(filepath.Join(s.dir, legacyTOTPFile)); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -410,7 +407,11 @@ func notExist(err error) error {
 
 // Items returns every encrypted item, by id.
 func (s *Store) Items() ([]Entry, error) {
-	rows, err := s.db.Query(`SELECT id, ciphertext FROM items ORDER BY id`)
+	return items(s.db)
+}
+
+func items(q querier) ([]Entry, error) {
+	rows, err := q.Query(`SELECT id, ciphertext FROM items ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -481,20 +482,7 @@ func (s *Store) Create(id string, ciphertext []byte) error {
 // an error matching os.ErrNotExist. A non-empty ifMatch must be the ETag of
 // the stored item, or Delete returns ErrConflict and removes nothing.
 func (s *Store) Delete(id, ifMatch string) error {
-	if !ValidID(id) {
-		return errors.New("invalid item id")
-	}
-	return s.write(func(tx *sql.Tx) error {
-		current, err := item(tx, id)
-		if err != nil {
-			return notExist(err)
-		}
-		if ifMatch != "" && ETag(current) != ifMatch {
-			return ErrConflict
-		}
-		_, err = tx.Exec(`DELETE FROM items WHERE id = ?`, id)
-		return err
-	})
+	return s.MoveToTrash(id, ifMatch, time.Now())
 }
 
 // PutBlob streams an encrypted attachment to disk. id must be valid. Nothing
@@ -548,7 +536,19 @@ func (s *Store) DeleteBlob(id string) error {
 		return err
 	}
 	defer lock.Close()
-	return remove(s.blobPath(id))
+	// Legacy clients eagerly delete attachments after deleting an item.
+	// The server cannot tell which encrypted records refer to a blob. Leave
+	// ciphertext in place whenever a recoverable record might reference it.
+	return s.write(func(tx *sql.Tx) error {
+		var protected bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM trash)").Scan(&protected); err != nil {
+			return err
+		}
+		if protected {
+			return nil
+		}
+		return remove(s.blobPath(id))
+	})
 }
 
 // Usage counts the stored items and attachments, and the free space left on

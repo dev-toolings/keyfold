@@ -1,10 +1,24 @@
 import { LoaderCircle, ShieldCheck, ShieldOff } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
+import { useLocation } from "react-router";
 import { z } from "zod";
+import { DeviceUnlockSettings } from "@/components/device-unlock";
+import { Devices } from "@/components/devices";
+import { EmergencyCard } from "@/components/emergency";
+import { FamilyCard } from "@/components/family";
+import { ImportCard } from "@/components/import";
+import { LocalSecurity } from "@/components/local-security";
 import { OfflineCard } from "@/components/offline";
+import { OrganizationLogin } from "@/components/organization-login";
+import { RecoveryCodes } from "@/components/recovery-codes";
+import { RecoveryInput } from "@/components/recovery-input";
 import { Badge } from "@/components/reui/badge";
+import { SecurityKeys } from "@/components/security-keys";
+import { SettingsMenu } from "@/components/settings-menu";
+import { ShareCard } from "@/components/share";
 import { TotpCodeInput } from "@/components/totp-code-input";
 import { TotpSetup } from "@/components/totp-setup";
+import { Trash } from "@/components/trash";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -15,7 +29,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { t as catalog, useLang, useT } from "@/i18n";
-import { newMasterPasswordSchema, totpCodeSchema } from "@/lib/form-validation";
+import { newMasterPasswordSchema, recoveryOrTotpSchema, totpCodeSchema } from "@/lib/form-validation";
 import { errorMessage } from "@/lib/labels";
 import { hibpEnabled, LANGS, setHibpEnabled } from "@/lib/preferences";
 import * as vault from "@/vault";
@@ -33,44 +47,102 @@ const passwordSchema = z
     error: () => catalog().settings.newMismatch,
   });
 
-/** Master password, TOTP, known breaches and language. Reached from the bottom of the sidebar. */
 export function SettingsPage() {
+  const t = useT();
+  const { hash } = useLocation();
   const { device, loading } = useVault();
-  const [totp, setTotp] = useState<boolean | null>(null);
+  const [capabilities, setCapabilities] = useState<vault.Status | null>(null);
   const [error, setError] = useState("");
+  const totp = capabilities?.totp;
+  const setTotp = (enabled: boolean) => setCapabilities((current) => current && { ...current, totp: enabled });
   useEffect(() => {
-    if (loading || device.offline) return;
+    if (device.offline) {
+      setError("");
+      setCapabilities(null);
+      return;
+    }
+    if (loading || error) return;
+    let active = true;
     vault
       .status()
-      .then((s) => {
-        setTotp(s.totp);
-        setError("");
+      .then((result) => {
+        if (active) setCapabilities(result);
       })
-      .catch((e) => setError(errorMessage(e)));
-  }, [loading, device.offline]);
+      .catch((e) => {
+        if (active) setError(errorMessage(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [loading, device.offline, error]);
 
+  const pending = <Skeleton className="h-48" />;
+  const unavailable =
+    device.offline || error ? <p className="text-sm text-muted-foreground">{t.offline.onlineOnly}</p> : pending;
+  const canManageAccount = !device.offline && !error && totp !== undefined;
   return (
-    <div className="mx-auto container flex max-w-2xl flex-col gap-4">
-      {!loading && <OfflineCard key={device.hours ?? "off"} />}
+    <>
       {!device.offline && error && (
-        <p role="alert" className="text-sm text-destructive">
+        <div
+          role="alert"
+          className="mx-auto flex w-full max-w-5xl flex-wrap items-center gap-3 text-sm text-destructive"
+        >
           {error}
-        </p>
-      )}
-      {device.offline || error ? null : totp === null ? (
-        <div className="grid gap-4">
-          <Skeleton className="h-56" />
-          <Skeleton className="h-40" />
-        </div>
-      ) : (
-        <div className="grid gap-4">
-          <PasswordCard totp={totp} />
-          <TotpCard totp={totp} onChange={setTotp} />
-          <HibpCard />
-          <LanguageCard />
+          <Button size="sm" variant="outline" onClick={() => setError("")}>
+            {t.common.retry}
+          </Button>
         </div>
       )}
-    </div>
+      <SettingsMenu
+        panels={{
+          general: (
+            <>
+              <LocalSecurity />
+              <LanguageCard />
+            </>
+          ),
+          offline: loading ? (
+            pending
+          ) : (
+            <>
+              <OfflineCard key={device.hours ?? "off"} />
+              {device.hours !== undefined && <DeviceUnlockSettings key={device.syncedAt} />}
+            </>
+          ),
+          password: canManageAccount ? <PasswordCard totp={totp} /> : unavailable,
+          authentication: canManageAccount ? (
+            <>
+              <TotpCard totp={totp} onChange={setTotp} />
+              {totp && (
+                <>
+                  <RecoveryCodes />
+                  <SecurityKeys />
+                </>
+              )}
+            </>
+          ) : (
+            unavailable
+          ),
+          devices: loading ? pending : <Devices />,
+          breaches: <HibpCard />,
+          import: <ImportCard />,
+          trash: loading ? pending : <Trash />,
+          shares: capabilities?.shares ? <ShareCard /> : null,
+          family: capabilities?.family ? (
+            device.offline ? (
+              unavailable
+            ) : (
+              <>
+                {hash === "#emergency" && <EmergencyCard />}
+                <OrganizationLogin />
+                <FamilyCard />
+                {hash !== "#emergency" && <EmergencyCard />}
+              </>
+            )
+          ) : null,
+        }}
+      />
+    </>
   );
 }
 
@@ -245,7 +317,7 @@ function TotpCard({ totp, onChange }: { totp: boolean; onChange: (enabled: boole
 
   async function disable(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const result = totpCodeSchema.safeParse(code);
+    const result = recoveryOrTotpSchema.safeParse(code);
     if (!result.success) {
       setError(result.error.issues[0].message);
       focusFirstInvalidField(e.currentTarget);
@@ -288,7 +360,7 @@ function TotpCard({ totp, onChange }: { totp: boolean; onChange: (enabled: boole
       <CardContent>
         {totp ? (
           <form noValidate onSubmit={disable} className="flex flex-col gap-4">
-            <CodeField
+            <RecoveryInput
               id="disable-code"
               value={code}
               error={error}

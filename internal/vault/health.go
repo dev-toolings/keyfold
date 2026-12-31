@@ -67,9 +67,13 @@ func splitDash(v string) []string {
 
 // ComputeHealth applies every indicator to items (in the current format).
 func ComputeHealth(items []Item, now time.Time) Health {
-	h := Health{Items: len(items), Stale: []string{}, Reused: []string{}, Short: []string{}, Weak: []string{}, NoTOTP: []string{}}
+	h := Health{Stale: []string{}, Reused: []string{}, Short: []string{}, Weak: []string{}, NoTOTP: []string{}}
 	byValue := map[string][]string{}
 	for _, it := range items {
+		if it.Archived {
+			continue
+		}
+		h.Items++
 		if updated, err := time.Parse(time.RFC3339, it.UpdatedAt); err == nil && int(now.Sub(updated).Hours()/24) > StaleDays {
 			h.Stale = append(h.Stale, it.Name)
 		}
@@ -84,7 +88,7 @@ func ComputeHealth(items []Item, now time.Time) Health {
 				h.Weak = append(h.Weak, it.Name)
 			}
 		}
-		if it.Kind == "login" && len(it.URLs) > 0 && it.TOTP == "" {
+		if it.Kind == "login" && len(it.URLs) > 0 && it.TOTP == "" && len(it.Passkeys) == 0 && !slices.ContainsFunc(it.Fields, func(f Field) bool { return f.Name == "keyfold:alternate-factor" && f.Value == "yes" }) {
 			h.NoTOTP = append(h.NoTOTP, it.Name)
 		}
 	}

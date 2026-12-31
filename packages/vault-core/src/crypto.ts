@@ -5,6 +5,7 @@ import {
   CLASSIFIED_ITEM_VERSION,
   checkEnvironment,
   ENVIRONMENT_ITEM_VERSION,
+  EXTENDED_ITEM_VERSION,
   ITEM_VERSION,
   type Item,
   KINDS,
@@ -37,14 +38,33 @@ export async function unwrapIdentity(file: Uint8Array, password: string): Promis
 
 /** Encrypts an item to the recipient using the version required by its fields. */
 export async function encryptItem(item: Item, to: string): Promise<Uint8Array> {
-  if (item.v !== ITEM_VERSION && item.v !== CLASSIFIED_ITEM_VERSION && item.v !== ENVIRONMENT_ITEM_VERSION)
+  if (
+    item.v !== ITEM_VERSION &&
+    item.v !== CLASSIFIED_ITEM_VERSION &&
+    item.v !== ENVIRONMENT_ITEM_VERSION &&
+    item.v !== EXTENDED_ITEM_VERSION
+  )
     throw new Error(
-      messages().itemFormatRefused(item.name, item.v, ITEM_VERSION, CLASSIFIED_ITEM_VERSION, ENVIRONMENT_ITEM_VERSION),
+      messages().itemFormatRefused(
+        item.name,
+        item.v,
+        ITEM_VERSION,
+        CLASSIFIED_ITEM_VERSION,
+        ENVIRONMENT_ITEM_VERSION,
+        EXTENDED_ITEM_VERSION,
+      ),
     );
   if (!KINDS.includes(item.kind)) throw new Error(messages().unknownKind(item.kind));
   const environment = checkEnvironment(item.environment);
   const classified = item.project || item.specialty || item.languages?.length || item.tags?.length;
-  const v = environment ? ENVIRONMENT_ITEM_VERSION : classified ? CLASSIFIED_ITEM_VERSION : ITEM_VERSION;
+  const v =
+    item.archived || item.reprompt || item.kind === "card"
+      ? EXTENDED_ITEM_VERSION
+      : environment
+        ? ENVIRONMENT_ITEM_VERSION
+        : classified
+          ? CLASSIFIED_ITEM_VERSION
+          : ITEM_VERSION;
   const e = new Encrypter();
   e.addRecipient(to);
   return e.encrypt(JSON.stringify({ ...item, environment, v }));

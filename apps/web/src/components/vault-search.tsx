@@ -35,7 +35,10 @@ export function VaultSearch({
   const previousFocus = useRef<HTMLElement | null>(null);
   const openingEntry = useRef(false);
   const search = query.trim();
-  const matches = useMemo(() => entries.filter(matchesVaultQuery(search, t.kinds)), [entries, search, t.kinds]);
+  const matches = useMemo(
+    () => entries.filter((e) => !e.item.archived).filter(matchesVaultQuery(search, t.kinds)),
+    [entries, search, t.kinds],
+  );
 
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {

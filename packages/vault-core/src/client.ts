@@ -24,6 +24,7 @@ import {
   upgrade,
 } from "./item";
 import { messages } from "./messages";
+import { TrashClient } from "./trash";
 
 /** Only a failed transport can select a local copy. HTTP errors stay authoritative. */
 export class NetworkError extends Error {}
@@ -70,7 +71,7 @@ export function selectSaveTarget(
 }
 
 /** emailSetup: a code sent to the owner's email can stand in for server access during setup. */
-export type Status = { initialized: boolean; totp: boolean; emailSetup?: boolean };
+export type Status = { initialized: boolean; totp: boolean; emailSetup?: boolean; shares?: boolean; family?: boolean };
 /** GET /api/v1/health: what the server sees, ciphertext only. */
 export type ServerHealth = {
   api: string;
@@ -149,6 +150,17 @@ export async function decryptEntries(raw: StoredItem[], identity: string): Promi
 export type VaultSession = { identity: string; recipient: string; token?: string };
 
 export class VaultClient {
+  familyAPI<T>(change?: unknown) {
+    if (!this.identity) throw new LockedError(messages().sessionExpired);
+    if (this.readOnly) throw new Error(messages().offlineReadOnly);
+    return this.api<T>(change ? "POST" : "GET", "/api/v1/family", change);
+  }
+
+  readonly trash = new TrashClient(
+    <T>(method: string, path: string, headers?: Record<string, string>) =>
+      this.api<T>(method, path, undefined, headers),
+    () => this.identity,
+  );
   protected identity: string | null = null;
   protected recipient: string | null = null;
   private token: string | null = null;
@@ -159,7 +171,7 @@ export class VaultClient {
   // The encrypted identity, kept after a download that cost a TOTP code: the
   // password is checked here, after the download, so a typo must not spend the
   // code (the server refuses it twice). It is ciphertext, dropped on success.
-  private downloaded: Wrapped | null = null;
+  protected downloaded: Wrapped | null = null;
 
   /** baseURL: "" for the same origin, or the server URL (browser extension). */
   constructor(private readonly baseURL = "") {}
@@ -454,7 +466,7 @@ export class VaultClient {
 
   async deleteProject(entry: ProjectEntry): Promise<void> {
     if (!entry.etag) throw new Error(messages().reloadBeforeProjectDelete);
-    await this.api("DELETE", `/api/v1/items/${entry.id}`, undefined, { "If-Match": entry.etag });
+    await this.api("POST", `/api/v1/items/${entry.id}/trash`, undefined, { "If-Match": entry.etag });
   }
 
   private async storeRecord(id: string, ciphertext: Uint8Array, headers?: Record<string, string>): Promise<string> {
@@ -462,13 +474,9 @@ export class VaultClient {
     return id;
   }
 
-  /**
-   * Deletes the entry as it was read (refused if the server copy changed since),
-   * then its attachments but those listed in keep (still used by another item).
-   */
-  async deleteItem(entry: Entry, keep: string[] = []): Promise<void> {
-    await this.api("DELETE", `/api/v1/items/${entry.id}`, undefined, { "If-Match": entry.etag });
-    for (const a of entry.item.attachments ?? []) if (!keep.includes(a.id)) await this.deleteAttachment(a.id);
+  /** Older servers must reject this request instead of permanently deleting the item. */
+  async deleteItem(entry: Entry, _keep?: string[]): Promise<void> {
+    await this.api("POST", `/api/v1/items/${entry.id}/trash`, undefined, { "If-Match": entry.etag });
   }
 
   depositKeys(): Promise<DepositKeyInfo[]> {

@@ -216,8 +216,8 @@ test("an empty encrypted project can be listed and deleted with its ETag", async
   try {
     await new VaultClient().deleteProject(listing.projects[0]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    expect(fetchMock).toHaveBeenCalledWith("/api/v1/items/0a", {
-      method: "DELETE",
+    expect(fetchMock).toHaveBeenCalledWith("/api/v1/items/0a/trash", {
+      method: "POST",
       body: undefined,
       headers: { "If-Match": "0a-etag", "X-Keyfold-CSRF": "1" },
     });

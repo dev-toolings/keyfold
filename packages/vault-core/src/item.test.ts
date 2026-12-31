@@ -88,7 +88,7 @@ test("reads v5 items and rejects unknown environments", () => {
   expect(upgrade({ ...item, environment: "" })).toStrictEqual({ item, old: false });
   expect(isItem({ ...item, v: 4 })).toBe(false);
   expect(() => upgrade({ ...item, v: 4 })).toThrow("v4");
-  expect(() => upgrade({ ...item, v: 6 })).toThrow("v6");
+  expect(() => upgrade({ ...item, v: 7 })).toThrow("v7");
 
   const invalid = { ...item, environment: "staging" };
   expect(isItem(invalid)).toBe(false);

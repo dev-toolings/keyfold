@@ -1,0 +1,13 @@
+[
+  {
+    "reply": {
+      "profile": "demo",
+      "remaining": 2,
+      "revoked": false,
+      "operations": [{ "name": "demo.plan", "service": "demo", "kind": "command", "approval": true }]
+    },
+    "status": "ok"
+  },
+  { "reply": { "profile": "demo", "remaining": 0, "revoked": true, "operations": [] }, "status": "denied" },
+  { "reply": { "profile": "legacy" }, "status": "unsupported" }
+]

@@ -31,8 +31,14 @@ master password can also be changed. TOTP is optional for direct local access.
   failures expire 15 minutes after the last counted failure. The server tracks
   up to 1,024 remote clients and returns HTTP 429 with `Retry-After` to new
   remote clients while all slots have active limits.
-- The secret is stored in clear in the database, `data/keyfold.db` (0600): the server must read
-  it alone. TOTP does not protect a stolen disk.
+- By default the server reads its TOTP seed from `data/keyfold.db` (0600).
+  To protect the seed separately from database copies, configure a
+  [factor key](factor.md). Plan for recovery of both the key and the data.
+- [Security keys](webauthn.md) and single-use recovery codes can satisfy the
+  online second factor. Neither grants a decrypted session on its own.
+  Keep recovery codes separately. When recovering from a lost phone, reserve
+  one code to sign in and a second to disable the old factor. Enroll a new
+  factor, replace the recovery codes and revoke the lost device's sessions.
 - Phone lost: on the server machine, `keyfold-server -disable-totp -data ./data`.
 
 Changing the master password re-wraps the same identity: items are not
@@ -76,7 +82,7 @@ password.
   keeps sessions in its database, by the SHA-256 of their token, so a restart
   (a deployment) leaves unlocked clients unlocked.
 - Responses that pass the host check carry a Content-Security-Policy (files from
-  the server only, the breach check API as the sole external connection, inline
+  the server only, the breach check API and explicitly enabled alias providers, inline
   styles allowed, inline scripts blocked), `X-Frame-Options: DENY`,
   `X-Content-Type-Options: nosniff` and
   `Referrer-Policy: no-referrer`. API responses also carry `Cache-Control: no-store`.
@@ -87,7 +93,8 @@ password.
 - The web UI never sees its session token. A regular browser tab without
   offline access keeps the decrypted identity
   for 7 days in IndexedDB, encrypted with an AES-GCM key the browser made non
-  extractable, so other tabs and later browser runs stay unlocked. Locking the
+  extractable. An idle timer limits automatic restoration across tabs.
+  Its default is 15 minutes. Locking the
   vault, a session-expired response or the end of the 7 days deletes both.
   The browser profile holds no identity in clear, but a script running on the
   vault origin can still use the key to decrypt it.
@@ -100,6 +107,13 @@ password.
   the cookie. A rejected session suspends local unlock until online login.
   The default local copy has no time limit. A stolen copy allows password
   guessing even if a time limit was set. Install only on a trusted device.
+- The optional item prompt requires the master password again in the web
+  interface. The browser extension excludes marked entries from suggestions.
+  This is a user interface safeguard. It adds no separate encryption layer
+  and does not revoke CLI access, exported copies or existing agent grants.
+- Device IDs group logins linked by a live browser session. They are not
+  hardware identifiers. Revocation takes effect on the next authenticated
+  request. It cannot erase a local copy while its device remains disconnected.
 
 ## Rebuilding a release binary
 

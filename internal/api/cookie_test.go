@@ -154,11 +154,13 @@ func TestLockClosesTheCookieSession(t *testing.T) {
 // than GET. TestEveryStateChangingRouteNeedsTheCSRFHeader reads api.go to
 // check this list is whole, so a new route cannot skip the check unnoticed.
 var stateChangingRoutes = []string{
+	"POST /api/v1/sessions/challenge", "POST /api/v1/sessions/revoke",
 	"PUT /api/v1/items/{id}", "DELETE /api/v1/items/{id}",
+	"POST /api/v1/items/{id}/trash", "POST /api/v1/trash/{id}/restore", "DELETE /api/v1/trash/{id}",
 	"PUT /api/v1/blobs/{id}", "DELETE /api/v1/blobs/{id}",
 	"POST /api/v1/lock", "PUT /api/v1/identity",
 	"POST /api/v1/rekey", "POST /api/v1/rekey/finish",
-	"POST /api/v1/totp/setup", "POST /api/v1/totp/enable", "POST /api/v1/totp/disable",
+	"POST /api/v1/totp/setup", "POST /api/v1/totp/enable", "POST /api/v1/totp/disable", "POST /api/v1/totp/recovery",
 	"POST /api/v1/deposit-keys", "DELETE /api/v1/deposit-keys/{id}",
 	"PUT /api/v1/deposit-keys/{id}/catalog", "DELETE /api/v1/deposits/{key}/{id}",
 }

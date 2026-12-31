@@ -52,9 +52,11 @@ commands:
   generate [-len 24] [-symbols=false] [-words N]
                              print a random password or EFF passphrase
   totp <name>                print the current TOTP code of an item
-  export [-format keyfold|bitwarden-json] [-o file] (-encrypt | -plaintext)
+  export [-format keyfold|portable|bitwarden-json] [-o file] (-encrypt | -plaintext)
                              export every item; -encrypt asks a passphrase
-  import -format keyfold|bitwarden-json|1password-1pux|csv <file>
+  import [-preview | -confirm receipt] -format FORMAT <file>
+                             keyfold, portable, bitwarden-json, bitwarden-zip,
+                             1password-1pux, keepass-xml or csv
                              add the items of an export; one already present
                              is skipped, a taken name gets a " (2)" suffix
   list                       print name, kind, project and environment as tab-separated columns
@@ -63,7 +65,12 @@ commands:
                              file items under a project and an environment,
                              values untouched; -project "" or -env "" clears;
                              a new project is created as in the web UI
-  rm <name>                  delete an item
+  rm <name>                  move an item to trash for 30 days
+  trash [list|restore ID|purge ID --confirm]
+  offline sync|list|search QUERY|read REF|remove
+  family status | invite | accept | revoke | remove | leave | transfer
+         accept-transfer | role | group-add | group-remove | grant
+         create | put | delete | read (changes require --confirm REVISION)
   migrate [-apply]           rewrite items in the current format (dry run
                              without -apply)
   rekey                      convert the vault to a hybrid post-quantum key
@@ -81,8 +88,8 @@ commands:
                              run a Linux command isolated by Bubblewrap
   agent grant ITEM...        allow the agents of this user to use these items
                              without unlock, until ungrant (owner terminal)
-  agent grants | ungrant ITEM
-                             list or remove standing grants
+  agent grants [-status] | renew ITEM | ungrant ITEM
+                             list, check, renew or remove standing grants
   agent exec -env VAR=kf://item/field [-env ...] -- cmd [args]
                              run cmd with granted values, masked in its output
   agent sessions | logs ID | console ID | revoke [ID|--all]
@@ -167,8 +174,10 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 			err = cmdGrant(c, rest[1:], stdin, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 		} else if len(rest) == 1 && rest[0] == "grants" {
 			err = listGrants(c.Base, stdout)
-		} else if len(rest) == 2 && rest[0] == "ungrant" {
-			err = ungrant(c.Base, rest[1])
+		} else if len(rest) == 2 && rest[0] == "grants" && rest[1] == "-status" {
+			err = grantStatus(c, stdout)
+		} else if len(rest) == 2 && (rest[0] == "renew" || rest[0] == "ungrant") {
+			err = changeGrant(c, rest[0], rest[1], stdin, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
 		} else if len(rest) > 0 && rest[0] == "exec" {
 			code, err = execGranted(c.Base, rest[1:], stdin, stdout, stderr)
 		} else if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
@@ -217,6 +226,12 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 		return cmdVerify(c, rest, stdout, stderr)
 	case "move":
 		err = cmdMove(c, rest, stderr)
+	case "family":
+		err = cmdFamily(c, rest, stdout)
+	case "offline":
+		err = cmdOffline(c, rest, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stdout, stderr)
+	case "trash":
+		err = cmdTrash(c, rest, stdout)
 	case "rm":
 		err = cmdRm(c, rest)
 	case "migrate":
@@ -677,13 +692,5 @@ func cmdRm(c *client.Client, args []string) error {
 	if !ok {
 		return fmt.Errorf("no item named %q", args[0])
 	}
-	if err := c.DoWith("DELETE", "/api/v1/items/"+e.ID, http.Header{"If-Match": {e.ETag}}, nil, nil); err != nil {
-		return err
-	}
-	// Then its attachments. One left behind is ciphertext nothing points to:
-	// a failure here is not worth failing the command.
-	for _, b := range e.Item.Attachments {
-		c.Do("DELETE", "/api/v1/blobs/"+b.ID, nil, nil)
-	}
-	return nil
+	return c.DoWith("POST", "/api/v1/items/"+e.ID+"/trash", http.Header{"If-Match": {e.ETag}}, nil, nil)
 }

@@ -45,8 +45,8 @@ const fr = {
   itemTooRecent: (v: number) => `Élément au format v${v}, plus récent que cette application.`,
   projectFormatReserved: "Le format v4 est réservé aux projets.",
   hibpStatus: (status: number) => `Have I Been Pwned a répondu ${status}.`,
-  itemFormatRefused: (name: string, v: number, a: number, b: number, c: number) =>
-    `Élément « ${name} » au format v${v}, attendu v${a}, v${b} ou v${c}.`,
+  itemFormatRefused: (name: string, v: number, a: number, b: number, c: number, d: number) =>
+    `Élément « ${name} » au format v${v}, attendu v${a}, v${b}, v${c} ou v${d}.`,
   unknownKind: (kind: string) => `Type inconnu : ${kind}.`,
   invalidTotpSecret: "Secret TOTP invalide.",
   invalidTotpUri: "URI TOTP invalide.",
@@ -91,7 +91,7 @@ const en: Messages = {
   itemTooRecent: (v) => `Item in format v${v}, newer than this application.`,
   projectFormatReserved: "Format v4 is reserved for projects.",
   hibpStatus: (status) => `Have I Been Pwned answered ${status}.`,
-  itemFormatRefused: (name, v, a, b, c) => `Item "${name}" in format v${v}, expected v${a}, v${b} or v${c}.`,
+  itemFormatRefused: (name, v, a, b, c, d) => `Item "${name}" in format v${v}, expected v${a}, v${b}, v${c} or v${d}.`,
   unknownKind: (kind) => `Unknown type: ${kind}.`,
   invalidTotpSecret: "Invalid TOTP secret.",
   invalidTotpUri: "Invalid TOTP URI.",

@@ -32,7 +32,11 @@ export function hibpEnabled(): boolean {
 
 export function setHibpEnabled(on: boolean): void {
   if (on) localStorage.setItem(HIBP_KEY, "on");
-  else localStorage.removeItem(HIBP_KEY);
+  else {
+    localStorage.removeItem(HIBP_KEY);
+    localStorage.removeItem("keyfold.hibp.daily");
+  }
+  window.dispatchEvent(new Event("keyfold.hibp.daily"));
 }
 
 /** Keys of the sidebar projects left expanded in this tab. */

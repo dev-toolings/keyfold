@@ -17,6 +17,7 @@ import {
   type ServerHealth,
   SHORT_LENGTH,
   STALE_DAYS,
+  trash,
   WEAK_BITS,
 } from "@/vault";
 import { useVault } from "@/vault-context";
@@ -32,7 +33,11 @@ export function HealthPage() {
     no2fa: t.health.rules.no2fa,
   };
   const [server, setServer] = useState<ServerHealth | null>(null);
-  const [inventory, setInventory] = useState<{ listing: Listing | null; files: string[] | null } | null>(null);
+  const [inventory, setInventory] = useState<{
+    listing: Listing | null;
+    files: string[] | null;
+    retained: string[] | null;
+  } | null>(null);
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -43,7 +48,12 @@ export function HealthPage() {
     setBusy(true);
     setError("");
     setInventory(null);
-    const [status, items, files] = await Promise.allSettled([health(), listItems(), listAttachmentIds()]);
+    const [status, items, files, retained] = await Promise.allSettled([
+      health(),
+      listItems(),
+      listAttachmentIds(),
+      trash.attachmentIds(),
+    ]);
     if (id !== checkId.current) return;
     setServer(status.status === "fulfilled" ? status.value : null);
     setCheckedAt(status.status === "fulfilled" ? new Date() : null);
@@ -51,6 +61,7 @@ export function HealthPage() {
     setInventory({
       listing: items.status === "fulfilled" ? items.value : null,
       files: files.status === "fulfilled" ? files.value : null,
+      retained: retained.status === "fulfilled" ? retained.value : null,
     });
     setBusy(false);
   }, []);
@@ -65,10 +76,12 @@ export function HealthPage() {
   const unreadableItems = listing?.unreadable ?? [];
   const decryptedCount = listing ? listing.entries.length + listing.projects.length : 0;
   const referenced = new Set(listing?.entries.flatMap(({ item }) => item.attachments?.map(({ id }) => id) ?? []));
+  for (const id of inventory?.retained ?? []) referenced.add(id);
   const stored = new Set(inventory?.files);
   const complete =
     listing &&
     inventory?.files &&
+    inventory.retained &&
     unreadableItems.length === 0 &&
     server?.items === decryptedCount &&
     server?.blobs === stored.size;
@@ -186,7 +199,7 @@ export function HealthPage() {
                   ) : (
                     <>
                       {t.health.noCode}{" "}
-                      <Link to="/personal/settings" className="underline">
+                      <Link to="/personal/settings?section=authentication" className="underline">
                         {t.health.enableIt}
                       </Link>
                     </>

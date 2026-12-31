@@ -3,7 +3,8 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import { type Location, Navigate, useLocation, useNavigate } from "react-router";
 import { z } from "zod";
 import { AppUpdate } from "@/components/app-update";
-import { TotpCodeInput } from "@/components/totp-code-input";
+import { DeviceUnlock } from "@/components/device-unlock";
+import { RecoveryInput } from "@/components/recovery-input";
 import { TotpSetup } from "@/components/totp-setup";
 import { Button } from "@/components/ui/button";
 import { FieldError, focusFirstInvalidField } from "@/components/ui/field-error";
@@ -11,7 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useT } from "@/i18n";
+import { useLang, useT } from "@/i18n";
 import { createVaultSchema, setupEmailSchema, totpCodeSchema, unlockVaultSchema } from "@/lib/form-validation";
 import { errorMessage } from "@/lib/labels";
 import * as vault from "@/vault";
@@ -52,8 +53,10 @@ export function UnlockPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const from = (location.state as { from?: Location } | null)?.from;
-  const project = from?.pathname === "/personal/ai" && from.hash?.startsWith("#kf-project=") ? from.hash : "";
-  const target = from ? `${from.pathname}${from.search}${project}` : "/personal/dashboard";
+  const keepHash =
+    (from?.pathname === "/personal/ai" && from.hash?.startsWith("#kf-project=")) ||
+    (from?.pathname === "/personal/settings" && from.hash === "#emergency");
+  const target = from ? `${from.pathname}${from.search}${keepHash ? from.hash : ""}` : "/personal/dashboard";
   const [status, setStatus] = useState<(vault.Status & { offline: boolean }) | null>(null);
   const [offerTotp, setOfferTotp] = useState(false);
   const [requiresServerAccess, setRequiresServerAccess] = useState(
@@ -540,6 +543,8 @@ function PasswordForm({
   // TOTP code when the server asks one. The code step is skipped once the
   // identity is downloaded: a retry after a wrong password needs no new code.
   const [step, setStep] = useState<"credentials" | "code">("credentials");
+  const fr = useLang().lang === "fr";
+  const [verified, setVerified] = useState(false);
   const askEmail = !first && emailLogin;
   const needsCode = !first && totp && !vault.hasDownloadedIdentity();
   const showTotpCode = needsCode && step === "code";
@@ -563,6 +568,7 @@ function PasswordForm({
 
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
     setError("");
     const result = validation ?? validate();
     if (!result.success || (emailCheck && !emailCheck.success) || (showInstallToken && !installToken.trim())) {
@@ -596,6 +602,30 @@ function PasswordForm({
     }
   }
 
+  async function authenticateKey() {
+    if (busy) return;
+    if (askEmail && !setupEmailSchema.safeParse(email).success) {
+      setError(fr ? "Saisissez votre adresse e-mail." : "Enter your email address.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      await vault.signInWithPasskey(email.trim());
+      setVerified(true);
+      setCode("");
+      setStep("credentials");
+    } catch {
+      setError(
+        fr
+          ? "Vérification impossible. Réessayez ou utilisez un code."
+          : "Verification failed. Try again or use a code.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (showServerGuide) {
     return (
       <ServerAccessGuide
@@ -624,6 +654,7 @@ function PasswordForm({
                   : t.unlock.form.introPassword}
         </p>
       </header>
+      {offline && <DeviceUnlock busy={busy} setBusy={setBusy} onDone={onDone} />}
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         {vault.installed && !offline && !showTotpCode && (
           <p className="text-sm text-muted-foreground">{t.offline.installed}</p>
@@ -709,21 +740,7 @@ function PasswordForm({
             <FieldError id="confirm" error={confirmError} />
           </div>
         )}
-        {showTotpCode && (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="code" isRequired>
-              {t.common.twoFactorCode}
-            </Label>
-            <TotpCodeInput
-              id="code"
-              invalid={!!codeError}
-              describedBy={codeError ? "code-error" : undefined}
-              value={code}
-              onChange={setCode}
-            />
-            <FieldError id="code" error={codeError} />
-          </div>
-        )}
+        {showTotpCode && <RecoveryInput id="code" value={code} error={codeError} disabled={busy} onChange={setCode} />}
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -742,6 +759,21 @@ function PasswordForm({
                 : t.unlock.form.unlock}
           {!busy && <ArrowRight aria-hidden="true" />}
         </Button>
+        {needsCode &&
+          location.protocol === "https:" &&
+          typeof PublicKeyCredential !== "undefined" &&
+          typeof PublicKeyCredential.parseRequestOptionsFromJSON === "function" && (
+            <Button type="button" variant="outline" disabled={busy} onClick={authenticateKey}>
+              {fr ? "Utiliser une clé d’accès ou de sécurité" : "Use a passkey or security key"}
+            </Button>
+          )}
+        {verified && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {fr
+              ? "Clé vérifiée. Le mot de passe principal reste nécessaire pour déchiffrer le coffre."
+              : "Key verified. Enter your master password to decrypt the vault."}
+          </p>
+        )}
         {offline && (
           <Button type="button" variant="ghost" size="sm" disabled={busy || refreshing} onClick={onServerLogin}>
             {t.offline.serverLogin}

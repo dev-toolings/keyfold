@@ -118,6 +118,7 @@ func TestVerifyRestoredVault(t *testing.T) {
 		want []string
 	}{
 		{"complete", 0, []string{"listed=3 readable=3 unreadable=0 inventory=complete", "referenced=2 verified=2", "listed=2 unreferenced=0", "result: complete"}},
+		{"trash", 0, []string{"listed=3 readable=3 unreadable=0 inventory=complete", "referenced=2 verified=2", "listed=2 unreferenced=0", "result: complete"}},
 		{"orphan", 0, []string{"referenced=2 verified=2 missing=0", "listed=3 unreferenced=1", "result: complete"}},
 		{"missing", exitPartial, []string{"referenced=2 verified=1 missing=1", "listed=2 unreferenced=1", "result: incomplete"}},
 		{"damaged", exitPartial, []string{"referenced=2 verified=1 missing=0 unreadable=1", "result: incomplete"}},
@@ -145,6 +146,10 @@ func TestVerifyRestoredVault(t *testing.T) {
 			}
 			t.Cleanup(func() { st.Close() })
 			switch tc.name {
+			case "trash":
+				if err := st.Delete(itemID, ""); err != nil {
+					t.Fatal(err)
+				}
 			case "missing", "orphan":
 				putBlob(t, st, orphanID, encrypt(t, "orphan"))
 				if tc.name == "missing" {
