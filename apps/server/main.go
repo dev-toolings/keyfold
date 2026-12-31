@@ -25,6 +25,7 @@ import (
 	"keyfold/internal/logger"
 	"keyfold/internal/smtpmail"
 	"keyfold/internal/store"
+	"keyfold/internal/tenants"
 	"keyfold/internal/version"
 )
 
@@ -38,6 +39,9 @@ func main() {
 	maxBlob := flag.Int64("max-blob", api.DefaultMaxBlob, "largest attachment accepted, in bytes")
 	allowedHosts := flag.String("allowed-hosts", os.Getenv("KEYFOLD_ALLOWED_HOSTS"),
 		"comma separated host names accepted besides loopback ones: the names a TLS reverse proxy answers to (default $KEYFOLD_ALLOWED_HOSTS)")
+	extensionOrigin := flag.String("extension-origin", os.Getenv("KEYFOLD_EXTENSION_ORIGIN"), "exact trusted browser extension origin for bearer sessions")
+	factorFile := flag.String("factor-key-file", os.Getenv("KEYFOLD_FACTOR_KEY_FILE"), "private 32-byte login factor protection key file")
+	previousFile := flag.String("previous-factor-key-file", "", "previous login factor key file during rotation only")
 	disableTOTP := flag.Bool("disable-totp", false, "turn the second factor off and exit (recovery, needs disk access)")
 	backup := flag.String("backup", "", "write the whole data directory to this new archive `file`, or to standard output with -, and exit (a server may be running)")
 	recipient := flag.String("backup-recipient-file", "", "encrypt -backup to the age public recipient in this file")
@@ -45,6 +49,9 @@ func main() {
 	identity := flag.String("restore-identity-file", "", "decrypt -restore with the age identity in this file")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	probe := flag.Bool("probe", false, "ask the server on the -listen address whether it is alive, then exit 0 if it is and 1 if not")
+	family := flag.Bool("family", false, "enable shared collections across explicitly attached accounts")
+	var tenantSpecs []string
+	flag.Func("tenant", "additional vault host=absolute-directory (repeatable)", func(spec string) error { tenantSpecs = append(tenantSpecs, spec); return nil })
 	flag.Parse()
 	if *showVersion {
 		fmt.Println("keyfold-server", version.Display())
@@ -101,7 +108,14 @@ func main() {
 		slog.Error("lock data dir", "err", err, "data", *data)
 		os.Exit(1)
 	}
-	opts := api.Options{MaxBlob: *maxBlob, Hosts: hostList(*allowedHosts)}
+	if *extensionOrigin != "" && !api.ValidExtensionOrigin(*extensionOrigin) {
+		slog.Error("invalid extension origin")
+		os.Exit(2)
+	}
+	opts := api.Options{ExtensionOrigin: *extensionOrigin, MaxBlob: *maxBlob, Hosts: hostList(*allowedHosts)}
+	if *family {
+		opts.Family = api.NewFamily(st)
+	}
 	if err := emailSetup(&opts); err != nil {
 		slog.Error("email setup", "err", err)
 		os.Exit(1)
@@ -113,6 +127,28 @@ func main() {
 			slog.Warn("web dir not found, serving the API only", "dir", *web)
 		}
 	}
+	roots := []string{*data, *web}
+	for _, spec := range tenantSpecs {
+		_, dir, _ := strings.Cut(spec, "=")
+		roots = append(roots, dir)
+	}
+	key, err := readFactorKey(*factorFile, roots)
+	if err != nil {
+		slog.Error("factor key", "err", err)
+		os.Exit(1)
+	}
+	previous, err := readFactorKey(*previousFile, roots)
+	if err != nil {
+		slog.Error("previous factor key", "err", err)
+		os.Exit(1)
+	}
+	handler, err := tenants.New(st, *data, opts, tenantSpecs, key, previous)
+	clear(key)
+	clear(previous)
+	if err != nil {
+		slog.Error("configure accounts", "err", err)
+		os.Exit(1)
+	}
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
 		slog.Error("listen", "err", err)
@@ -121,7 +157,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	slog.Info("keyfold-server listening", "url", "http://"+*listen, "data", *data, "allowedHosts", opts.Hosts)
-	if err := serve(ctx, api.New(st, opts), ln); err != nil {
+	if err := serve(ctx, handler, ln); err != nil {
 		slog.Error("server stopped", "err", err)
 		os.Exit(1)
 	}

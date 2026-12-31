@@ -111,3 +111,54 @@ at the root. `make help` lists every command.
 operator-local directory excluded from Git. `make deploy-prod` updates a host installation of the vault over
 ssh (`packaging/deploy-host.sh`) to the pushed HEAD, and reads `VAULT_HOST` and `VAULT_URL` from
 `deploy/vault.mk`.
+
+## Active sessions
+
+Settings groups browser logins when the browser presents a still-active cookie.
+A new browser profile, a login after expiry and each bearer login appear
+separately. These groups identify related sessions, not physical hardware.
+Expired sessions are omitted. Older sessions keep their unknown login time.
+Their idle policy distinguishes web sessions from CLI or API access. The optional
+`browser` and `platform` fields show names reported at sign-in or on a later
+authenticated request. These are display hints, not verified identities.
+Session records store no raw User-Agent, IP address or device model. The labels
+are removed with the session. Revoking a group or all other sessions
+requires a fresh challenge bound to the calling session and selection. Settings
+asks for the master password locally. The current session stays signed in.
+Revocation denies the next server request but cannot erase disconnected copies.
+
+## Chrome and Firefox extensions
+
+By default no extension origin is trusted. For a trusted installation set
+`KEYFOLD_EXTENSION_ORIGIN` or `-extension-origin` to `chrome-extension://` followed
+by the exact 32-character ID shown in Chrome's extension manager, without a
+trailing slash. For Firefox use the exact `moz-extension://` origin and its
+profile-specific UUID instead. Restart the server after changing the value. Only one ID is
+accepted. Remove the setting and restart to remove the exception. Also revoke
+the extension session in Settings to invalidate an outstanding bearer token.
+
+The extension must omit cookies and use the standard bearer login. Its browser
+origin may read status, identity and items, request a challenge and a session,
+save an item and lock. Authorization and second-factor requirements still apply.
+Older servers may reject preflight or login. Upgrade and check the configured ID
+before retrying. Never disable cross-origin protection. This browser policy does
+not restrict what an independent non-browser bearer client can request.
+
+See [private accounts](tenants.md) for the opt-in `-tenant` host mapping.
+
+## Login recovery
+
+With TOTP enabled, Settings accepts a fresh authenticator code to issue ten
+single-use recovery codes. Record them privately when displayed. Generating
+a new set replaces every earlier code. Enter one instead of the authenticator
+code at login and another to disable the lost factor. A code is consumed when
+the server returns the encrypted identity, even if the subsequent password
+check fails. It never replaces the master password. Re-enroll immediately.
+Active sessions stay open until revoked or expired. For operator recovery
+and optional protection of the login factor at rest, see [factor keys](factor.md).
+
+For optional email aliases, `KEYFOLD_ALIAS_PROVIDERS` accepts `simplelogin`,
+`addy` or both separated by a comma. This allows connections only to the
+corresponding application API origins. Unknown entries have no effect.
+For Safari extensions use the exact `safari-web-extension://` origin and
+lowercase UUID. No browser origin is enabled by default.
