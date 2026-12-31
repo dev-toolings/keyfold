@@ -1,0 +1,55 @@
+:root {
+  color-scheme: light dark;
+  font:
+    14px / 1.5 system-ui,
+    sans-serif;
+}
+body {
+  width: 340px;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+header,
+article {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+strong {
+  font-size: 18px;
+}
+label,
+article,
+details {
+  display: block;
+  margin-block: 12px;
+}
+input:not([type="checkbox"]),
+button {
+  font: inherit;
+  padding: 7px;
+  border-radius: 6px;
+  border: 1px solid GrayText;
+  box-sizing: border-box;
+}
+input:not([type="checkbox"]) {
+  width: 100%;
+}
+summary,
+button {
+  cursor: pointer;
+}
+button {
+  margin: 3px 4px 3px 0;
+}
+:focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: 2px;
+}
+#items,
+#preview {
+  max-height: 230px;
+  overflow: auto;
+  padding-inline: 5px;
+}
