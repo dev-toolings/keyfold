@@ -238,7 +238,8 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
 
 export function VaultPage() {
   const t = useT();
-  const { entries, projects, removeProject, renameProject, loading, error, flags, now, device } = useVault();
+  const { entries, projects, removeProject, renameProject, loading, hasListing, error, flags, now, device } =
+    useVault();
   const notify = useToast();
   const [deletingProject, setDeletingProject] = useState(false);
   // After a confirmed deletion the trigger disappears: focus moves to the page title instead.
@@ -423,12 +424,16 @@ export function VaultPage() {
             </h2>
             {scopeEnvironment && <EnvironmentBadge environment={scopeEnvironment} />}
           </div>
-          <p className="text-sm text-muted-foreground">
-            {t.vault.encryptedItems(kind && kindIsView ? counts[kind] : scopeEntries.length)}
+          <p className="flex min-h-5 items-center text-sm text-muted-foreground">
+            {loading ? (
+              <Skeleton className="h-3 w-32" />
+            ) : (
+              hasListing && t.vault.encryptedItems(kind && kindIsView ? counts[kind] : scopeEntries.length)
+            )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!device.offline && <Batch rows={rows} />}
+          {hasListing && !device.offline && <Batch rows={rows} />}
           <Button
             size="sm"
             variant={archived ? "secondary" : "outline"}
@@ -602,7 +607,7 @@ export function VaultPage() {
         {!kindIsView && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="sm" className="pointer-coarse:min-h-11">
+              <Button variant="outline" size="sm" disabled={!hasListing} className="pointer-coarse:min-h-11">
                 {t.common.type}
                 {kind && (
                   <Badge variant="secondary" size="sm">
@@ -631,7 +636,7 @@ export function VaultPage() {
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm">
+            <Button variant="outline" size="sm" disabled={!hasListing}>
               <ListFilter />
               {t.common.status}
               {filter && (
@@ -736,20 +741,18 @@ export function VaultPage() {
             {t.vault.clearFilters}
           </Button>
         )}
-        <span className="ml-auto text-xs text-muted-foreground">{t.vault.results(rows.length)}</span>
+        <span className="ml-auto text-xs text-muted-foreground">
+          {loading ? <Skeleton className="h-3 w-16" /> : hasListing && t.vault.results(rows.length)}
+        </span>
       </div>
 
       {error && <p className="text-sm text-destructive">{error}</p>}
 
       <Frame>
         <FramePanel className="p-0">
-          {loading ? (
-            <div className="flex flex-col gap-2 p-4">
-              {[0, 1, 2, 3, 4].map((i) => (
-                <Skeleton key={i} className="h-9" />
-              ))}
-            </div>
-          ) : scopeEntries.length === 0 ? (
+          {!loading && !hasListing ? (
+            <p className="p-4 text-sm text-muted-foreground">{t.search.unavailable}</p>
+          ) : hasListing && scopeEntries.length === 0 ? (
             <EmptyState
               icon={<Layers />}
               title={vaultScope.kind === "all" ? t.common.emptyVault : t.vault.emptyView}
@@ -765,7 +768,7 @@ export function VaultPage() {
                 )
               }
             />
-          ) : rows.length === 0 ? (
+          ) : hasListing && rows.length === 0 ? (
             <EmptyState
               icon={<SearchX />}
               title={t.vault.noResult}
@@ -784,7 +787,12 @@ export function VaultPage() {
             />
           ) : (
             // min-w keeps the name column readable: narrow screens scroll the table sideways.
-            <Table className="min-w-[52rem] table-fixed">
+            <Table className="min-w-[52rem] table-fixed" aria-busy={loading}>
+              {loading && (
+                <caption role="status" className="sr-only">
+                  {t.unlock.loadingVault}
+                </caption>
+              )}
               <colgroup>
                 <col />
                 <col className="w-48" />
@@ -806,6 +814,27 @@ export function VaultPage() {
                 ))}
               </TableHeader>
               <TableBody>
+                {loading &&
+                  [0, 1, 2, 3, 4].map((i) => (
+                    <TableRow key={i} aria-hidden="true" className="h-14 hover:bg-transparent">
+                      <TableCell className="pl-4">
+                        <Skeleton className={i % 2 ? "h-3.5 w-1/2" : "h-3.5 w-3/4"} />
+                        <Skeleton className="mt-2 h-3 w-1/3" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-4 w-24" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-3 w-16" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="h-5 w-20 rounded-full" />
+                      </TableCell>
+                      <TableCell>
+                        <Skeleton className="ml-auto mr-2 h-6 w-14" />
+                      </TableCell>
+                    </TableRow>
+                  ))}
                 {table.getRowModel().rows.map((row) => (
                   <TableRow
                     key={row.id}

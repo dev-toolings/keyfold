@@ -15,6 +15,7 @@ import {
   Globe,
   HelpCircle,
   Laptop,
+  LoaderCircle,
   LogOut,
   Puzzle,
   RefreshCw,
@@ -148,7 +149,7 @@ function SessionList({
   setDone: (n: number | null) => void;
   refresh: () => void;
 }) {
-  const { device, loading } = useVault();
+  const { device, loading, checkingConnection } = useVault();
   const { lang } = useLang();
   const m = messages[lang];
   const navigate = useNavigate();
@@ -208,7 +209,7 @@ function SessionList({
       setBusy(false);
     }
   }
-  if (offline) return <p role="status">{m.offline}</p>;
+  if (offline && !checkingConnection) return <p role="status">{m.offline}</p>;
   return (
     <>
       {done !== null && (
@@ -221,18 +222,15 @@ function SessionList({
           {m.failed}
         </p>
       )}
-      {!sessions && !error ? (
-        <p role="status">{m.loading}</p>
-      ) : (
-        <DeviceTable
-          sessions={sessions}
-          onSelect={select}
-          onRefresh={() => {
-            setDone(null);
-            refresh();
-          }}
-        />
-      )}
+      <DeviceTable
+        sessions={sessions}
+        loading={!sessions && !error}
+        onSelect={select}
+        onRefresh={() => {
+          setDone(null);
+          refresh();
+        }}
+      />
       <Dialog
         open={Boolean(target)}
         onOpenChange={(open) => {
@@ -323,10 +321,12 @@ const dateColumns = [
 
 export function DeviceTable({
   sessions,
+  loading,
   onSelect,
   onRefresh,
 }: {
   sessions: Session[] | null;
+  loading: boolean;
   onSelect: (device: string) => void;
   onRefresh: () => void;
 }) {
@@ -383,7 +383,7 @@ export function DeviceTable({
       <p className="mb-4 text-sm text-muted-foreground">{m.hint}</p>
       <Card className="gap-0 py-0">
         <div className="flex items-center justify-between gap-2 p-3 @md:p-4">
-          {sessions && sessions.length > 0 && (
+          {(loading || !!sessions?.length) && (
             <div className="relative min-w-0 max-w-xs flex-1">
               <Search
                 aria-hidden="true"
@@ -391,6 +391,7 @@ export function DeviceTable({
               />
               <Input
                 type="search"
+                disabled={loading}
                 className="h-10 pl-9 @md:h-9"
                 placeholder={t.shell.search}
                 aria-label={m.search}
@@ -399,12 +400,19 @@ export function DeviceTable({
               />
             </div>
           )}
-          <Button type="button" variant="outline" onClick={onRefresh} title={m.refresh} className="h-10 @md:h-9">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={loading}
+            onClick={onRefresh}
+            title={m.refresh}
+            className="h-10 @md:h-9"
+          >
             <RefreshCw aria-hidden="true" />
             <span className="sr-only @md:not-sr-only">{m.refresh}</span>
           </Button>
         </div>
-        {sessions && (
+        {(loading || sessions) && (
           <Table aria-label={m.title} className="border-t">
             <TableHeader>
               <TableRow className="bg-muted/40 hover:bg-muted/40">
@@ -418,11 +426,16 @@ export function DeviceTable({
                       scope="col"
                       aria-sort={sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined}
                       className={
-                        id === "created" || id === "expires" ? "hidden @2xl:table-cell" : "first:pl-3 @md:first:pl-4"
+                        id === "label"
+                          ? "pl-3 @md:pl-4"
+                          : id === "active"
+                            ? "w-1/3 @2xl:w-1/5"
+                            : "hidden w-[17%] @2xl:table-cell"
                       }
                     >
                       <button
                         type="button"
+                        disabled={loading}
                         onClick={column.getToggleSortingHandler()}
                         aria-label={t.vault.sortBy(label)}
                         className="flex h-10 cursor-pointer items-center gap-1 rounded text-xs font-medium hover:text-primary focus-visible:ring-2"
@@ -440,7 +453,7 @@ export function DeviceTable({
                     </TableHead>
                   );
                 })}
-                <TableHead scope="col" className="w-px">
+                <TableHead scope="col" className="w-12 @md:w-16 @2xl:w-32 @4xl:w-40">
                   <span className="sr-only">{t.vault.actions}</span>
                 </TableHead>
               </TableRow>
@@ -452,7 +465,16 @@ export function DeviceTable({
               {data.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={5} className="py-8 text-center whitespace-normal text-muted-foreground">
-                    {sessions.length ? m.noMatch : m.empty}
+                    {loading ? (
+                      <span role="status" className="inline-flex items-center gap-2">
+                        <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />
+                        {m.loading}
+                      </span>
+                    ) : sessions?.length ? (
+                      m.noMatch
+                    ) : (
+                      m.empty
+                    )}
                   </TableCell>
                 </TableRow>
               )}

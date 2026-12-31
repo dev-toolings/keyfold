@@ -77,7 +77,7 @@ export function ImportCard() {
   const { lang } = useLang(),
     t = copy[lang],
     { common, offline, vaultErrors } = useT();
-  const { entries, device, loading, unreadable, synchronize } = useVault();
+  const { entries, device, loading, checkingConnection, unreadable, synchronize } = useVault();
   const [rows, setRows] = useState<ImportRow[]>([]);
   const [selected, setSelected] = useState(new Set<number>());
   const [results, setResults] = useState<ImportResult[]>([]);
@@ -90,7 +90,13 @@ export function ImportCard() {
       active.current = false;
     };
   }, []);
-  const blocked = device.offline ? offline.onlineOnly : unreadable.length ? vaultErrors.readOnly : "";
+  const blocked = checkingConnection
+    ? common.loading
+    : device.offline
+      ? offline.onlineOnly
+      : unreadable.length
+        ? vaultErrors.readOnly
+        : "";
   const names = new Set(entries.map((e) => e.item.name));
   const preview = rows.map((row) =>
     row.item && names.has(row.item.name)

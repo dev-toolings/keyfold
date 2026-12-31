@@ -57,14 +57,24 @@ type Section = (typeof groups)[number]["items"][number]["id"];
 const destination = (section: string) =>
   section === "general" ? "/personal/settings" : `/personal/settings?section=${section}`;
 
-export function SettingsMenu({ panels }: { panels: Record<Section, ReactNode> }) {
+export function SettingsMenu({
+  panels,
+  pendingPanel,
+}: {
+  panels: Record<Section, ReactNode>;
+  pendingPanel: ReactNode;
+}) {
   const t = useT();
   const labels = t.settings.menu;
   const { sidebar, breadcrumb } = useOutletContext<SettingsOutlet>();
   const { search, hash } = useLocation();
   const params = new URLSearchParams(search);
   const requested = hash === "#emergency" || params.has("organization") ? "family" : params.get("section");
-  const visible = groups.map((group) => ({ ...group, items: group.items.filter((item) => panels[item.id] != null) }));
+  // Keep the requested heading while the server resolves optional sections.
+  const visible = groups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => panels[item.id] != null || (item.id === requested && pendingPanel != null)),
+  }));
   const active = visible.flatMap((group) => group.items).find((item) => item.id === requested)?.id ?? "general";
   const root = useRef<HTMLDivElement>(null);
   const previous = useRef(active);
@@ -121,7 +131,7 @@ export function SettingsMenu({ panels }: { panels: Record<Section, ReactNode> })
           <h2 id="settings-heading" className="text-xl font-semibold tracking-tight">
             {labels[active]}
           </h2>
-          {panels[active]}
+          {panels[active] ?? pendingPanel}
         </section>
       </div>
     </>

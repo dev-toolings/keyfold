@@ -103,7 +103,8 @@ import { type Draft, type ItemSaveState, toDraft, useVault } from "@/vault-conte
 export function ItemDialog() {
   const t = useT();
   const { id } = useParams();
-  const { entries, loading } = useVault();
+  const { entries, loading, checkingConnection, hasListing } = useVault();
+  const pending = loading || checkingConnection;
   const navigate = useNavigate();
   const { search, state } = useLocation();
   const { vaultScope, focusList } = useOutletContext<ItemDialogOutlet>();
@@ -141,8 +142,10 @@ export function ItemDialog() {
     <ItemView key={entry.id} entry={entry} onEdit={() => setEditing(entry)} onDeleted={close} />
   ) : (
     <DialogHeader className="shrink-0 pr-10">
-      <DialogTitle>{loading ? t.common.loading : t.item.notFound}</DialogTitle>
-      <DialogDescription>{loading ? t.item.readingVault : t.item.maybeDeleted}</DialogDescription>
+      <DialogTitle>{pending ? t.common.loading : hasListing ? t.item.notFound : t.unlock.unavailable}</DialogTitle>
+      <DialogDescription>
+        {pending ? t.item.readingVault : hasListing ? t.item.maybeDeleted : t.health.inventoryUnreadable}
+      </DialogDescription>
     </DialogHeader>
   );
   return (
@@ -581,7 +584,16 @@ function ItemForm({
   onCancel: () => void;
 }) {
   const t = useT();
-  const { entries, projects: projectEntries, save, createProject, attach, error, device } = useVault();
+  const {
+    entries,
+    projects: projectEntries,
+    save,
+    createProject,
+    attach,
+    error,
+    device,
+    checkingConnection,
+  } = useVault();
   const [initialDraft] = useState<Draft>(() => ({
     ...toDraft(entry?.item),
     project: entry?.item.project ?? initialProject,
@@ -734,7 +746,7 @@ function ItemForm({
       <ItemHeader title={entry ? t.item.editTitle : t.common.newItem} description={t.item.formText} item={draft} />
       {device.offline && (
         <p role="status" className="text-sm">
-          {t.offline.disconnected}
+          {checkingConnection ? t.common.loading : t.offline.disconnected}
         </p>
       )}
       <fieldset
