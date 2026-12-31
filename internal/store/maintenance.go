@@ -99,7 +99,7 @@ func (s *Store) SeedReady() error {
 		}
 	}
 	var rows int
-	if err := s.db.QueryRow(`SELECT (SELECT count(*) FROM settings) + (SELECT count(*) FROM items) +
+	if err := s.db.QueryRow(`SELECT (SELECT count(*) FROM settings) + (SELECT count(*) FROM items) + (SELECT count(*) FROM trash) +
 		(SELECT count(*) FROM deposit_keys) + (SELECT count(*) FROM sessions)`).Scan(&rows); err != nil {
 		return err
 	}
@@ -151,7 +151,7 @@ func (s *Store) Reset() error {
 	}
 	if err := s.write(func(tx *sql.Tx) error {
 		// The cascade empties deposits and catalogs.
-		for _, table := range []string{"settings", "items", "deposit_keys", "sessions"} {
+		for _, table := range []string{"settings", "items", "trash", "deposit_keys", "sessions"} {
 			if _, err := tx.Exec(`DELETE FROM ` + table); err != nil {
 				return err
 			}
