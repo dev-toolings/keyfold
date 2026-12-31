@@ -99,8 +99,12 @@ password.
   The browser profile holds no identity in clear, but a script running on the
   vault origin can still use the key to decrypt it.
 - The installed PWA automatically retains the password-wrapped identity and
-  encrypted records after synchronization. This removes the automatic unlock
-  key. A browser tab can opt in. IndexedDB also holds item IDs, ETags, the
+  encrypted records after synchronization. A browser tab can opt in. This
+  replaces seven-day automatic restoration with same-tab reloads during
+  the current idle interval. The tab keeps the encrypted identity in
+  sessionStorage, with the non-extractable AES-GCM key in IndexedDB. A
+  script running in that tab can use both. A reload does not extend the
+  idle interval. IndexedDB also holds item IDs, ETags, the
   public recipient, expiry metadata and any previously queued ciphertext.
   Locking clears the decrypted identity in memory and keeps the encrypted
   copy and server cookie. Logging out removes the copy and attempts to revoke

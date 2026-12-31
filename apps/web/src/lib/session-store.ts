@@ -1,18 +1,18 @@
-// Keeps the unlocked vault across tabs and browser restarts for 7 days, as
-// long as the server's session cookie. The decrypted identity is stored
-// encrypted with an AES-GCM key the browser made with extractable: false: a
-// script running in the page could use it, but nothing can read the key out,
-// and the profile on disk holds no identity in clear. Locking deletes both.
-import type { OfflineCopy, OfflineStore } from "@keyfold/vault-core";
+// Regular online sessions can survive a browser restart. Offline vaults
+// instead resume only on a same-tab reload within the active idle interval.
+import { fromBase64, type OfflineCopy, type OfflineStore, toBase64 } from "@keyfold/vault-core";
 import { t } from "@/i18n";
 import { removeStaleEnrollment } from "./device-unlock";
 
 const DB_NAME = "keyfold";
 const STORE = "session";
 const RECORD = "current";
+const RELOAD_KEY = "reload-key";
+const TAB = "keyfold.reload";
 const LIFETIME_MS = 7 * 24 * 60 * 60 * 1000; // the server's cookie lifetime
 
 type Stored = { key: CryptoKey; iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer; recipient: string; expires: number };
+type ReloadKey = { key: CryptoKey; since: number; recipient: string };
 
 function openDB(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -38,8 +38,43 @@ async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
   }
 }
 
+function createKey() {
+  return crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+
+// For offline vaults, IndexedDB alone must not contain enough to resume.
+// Each unlocked tab keeps its own ciphertext. The key is shared only within
+// the same idle interval, so unlocking a second tab does not evict the first.
+export async function saveReload(identity: string, recipient: string, since: number) {
+  const prior = await withStore<ReloadKey | undefined>("readonly", (s) => s.get(RELOAD_KEY));
+  const key = prior?.since === since && prior.recipient === recipient ? prior.key : await createKey();
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(identity));
+  await withStore("readwrite", (s) => {
+    s.delete(RECORD);
+    return s.put({ key, recipient, since } satisfies ReloadKey, RELOAD_KEY);
+  });
+  sessionStorage.setItem(TAB, toBase64(new Uint8Array([...iv, ...new Uint8Array(data)])));
+}
+
+export async function loadReload(since: number) {
+  const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  const encoded = sessionStorage.getItem(TAB);
+  if (!encoded) return null;
+  // A new navigation can inherit sessionStorage from its opener.
+  if (navigation?.type !== "reload") {
+    sessionStorage.removeItem(TAB);
+    return null;
+  }
+  const stored = await withStore<ReloadKey | undefined>("readonly", (s) => s.get(RELOAD_KEY));
+  if (!stored || stored.since !== since) return null;
+  const bytes = fromBase64(encoded);
+  const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.slice(0, 12) }, stored.key, bytes.slice(12));
+  return { identity: new TextDecoder().decode(plain), recipient: stored.recipient };
+}
+
 export async function saveSession(identity: string, recipient: string): Promise<void> {
-  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const key = await createKey();
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(identity));
   const stored: Stored = { key, iv, data, recipient, expires: Date.now() + LIFETIME_MS };
@@ -59,7 +94,15 @@ export async function loadSession(): Promise<{ identity: string; recipient: stri
 }
 
 export async function clearSession(): Promise<void> {
-  await withStore("readwrite", (s) => s.delete(RECORD));
+  try {
+    sessionStorage.removeItem(TAB);
+  } catch {
+    // Storage can be disabled independently of IndexedDB.
+  }
+  await withStore("readwrite", (s) => {
+    s.delete(RELOAD_KEY);
+    return s.delete(RECORD);
+  });
 }
 
 // Serialize the whole read, compare and write across tabs, including network round trips.
@@ -73,13 +116,17 @@ export const offlineStore: OfflineStore = {
   async write(copy) {
     if (!navigator.locks || !globalThis.indexedDB) throw new Error(t().offline.unsupported);
     if (!copy) {
-      await withStore("readwrite", (s) => s.delete(OFFLINE));
+      await withStore("readwrite", (s) => {
+        s.delete(RELOAD_KEY);
+        return s.delete(OFFLINE);
+      });
       return;
     }
     await removeStaleEnrollment(copy);
     await withStore("readwrite", (s) => {
       // The seven-day auto-unlock key must never coexist with an offline vault.
       s.delete(RECORD);
+      if (!copy.wrapped) s.delete(RELOAD_KEY);
       return s.put(copy, OFFLINE);
     });
   },

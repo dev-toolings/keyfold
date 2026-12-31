@@ -7,6 +7,7 @@ import {
   type Entry,
   type Item,
   NetworkError,
+  type OfflineCopy,
   type OfflineHours,
   OfflineVaultClient,
   type Project,
@@ -18,7 +19,7 @@ import { t } from "@/i18n";
 import { isInstalledApp } from "@/lib/app-update";
 import { type DeviceCopy, deviceMaterial, openDevice, registerDevice, wrapDevice } from "@/lib/device-unlock";
 import { idle } from "@/lib/idle";
-import { clearSession, loadSession, offlineStore, saveSession } from "@/lib/session-store";
+import { clearSession, loadReload, loadSession, offlineStore, saveReload, saveSession } from "@/lib/session-store";
 
 export * from "@keyfold/vault-core";
 
@@ -31,10 +32,42 @@ class WebVaultClient extends OfflineVaultClient {
 
   /** Takes back the session a previous tab or browser run left, if still valid. */
   async restore(): Promise<void> {
-    const stored = await loadSession().catch(() => null);
-    if (!stored || this.isUnlocked()) return;
-    if (!idle.restore(Date.now())) return clearSession().catch(() => {});
-    super.setSession(stored);
+    if (this.isUnlocked()) return;
+    try {
+      if (!idle.restore(Date.now()) || idle.startedAt === undefined) {
+        await clearSession();
+        return;
+      }
+      const copy = await offlineStore.read();
+      const stored = installed || copy ? await loadReload(idle.startedAt) : await loadSession();
+      if (!stored || this.isUnlocked() || !idle.remaining(Date.now(), false)) return;
+      if (copy) {
+        // Check the recipient, suspension and expiry under the offline lock.
+        // Stay read-only until the server confirms the next refresh.
+        await super.unlockLocal(async () => stored.identity);
+      } else {
+        super.setSession(stored);
+      }
+      if (!idle.remaining(Date.now(), false)) this.localLock();
+    } catch {
+      // Missing storage or an unusable copy leaves the normal unlock screen.
+    }
+  }
+
+  override async unlock(password: string, code?: string, email?: string) {
+    await super.unlock(password, code, email);
+    await this.persisting;
+  }
+
+  protected override async unlockLocal(open: (copy: OfflineCopy) => Promise<string>) {
+    await super.unlockLocal(open);
+    this.startIdle();
+    await this.persist();
+  }
+
+  override async configureOffline(hours: OfflineHours | null, password: string) {
+    await super.configureOffline(hours, password);
+    if (hours !== null) await this.persist();
   }
 
   /** Verify locally, without creating or replacing any session. */
@@ -127,23 +160,36 @@ class WebVaultClient extends OfflineVaultClient {
   }
 
   protected override setSession(session: VaultSession | null): void {
-    if (session) idle.begin(Date.now());
-    else if (!idle.end()) {
+    if (!session && !idle.end()) {
       // A newer session in another tab owns the persisted key.
       super.setSession(null);
       return;
     }
     super.setSession(session);
-    if (session) window.dispatchEvent(new Event("keyfold:unlocked"));
+    if (session) this.startIdle();
+    void this.persist();
+  }
+
+  private startIdle() {
+    idle.begin(Date.now());
+    window.dispatchEvent(new Event("keyfold:unlocked"));
+  }
+
+  private persist() {
+    const { identity, recipient } = this;
+    const since = idle.startedAt;
     // The vault still works in this tab if the browser refuses storage.
     this.persisting = this.persisting
       .then(() =>
         offlineStore.exclusive(async () => {
-          if (!session || installed || (await offlineStore.read())) return clearSession();
-          await saveSession(session.identity, session.recipient);
+          if (!identity || !recipient || since === undefined) return clearSession();
+          if (this.identity !== identity || !idle.remaining(Date.now(), false)) return;
+          if (installed || (await offlineStore.read())) return saveReload(identity, recipient, since);
+          await saveSession(identity, recipient);
         }),
       )
       .catch(() => {});
+    return this.persisting;
   }
 
   protected override async unwrapIdentityForUnlock(wrappedIdentity: string, password: string): Promise<string | null> {
@@ -182,18 +228,8 @@ export async function deviceMode() {
   const copy: DeviceCopy | null = await offlineStore.read();
   return copy?.device ? (copy.device.pin ? "pin" : "platform") : null;
 }
-export async function unlockDevice(pin: string) {
-  await client.unlockDevice(pin);
-  startIdle();
-}
-export async function unlockOffline(password: string) {
-  await client.unlockOffline(password);
-  startIdle();
-}
-function startIdle() {
-  idle.begin(Date.now());
-  window.dispatchEvent(new Event("keyfold:unlocked"));
-}
+export const unlockDevice = client.unlockDevice.bind(client);
+export const unlockOffline = client.unlockOffline.bind(client);
 export const localLock = () => client.localLock();
 export const verifyMaster = (password: string) => client.verifyMaster(password);
 export async function unlockStatus(serverLogin = false) {

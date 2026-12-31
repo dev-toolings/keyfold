@@ -23,6 +23,12 @@ an encrypted copy in IndexedDB. Check Settings > Offline access before leaving
 the network. A regular browser tab requires explicit activation there. This
 requires an active service worker, IndexedDB and Web Locks.
 
+Reloading the same unlocked window resumes the vault within the inactivity
+limit, including without a network connection. A reload does not reset
+that limit. Opening a new window, locking the vault or reaching the offline
+copy's expiry requires unlocking again. If the browser blocks storage, the
+current window can still work but reloading may require another unlock.
+
 The offline card shows the local time of the last complete sync and the
 readable item count. Zero is a valid count. A copy older than 24 hours or
 dated in the future gets a warning, independently of its expiry. A partial
