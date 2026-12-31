@@ -16,6 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { useT } from "@/i18n";
 import { errorMessage, formatDate } from "@/lib/labels";
@@ -23,7 +24,7 @@ import * as vault from "@/vault";
 import { useVault } from "@/vault-context";
 
 function CopyReadiness() {
-  const { device } = useVault();
+  const { device, loading } = useVault();
   const { offline: text } = useT();
   return (
     <div className="grid gap-1 text-sm" role="status">
@@ -31,7 +32,11 @@ function CopyReadiness() {
       {device.syncedAt !== undefined && (
         <span>{text.lastSync(formatDate(new Date(device.syncedAt).toISOString()))}</span>
       )}
-      {device.count !== undefined && <span>{text.count(device.count)}</span>}
+      {device.count !== undefined ? (
+        <span>{text.count(device.count)}</span>
+      ) : (
+        loading && <Skeleton className="h-5 w-32" />
+      )}
     </div>
   );
 }
@@ -79,15 +84,19 @@ function ConfirmRemoval({
 }
 
 export function OfflineCard() {
-  const { device, synchronize } = useVault();
+  const { device, synchronize, loading, checkingConnection } = useVault();
   const { offline: text, common } = useT();
   const notify = useToast();
   const [hours, setHours] = useState<vault.OfflineHours>(device.hours ?? 0);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const waiting = loading || checkingConnection;
+  const showSettings = !device.offline || checkingConnection;
+  const disabled = busy || waiting;
 
   async function configure(duration: vault.OfflineHours | null) {
+    if (disabled || device.pending || (duration !== null && device.offline)) return;
     setBusy(true);
     setError("");
     try {
@@ -113,7 +122,7 @@ export function OfflineCard() {
       <CardContent>
         <form
           className="grid gap-4"
-          aria-busy={busy}
+          aria-busy={disabled}
           onSubmit={(event) => {
             event.preventDefault();
             void configure(hours);
@@ -130,14 +139,14 @@ export function OfflineCard() {
               {text.until(formatDate(new Date(device.expires).toISOString()))}
             </p>
           )}
-          {!device.offline && (
+          {showSettings && (
             <>
               <div className="grid gap-2">
                 <Label id="offline-duration">{text.duration}</Label>
                 <RadioGroup
                   aria-labelledby="offline-duration"
                   className="flex flex-wrap gap-4"
-                  disabled={busy}
+                  disabled={disabled}
                   value={String(hours)}
                   onValueChange={(v) => setHours(Number(v) as vault.OfflineHours)}
                 >
@@ -160,7 +169,7 @@ export function OfflineCard() {
                   autoComplete="current-password"
                   value={password}
                   required
-                  disabled={busy}
+                  disabled={disabled}
                   onChange={(e) => setPassword(e.target.value)}
                 />
               </div>
@@ -172,15 +181,15 @@ export function OfflineCard() {
             </p>
           )}
           <div className="flex flex-wrap gap-2">
-            {!device.offline && (
-              <Button type="submit" disabled={busy || !!device.pending}>
+            {showSettings && (
+              <Button type="submit" disabled={disabled || !!device.pending}>
                 {busy ? common.loading : device.hours !== undefined ? text.update : text.enable}
               </Button>
             )}
-            {device.hours !== undefined && !device.offline && (
+            {device.hours !== undefined && showSettings && (
               <Button
                 type="button"
-                disabled={busy}
+                disabled={disabled}
                 variant="outline"
                 onClick={() => {
                   setBusy(true);
@@ -191,7 +200,7 @@ export function OfflineCard() {
               </Button>
             )}
             {device.hours !== undefined && (
-              <ConfirmRemoval disabled={busy || !!device.pending} onConfirm={() => void configure(null)} />
+              <ConfirmRemoval disabled={disabled || !!device.pending} onConfirm={() => void configure(null)} />
             )}
           </div>
         </form>

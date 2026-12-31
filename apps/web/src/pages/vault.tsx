@@ -18,7 +18,6 @@ import {
   Layers,
   ListFilter,
   Pencil,
-  Plus,
   Search,
   SearchX,
   Star,
@@ -30,6 +29,7 @@ import { Link, Outlet, useLocation, useNavigate, useOutletContext, useSearchPara
 import type { VaultSearchOutlet } from "@/components/app-shell";
 import { Batch } from "@/components/batch";
 import { EnvironmentBadge } from "@/components/environment-badge";
+import { NewItemButton } from "@/components/new-item-button";
 import { Badge } from "@/components/reui/badge";
 import { Frame, FramePanel } from "@/components/reui/frame";
 import {
@@ -106,7 +106,8 @@ const column = createColumnHelper<typeof features, Row>();
 /** Renames the current project and its items; the form keeps its own draft and error. */
 function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newName: string) => Promise<void> }) {
   const t = useT();
-  const { entries, projects, unreadable, loading, now } = useVault();
+  const { entries, projects, unreadable, loading, now, device, hasListing } = useVault();
+  const disabled = !hasListing || device.offline;
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(name);
   const [busy, setBusy] = useState(false);
@@ -148,7 +149,7 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
+        <Button variant="outline" size="sm" disabled={disabled}>
           <Pencil aria-hidden="true" />
           {t.vault.renameProject}
         </Button>
@@ -160,7 +161,7 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
           className="flex flex-col gap-4"
           onSubmit={async (event) => {
             event.preventDefault();
-            if (busy || conflict) return;
+            if (disabled || busy || conflict) return;
             if (!draft.trim()) {
               setError(t.common.projectNameRequired);
               return;
@@ -226,7 +227,7 @@ function RenameProjectDialog({ name, onRename }: { name: string; onRename: (newN
                 {t.vault.forget}
               </Button>
             )}
-            <Button type="submit" disabled={busy || Boolean(conflict)}>
+            <Button type="submit" disabled={disabled || busy || Boolean(conflict)}>
               {busy ? t.vault.renaming : pending ? t.vault.resume : t.vault.rename}
             </Button>
           </DialogFooter>
@@ -254,7 +255,7 @@ export function VaultPage() {
     vaultScope.kind === "project"
       ? projects.find(({ project }) => project.name_key === classificationKey(vaultScope.name))?.project
       : undefined;
-  const newItem = { pathname: "/personal/vault/new", search: location.search };
+  const deleteDisabled = !hasListing || device.offline || deletingProject;
   const scopeEnvironment = vaultScope.kind === "project" ? vaultScope.environment : undefined;
 
   const kindParam = params.get("kind");
@@ -417,7 +418,7 @@ export function VaultPage() {
   return (
     <>
       <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
+        <div className="min-w-0 grow basis-40">
           <div className="flex flex-wrap items-center gap-2">
             <h2 ref={titleRef} tabIndex={-1} className="text-xl font-semibold tracking-tight wrap-anywhere">
               {title}
@@ -433,7 +434,7 @@ export function VaultPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {hasListing && !device.offline && <Batch rows={rows} />}
+          <Batch rows={rows} />
           <Button
             size="sm"
             variant={archived ? "secondary" : "outline"}
@@ -442,7 +443,7 @@ export function VaultPage() {
           >
             {t.vault.archived}
           </Button>
-          {!device.offline && vaultScope.kind === "project" && (
+          {vaultScope.kind === "project" && (
             <RenameProjectDialog
               name={vaultScope.name}
               onRename={async (newName) => {
@@ -458,10 +459,10 @@ export function VaultPage() {
               }}
             />
           )}
-          {!device.offline && vaultScope.kind === "project" && (
+          {vaultScope.kind === "project" && (
             <AlertDialog>
               <AlertDialogTrigger asChild>
-                <Button variant="destructive" size="sm" disabled={deletingProject}>
+                <Button variant="destructive" size="sm" disabled={deleteDisabled}>
                   <Trash2 aria-hidden="true" />
                   {t.vault.deleteProject}
                 </Button>
@@ -482,7 +483,7 @@ export function VaultPage() {
                   <AlertDialogCancel>{t.common.cancel}</AlertDialogCancel>
                   <AlertDialogAction
                     variant="destructive"
-                    disabled={deletingProject}
+                    disabled={deleteDisabled}
                     onClick={async () => {
                       projectDeleteConfirmed.current = true;
                       setDeletingProject(true);
@@ -507,14 +508,7 @@ export function VaultPage() {
               </AlertDialogContent>
             </AlertDialog>
           )}
-          {!device.offline && (
-            <Button size="sm" asChild>
-              <Link to={newItem} state={{ fromVault: true }}>
-                <Plus />
-                {t.common.newItem}
-              </Link>
-            </Button>
-          )}
+          <NewItemButton fromVault>{t.common.newItem}</NewItemButton>
         </div>
       </div>
 
@@ -741,7 +735,7 @@ export function VaultPage() {
             {t.vault.clearFilters}
           </Button>
         )}
-        <span className="ml-auto text-xs text-muted-foreground">
+        <span className="ml-auto flex min-h-4 min-w-20 items-center justify-end text-xs text-muted-foreground">
           {loading ? <Skeleton className="h-3 w-16" /> : hasListing && t.vault.results(rows.length)}
         </span>
       </div>
@@ -757,16 +751,7 @@ export function VaultPage() {
               icon={<Layers />}
               title={vaultScope.kind === "all" ? t.common.emptyVault : t.vault.emptyView}
               text={vaultScope.kind === "all" ? t.vault.emptyVaultText : t.vault.emptyViewText}
-              action={
-                !device.offline && (
-                  <Button size="sm" asChild>
-                    <Link to={newItem} state={{ fromVault: true }}>
-                      <Plus />
-                      {t.common.addItem}
-                    </Link>
-                  </Button>
-                )
-              }
+              action={<NewItemButton fromVault>{t.common.addItem}</NewItemButton>}
             />
           ) : hasListing && rows.length === 0 ? (
             <EmptyState

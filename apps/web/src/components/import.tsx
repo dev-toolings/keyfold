@@ -164,7 +164,6 @@ export function ImportCard() {
         <CardDescription>{t.intro}</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {blocked && <p role="status">{blocked}</p>}
         {!rows.length && !results.length && (
           <div className="space-y-2">
             <Label htmlFor="import-file">{t.file}</Label>
@@ -181,6 +180,7 @@ export function ImportCard() {
             />
           </div>
         )}
+        {blocked && <p role="status">{blocked}</p>}
         {error && (
           <p role="alert" className="text-destructive">
             {t[error]}

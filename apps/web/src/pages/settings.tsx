@@ -110,14 +110,15 @@ export function SettingsPage() {
               <LanguageCard />
             </>
           ),
-          offline: loading ? (
-            pending
-          ) : (
-            <>
-              <OfflineCard key={device.hours ?? "off"} />
-              {device.hours !== undefined && <DeviceUnlockSettings key={device.syncedAt} />}
-            </>
-          ),
+          offline:
+            loading && device.hours === undefined ? (
+              pending
+            ) : (
+              <>
+                <OfflineCard key={device.hours ?? "off"} />
+                {!loading && device.hours !== undefined && <DeviceUnlockSettings key={device.syncedAt} />}
+              </>
+            ),
           password: canManageAccount ? <PasswordCard totp={totp} /> : unavailable,
           authentication: canManageAccount ? (
             <>
@@ -135,7 +136,7 @@ export function SettingsPage() {
           devices: <Devices />,
           breaches: <HibpCard />,
           import: <ImportCard />,
-          trash: loading || checkingConnection ? pending : <Trash />,
+          trash: <Trash />,
           shares: capabilities?.shares ? <ShareCard /> : null,
           family: capabilities?.family ? (
             device.offline ? (

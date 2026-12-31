@@ -141,6 +141,7 @@ function DepositsCard() {
 
 /** Keys that let an agent deposit items and list names without unlocking the vault. */
 function DepositKeysCard() {
+  const { device, loading } = useVault();
   const t = useT();
   const notify = useToast();
   const [keys, setKeys] = useState<vault.DepositKeyInfo[] | null>(null);
@@ -148,6 +149,7 @@ function DepositKeysCard() {
   const [name, setName] = useState("");
   const [nameError, setNameError] = useState("");
   const [busy, setBusy] = useState(false);
+  const blocked = busy || loading || device.offline;
   const [created, setCreated] = useState<{ name: string; value: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -164,6 +166,7 @@ function DepositKeysCard() {
 
   async function create(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (blocked) return;
     const trimmed = name.trim();
     if (!trimmed) {
       setNameError(t.ai.keyNameRequired);
@@ -189,6 +192,7 @@ function DepositKeysCard() {
   }
 
   async function revoke(key: vault.DepositKeyInfo) {
+    if (blocked) return;
     setError("");
     try {
       await vault.revokeDepositKey(key.id);
@@ -216,6 +220,25 @@ function DepositKeysCard() {
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-4">
+        <form noValidate onSubmit={create} className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <Label htmlFor="deposit-key-name">{t.ai.newKeyName}</Label>
+            <Input
+              id="deposit-key-name"
+              maxLength={64}
+              autoComplete="off"
+              aria-invalid={!!nameError}
+              aria-describedby={nameError ? "deposit-key-name-error" : undefined}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <FieldError id="deposit-key-name" error={nameError} />
+          </div>
+          <Button type="submit" size="sm" disabled={blocked}>
+            {busy && <LoaderCircle aria-hidden="true" className="animate-spin" />}
+            {t.ai.createKey}
+          </Button>
+        </form>
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -279,7 +302,7 @@ function DepositKeysCard() {
                 </div>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
-                    <Button size="sm" variant="ghost" aria-label={t.ai.revokeKey(k.name)}>
+                    <Button size="sm" variant="ghost" disabled={blocked} aria-label={t.ai.revokeKey(k.name)}>
                       <Trash aria-hidden="true" />
                       {t.ai.revoke}
                     </Button>
@@ -301,25 +324,6 @@ function DepositKeysCard() {
             ))}
           </ul>
         )}
-        <form noValidate onSubmit={create} className="flex flex-col gap-2 sm:flex-row sm:items-end">
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <Label htmlFor="deposit-key-name">{t.ai.newKeyName}</Label>
-            <Input
-              id="deposit-key-name"
-              maxLength={64}
-              autoComplete="off"
-              aria-invalid={!!nameError}
-              aria-describedby={nameError ? "deposit-key-name-error" : undefined}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-            <FieldError id="deposit-key-name" error={nameError} />
-          </div>
-          <Button type="submit" size="sm" disabled={busy}>
-            {busy && <LoaderCircle aria-hidden="true" className="animate-spin" />}
-            {t.ai.createKey}
-          </Button>
-        </form>
       </CardContent>
     </Card>
   );
