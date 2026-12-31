@@ -79,6 +79,12 @@ commands:
   agent run -- cmd [args]    use this folder's approval in Linux Bubblewrap
   agent run -profile FILE -- cmd [args]
                              run a Linux command isolated by Bubblewrap
+  agent grant ITEM...        allow the agents of this user to use these items
+                             without unlock, until ungrant (owner terminal)
+  agent grants | ungrant ITEM
+                             list or remove standing grants
+  agent exec -env VAR=kf://item/field [-env ...] -- cmd [args]
+                             run cmd with granted values, masked in its output
   agent sessions | logs ID | console ID | revoke [ID|--all]
   agent approve ID REQUEST | deny ID REQUEST
                              manage sessions from the owner's terminal
@@ -157,6 +163,14 @@ func run(args []string, stdin, stdout *os.File, stderr io.Writer) int {
 	case "agent":
 		if len(rest) == 1 && rest[0] == "-folder" {
 			err = serveFolder(c.Base, stdin, stdout)
+		} else if len(rest) > 0 && rest[0] == "grant" {
+			err = cmdGrant(c, rest[1:], stdin, func(prompt string) (string, error) { return readPassword(stdin, stderr, prompt) }, stderr)
+		} else if len(rest) == 1 && rest[0] == "grants" {
+			err = listGrants(c.Base, stdout)
+		} else if len(rest) == 2 && rest[0] == "ungrant" {
+			err = ungrant(c.Base, rest[1])
+		} else if len(rest) > 0 && rest[0] == "exec" {
+			code, err = execGranted(c.Base, rest[1:], stdin, stdout, stderr)
 		} else if len(rest) > 0 && !strings.HasPrefix(rest[0], "-") {
 			code, err = cmdBroker(c.Base, rest, stdin, stdout, stderr)
 		} else {
