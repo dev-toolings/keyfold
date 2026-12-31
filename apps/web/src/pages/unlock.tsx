@@ -54,7 +54,7 @@ export function UnlockPage() {
   const from = (location.state as { from?: Location } | null)?.from;
   const project = from?.pathname === "/personal/ai" && from.hash?.startsWith("#kf-project=") ? from.hash : "";
   const target = from ? `${from.pathname}${from.search}${project}` : "/personal/dashboard";
-  const [status, setStatus] = useState<vault.Status | null>(null);
+  const [status, setStatus] = useState<(vault.Status & { offline: boolean }) | null>(null);
   const [offerTotp, setOfferTotp] = useState(false);
   const [requiresServerAccess, setRequiresServerAccess] = useState(
     () => !vault.isLoopbackHost(window.location.hostname),
@@ -70,10 +70,11 @@ export function UnlockPage() {
     setRefreshing(true);
     setError("");
     try {
-      const next = await vault.status();
+      const next = await vault.unlockStatus();
       setStatus(next);
       return next;
     } catch (err) {
+      setStatus(null);
       setError(errorMessage(err));
       return null;
     } finally {
@@ -82,15 +83,25 @@ export function UnlockPage() {
   }, []);
   useEffect(() => {
     void refreshStatus();
+    const update = () => void refreshStatus();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
   }, [refreshStatus]);
 
   const first = status?.initialized === false;
   const completeFromServer =
-    !requiresServerAccess && !status?.totp && new URLSearchParams(location.search).get("setup") === "totp";
+    !status?.offline &&
+    !requiresServerAccess &&
+    !status?.totp &&
+    new URLSearchParams(location.search).get("setup") === "totp";
   // A reload during the TOTP step of a remote setup keeps the session: finish the step first.
-  const resumeTotp = !!status && requiresServerAccess && !status.totp && vault.isUnlocked();
+  const resumeTotp = !!status && !status.offline && requiresServerAccess && !status.totp && vault.isUnlocked();
   const showTotp = offerTotp || resumeTotp;
-  const setupOpen = !!status && requiresServerAccess && (first || !status.totp);
+  const setupOpen = !!status && !status.offline && requiresServerAccess && (first || !status.totp);
   const emailSetup = !!status?.emailSetup;
   const showEmailGuide = setupOpen && emailSetup && !emailVerified;
   const showServerGuide = setupOpen && !emailSetup && (first ? !useInstallToken : true);
@@ -161,6 +172,8 @@ export function UnlockPage() {
             <EmailSetupGuide first={first} onVerified={() => setEmailVerified(true)} />
           ) : status ? (
             <PasswordForm
+              key={String(status.offline)}
+              offline={status.offline}
               first={first}
               totp={status.totp}
               emailLogin={emailSetup}
@@ -476,6 +489,7 @@ function ServerAccessGuide({
 }
 
 function PasswordForm({
+  offline,
   first,
   totp,
   emailLogin,
@@ -489,6 +503,7 @@ function PasswordForm({
   onDone,
   refreshStatus,
 }: {
+  offline: boolean;
   first: boolean;
   totp: boolean;
   /** The server knows the owner's email: the login asks it, like a classic login. */
@@ -555,6 +570,7 @@ function PasswordForm({
     try {
       const fields = result.data;
       if ("installToken" in fields) await vault.create(fields.password, fields.installToken);
+      else if (offline) await vault.unlockOffline(fields.password);
       else await vault.unlock(fields.password, fields.code, askEmail ? email.trim() : undefined);
       onDone();
     } catch (err) {
@@ -588,13 +604,15 @@ function PasswordForm({
       <header className="unlock-heading">
         <h1 tabIndex={-1}>{first ? t.unlock.form.titleCreate : t.unlock.form.titleUnlock}</h1>
         <p>
-          {first
-            ? t.unlock.form.introCreate
-            : showTotpCode
-              ? t.unlock.form.introCode
-              : askEmail
-                ? t.unlock.form.introEmail
-                : t.unlock.form.introPassword}
+          {offline
+            ? t.offline.unlock
+            : first
+              ? t.unlock.form.introCreate
+              : showTotpCode
+                ? t.unlock.form.introCode
+                : askEmail
+                  ? t.unlock.form.introEmail
+                  : t.unlock.form.introPassword}
         </p>
       </header>
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">

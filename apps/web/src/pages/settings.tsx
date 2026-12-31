@@ -1,6 +1,7 @@
 import { LoaderCircle, ShieldCheck, ShieldOff } from "lucide-react";
 import { type FormEvent, useEffect, useState } from "react";
 import { z } from "zod";
+import { OfflineCard } from "@/components/offline";
 import { Badge } from "@/components/reui/badge";
 import { TotpCodeInput } from "@/components/totp-code-input";
 import { TotpSetup } from "@/components/totp-setup";
@@ -18,6 +19,7 @@ import { newMasterPasswordSchema, totpCodeSchema } from "@/lib/form-validation";
 import { errorMessage } from "@/lib/labels";
 import { hibpEnabled, LANGS, setHibpEnabled } from "@/lib/preferences";
 import * as vault from "@/vault";
+import { useVault } from "@/vault-context";
 
 const passwordSchema = z
   .object({
@@ -33,23 +35,29 @@ const passwordSchema = z
 
 /** Master password, TOTP, known breaches and language. Reached from the bottom of the sidebar. */
 export function SettingsPage() {
+  const { device, loading } = useVault();
   const [totp, setTotp] = useState<boolean | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
+    if (loading || device.offline) return;
     vault
       .status()
-      .then((s) => setTotp(s.totp))
+      .then((s) => {
+        setTotp(s.totp);
+        setError("");
+      })
       .catch((e) => setError(errorMessage(e)));
-  }, []);
+  }, [loading, device.offline]);
 
   return (
     <div className="mx-auto container flex max-w-2xl flex-col gap-4">
-      {error && (
+      {!loading && <OfflineCard key={device.hours ?? "off"} />}
+      {!device.offline && error && (
         <p role="alert" className="text-sm text-destructive">
           {error}
         </p>
       )}
-      {totp === null ? (
+      {device.offline || error ? null : totp === null ? (
         <div className="grid gap-4">
           <Skeleton className="h-56" />
           <Skeleton className="h-40" />

@@ -1,7 +1,16 @@
 // Decrypted entries shared by the unlocked pages. A LockedError (401 while
 // unlocked) sends the user back to /personal/unlock and remembers the current page.
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { Navigate, useLocation, useNavigate } from "react-router";
 import { t } from "@/i18n";
 import { classificationKey } from "@/lib/classification";
 import { errorMessage } from "@/lib/labels";
@@ -83,6 +92,8 @@ type VaultContext = {
    * is read-only while there is one (save, remove and attach fail with an error).
    */
   unreadable: string[];
+  device: vault.OfflineState;
+  synchronize: () => Promise<void>;
   loading: boolean;
   error: string;
   /** Reference date for every statistic, taken when the entries were loaded. */
@@ -118,6 +129,7 @@ export function useVault(): VaultContext {
 export function VaultProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const device = useSyncExternalStore(vault.subscribeOffline, vault.offlineState);
   const [entries, setEntries] = useState<vault.Entry[]>([]);
   const [projects, setProjects] = useState<vault.ProjectEntry[]>([]);
   const [unreadable, setUnreadable] = useState<string[]>([]);
@@ -149,6 +161,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     setProjects(listing.projects);
     setUnreadable(listing.unreadable);
     setNow(new Date());
+    if (vault.offlineState().offline) return listing;
     try {
       await vault.refreshCatalogs(listing.entries);
     } catch (e) {
@@ -163,7 +176,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   // a deposit could take that item's name. A failure here keeps the vault usable.
   const settleDeposits = useCallback(
     async (listing: vault.Listing) => {
-      if (listing.unreadable.length > 0) return;
+      if (vault.offlineState().offline || listing.unreadable.length > 0) return;
       try {
         const report = await vault.processDeposits(listing.entries);
         if (report.reload) await reload();
@@ -185,6 +198,41 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     run(async () => settleDeposits(await reload())).finally(() => setLoading(false));
   }, []);
 
+  const synchronize = useCallback(async () => {
+    await run(reload);
+  }, [run, reload]);
+
+  useEffect(() => {
+    if (!device.hours) return;
+    const refresh = () => {
+      if (!vault.isUnlocked()) return;
+      if (device.offline && Date.now() >= device.expires) {
+        void vault.lock();
+        navigate("/personal/unlock", { replace: true, state: { from: location } });
+      } else void synchronize();
+    };
+    const resume = () => {
+      if (document.visibilityState === "visible" && (device.offline || Date.now() >= device.expires)) refresh();
+    };
+    const expiry = device.expires ? window.setTimeout(refresh, Math.max(0, device.expires - Date.now())) : undefined;
+    // The browser may stay online while the vault server alone is unreachable.
+    const retry = device.offline
+      ? window.setInterval(() => {
+          if (navigator.onLine && document.visibilityState === "visible") refresh();
+        }, 30000)
+      : undefined;
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", refresh);
+    document.addEventListener("visibilitychange", resume);
+    return () => {
+      window.clearTimeout(expiry);
+      window.clearInterval(retry);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", refresh);
+      document.removeEventListener("visibilitychange", resume);
+    };
+  }, [device.hours, device.offline, device.expires, synchronize, navigate, location]);
+
   // The name and the attachments of an item that cannot be read are unknown:
   // a write could take its name, or delete a file it still lists. Reading stays
   // possible; writing waits for the item to be readable again or gone. The
@@ -192,8 +240,9 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   // such an item since this page loaded, and a listing that fails proves
   // nothing. The entries on screen are left alone, with their ETags: a write
   // over an item changed elsewhere must still be refused as a conflict.
-  const writable = useCallback(async () => {
+  const writable = useCallback(async (allowOffline = false) => {
     const listing = await vault.listItems();
+    if (!allowOffline && vault.offlineState().offline) throw new Error(t().offline.onlineOnly);
     setUnreadable(listing.unreadable);
     if (listing.unreadable.length > 0) {
       throw new Error(t().vaultErrors.readOnly);
@@ -204,7 +253,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const save = useCallback(
     (id: string | null, draft: Draft, state?: ItemSaveState) =>
       run(async () => {
-        const { entries: fresh } = await writable();
+        const { entries: fresh } = await writable(true);
         const pageEntries = state?.entries ?? entries;
         const pending = state?.pending;
         let attempt = pending;
@@ -234,6 +283,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
           attempt = { edited, target, item, write: await vault.prepareItemSave(target, item) };
         }
         const { edited, target, item, write } = attempt;
+        if (
+          vault.offlineState().offline &&
+          ((edited && edited.id !== target?.id) ||
+            JSON.stringify(item.attachments ?? []) !== JSON.stringify(target?.item.attachments ?? []))
+        )
+          throw new Error(t().offline.onlineOnly);
         const saved = write.id;
         if (!pending || !confirmsWrite(fresh, write)) {
           if (pending) {
@@ -246,7 +301,11 @@ export function VaultProvider({ children }: { children: ReactNode }) {
           try {
             await write.write();
           } catch (e) {
-            if (!pending && (e instanceof vault.ConflictError || e instanceof vault.LockedError)) throw e;
+            if (
+              !pending &&
+              (vault.offlineState().offline || e instanceof vault.ConflictError || e instanceof vault.LockedError)
+            )
+              throw e;
             if (state) state.pending = attempt;
             if (e instanceof vault.LockedError) throw e;
             const listing = await vault.listItems().catch((error: unknown) => {
@@ -285,7 +344,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
         }
         try {
           const listing = await reload();
-          if (dropped.size && listing.unreadable.length === 0) {
+          if (dropped.size && !vault.offlineState().offline && listing.unreadable.length === 0) {
             const referenced = new Set(listing.entries.flatMap(({ item }) => item.attachments?.map((a) => a.id) ?? []));
             for (const id of dropped) if (!referenced.has(id)) await vault.deleteAttachment(id);
           }
@@ -524,6 +583,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       projects,
       oldFormat,
       unreadable,
+      device,
+      synchronize,
       loading,
       error,
       now,
@@ -545,6 +606,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       projects,
       oldFormat,
       unreadable,
+      device,
+      synchronize,
       loading,
       error,
       now,
@@ -562,5 +625,6 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       resolveDeposit,
     ],
   );
+  if (!vault.isUnlocked()) return <Navigate to="/personal/unlock" replace state={{ from: location }} />;
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

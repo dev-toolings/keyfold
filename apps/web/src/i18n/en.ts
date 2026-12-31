@@ -15,6 +15,37 @@ export const en: Messages = {
   number,
   languages: { en: "English", fr: "Français" },
 
+  offline: {
+    title: "Offline access",
+    details:
+      "Use this option on a trusted device only. This browser will keep an encrypted copy of your vault. Enter your master password each time you reopen the app. Offline access does not require a two-factor code.",
+    risk: "A stolen copy allows offline password guessing. Remote revocation takes effect on reconnection. Clearing browser data also deletes pending changes.",
+    duration: "Time since the last sync",
+    hours: (n) => (n === 168 ? "7 days" : n === 1 ? "1 hour" : "24 hours"),
+    until: (date) => `Offline access until ${date}.`,
+    enable: "Enable on this device",
+    update: "Change duration",
+    disable: "Disable",
+    remove: "Remove the local copy?",
+    removeDetail: "Your server vault will stay intact. If you are offline, this will also lock the app.",
+    enabled: "Encrypted copy saved on this device.",
+    disabled: "Local copy removed.",
+    unsupported: "Local storage or the offline app is unavailable. Reload the page online and try again.",
+    unlock: "You are offline. Enter your master password to open the copy on this device.",
+    onlineOnly: "This action requires a server connection.",
+    disconnected:
+      "Offline. You can view, add and edit secrets. Attachments, deletions and project management require a connection.",
+    pending: (n) => `${plural(n, "pending change", "pending changes")}. Keep your browser data until sync completes.`,
+    sync: "Sync now",
+    conflict: (name) =>
+      `Conflict on “${name}”. The server keeps its version. Save your change under a different name without attachments, or discard it.`,
+    newName: "New name",
+    keep: "Save a copy",
+    discard: "Discard",
+    discardTitle: "Discard the local change?",
+    discardDetail: "This permanently deletes the local version. The server will stay unchanged.",
+  },
+
   common: {
     cancel: "Cancel",
     close: "Close",
