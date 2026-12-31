@@ -23,9 +23,10 @@ An AI agent can add secrets to the vault and cannot read one back. With a
 deposit key, `kf mcp -deposit` deposits new items, which enter the vault when
 you open it. That key cannot decrypt any item: the agent sees item names, never a value.
 
-Keyfold works next to a password manager such as Bitwarden and does not replace
-it: it has no browser extension, no mobile app and one user. It holds what a
-developer uses in a terminal: tokens for scripts, values of env files and SSH keys.
+The installed web app can read synchronized credentials when the server is
+unreachable. This checkout also includes browser and desktop previews, mobile
+client sources and opt-in support for separate accounts. These clients still
+need testing on their target platforms before a release.
 
 ## Screenshots
 
@@ -41,7 +42,7 @@ The screenshots use a demo vault filled with fake items.
 
 A Go server stores encrypted vault items and attachments, a Go CLI (`kf`) passes
 stored values to scripts, and a React web UI manages logins, API tokens, notes and
-SSH keys. All clients share one vault. The server speaks plain HTTP on loopback
+SSH keys. Each owner has a separate vault. The server speaks plain HTTP on loopback
 by default. Other devices connect through a TLS reverse proxy on the same machine.
 
 - Client-side encryption: every item is an age file encrypted to a hybrid
@@ -63,8 +64,10 @@ by default. Other devices connect through a TLS reverse proxy on the same machin
   the API calls of a program that never holds it.
 - Web UI: full item sheets (identifier, addresses, live TOTP code, custom
   fields, attachments, history), a generator, a health dashboard. English and French.
-- Import: Bitwarden JSON, 1Password 1pux, CSV. Export: Keyfold JSON, Bitwarden JSON.
-- Second factor: TOTP is required for encrypted identity downloads from other devices.
+- Preview imports from Bitwarden, 1Password, KeePass XML and CSV. The encrypted
+  portable format also carries attachments.
+- Remote login requires an enrolled second factor. A verified security key
+  or a single-use recovery code can replace the authenticator code.
 
 ## Quickstart: let an agent deposit a secret
 
@@ -129,8 +132,7 @@ To run the server, follow the [self-hosting guide](https://keyfold.pulseview.app
 
 ## Not done
 
-- Multiple users and vault sharing.
-- A browser extension and a mobile app.
+- Signed desktop and mobile distributions and verified browser store releases.
 - TLS in the server itself. HTTPS is handled by the reverse proxy.
 
 ## Tests
