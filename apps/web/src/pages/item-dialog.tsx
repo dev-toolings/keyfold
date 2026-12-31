@@ -151,7 +151,7 @@ export function ItemDialog() {
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
-        className="flex h-dvh max-w-none flex-col rounded-none pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] max-sm:pr-[calc(1rem+env(safe-area-inset-right))] max-sm:pl-[calc(1rem+env(safe-area-inset-left))] sm:h-auto sm:max-h-[85dvh] sm:w-[calc(100%-2rem)] sm:max-w-4xl sm:rounded-xl sm:py-4"
+        className="flex h-dvh max-w-none flex-col rounded-none pt-[calc(1rem+env(safe-area-inset-top))] pb-[calc(1rem+env(safe-area-inset-bottom))] max-sm:pr-[calc(1rem+env(safe-area-inset-right))] max-sm:pl-[calc(1rem+env(safe-area-inset-left))] sm:top-[7.5dvh] sm:h-auto sm:max-h-[85dvh] sm:translate-y-0 sm:w-[calc(100%-2rem)] sm:max-w-4xl sm:rounded-xl sm:py-4"
         showCloseButton={false}
         onOpenAutoFocus={() => {
           const active = document.activeElement;
@@ -745,7 +745,7 @@ function ItemForm({
     <form noValidate onSubmit={submit} className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
       <ItemHeader title={entry ? t.item.editTitle : t.common.newItem} description={t.item.formText} item={draft} />
       {device.offline && (
-        <p role="status" className="text-sm">
+        <p role="status" className={checkingConnection ? "sr-only" : "text-sm"}>
           {checkingConnection ? t.common.loading : t.offline.disconnected}
         </p>
       )}

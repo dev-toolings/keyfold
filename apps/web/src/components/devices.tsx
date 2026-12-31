@@ -406,7 +406,7 @@ export function DeviceTable({
             disabled={loading}
             onClick={onRefresh}
             title={m.refresh}
-            className="h-10 @md:h-9"
+            className="ml-auto h-10 @md:h-9"
           >
             <RefreshCw aria-hidden="true" />
             <span className="sr-only @md:not-sr-only">{m.refresh}</span>

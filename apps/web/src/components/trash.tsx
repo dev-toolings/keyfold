@@ -53,13 +53,14 @@ export function Trash() {
   const { lang } = useLang();
   const text = labels[lang];
   const { common, offline } = useT();
-  const { device, synchronize } = useVault();
+  const { device, synchronize, loading, checkingConnection } = useVault();
   const [rows, setRows] = useState<TrashRow[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [confirm, setConfirm] = useState<string | null>(null);
-  const blocked = device.offline || device.pending > 0;
+  const waiting = loading || checkingConnection;
+  const blocked = waiting || device.offline || device.pending > 0;
   async function run(row?: TrashRow, permanent = false) {
     if (busy || blocked) return;
     setBusy(true);
@@ -86,14 +87,14 @@ export function Trash() {
         <CardTitle>{text.title}</CardTitle>
         <CardDescription>{text.detail}</CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3" aria-busy={busy}>
+      <CardContent className="space-y-3" aria-busy={busy || waiting}>
+        <Button type="button" variant="outline" disabled={busy || blocked} onClick={() => void run()}>
+          {rows ? text.refresh : text.show}
+        </Button>
         {blocked ? (
-          <p role="status">{device.offline ? offline.onlineOnly : text.pending}</p>
+          <p role="status">{waiting ? common.loading : device.offline ? offline.onlineOnly : text.pending}</p>
         ) : (
           <>
-            <Button type="button" variant="outline" disabled={busy} onClick={() => void run()}>
-              {rows ? text.refresh : text.show}
-            </Button>
             {error && (
               <p role="alert" className="text-sm text-destructive wrap-anywhere">
                 {error}

@@ -5,7 +5,6 @@ import {
   Gauge,
   Layers,
   LoaderCircle,
-  Plus,
   Repeat2,
   Ruler,
   ShieldAlert,
@@ -15,6 +14,7 @@ import {
 import { type ReactNode, useMemo, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { DailyChecks } from "@/components/exposure";
+import { NewItemButton } from "@/components/new-item-button";
 import { Badge } from "@/components/reui/badge";
 import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
 import { SiteChecks } from "@/components/site-checks";
@@ -106,28 +106,19 @@ function DashboardSkeleton({ labels }: { labels: string[] }) {
 
 function PageHeader() {
   const t = useT();
-  const { device } = useVault();
   return (
     <div className="flex flex-wrap items-end justify-between gap-3">
       <div>
         <h2 className="text-xl font-semibold tracking-tight">{t.pages.dashboard.title}</h2>
         <p className="text-sm text-muted-foreground">{t.dashboard.subtitle}</p>
       </div>
-      {!device.offline && (
-        <Button size="sm" asChild>
-          <Link to="/personal/vault/new">
-            <Plus />
-            {t.common.newItem}
-          </Link>
-        </Button>
-      )}
+      <NewItemButton>{t.common.newItem}</NewItemButton>
     </div>
   );
 }
 
 function EmptyVault() {
   const t = useT();
-  const { device } = useVault();
   return (
     <Frame>
       <FramePanel className="flex flex-col items-center gap-3 py-16 text-center">
@@ -138,14 +129,7 @@ function EmptyVault() {
           <p className="font-medium">{t.common.emptyVault}</p>
           <p className="text-sm text-muted-foreground">{t.dashboard.emptyText}</p>
         </div>
-        {!device.offline && (
-          <Button size="sm" asChild>
-            <Link to="/personal/vault/new">
-              <Plus />
-              {t.common.addItem}
-            </Link>
-          </Button>
-        )}
+        <NewItemButton>{t.common.addItem}</NewItemButton>
       </FramePanel>
     </Frame>
   );

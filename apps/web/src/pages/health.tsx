@@ -90,18 +90,18 @@ export function HealthPage() {
 
   return (
     <>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
+      <div>
+        <div className="flex items-center justify-between gap-3">
           <h2 className="text-xl font-semibold tracking-tight">{t.pages.health.title}</h2>
-          <p className="text-sm text-muted-foreground">
-            {t.health.subtitle}
-            {checkedAt && ` ${t.health.lastAnswer(formatRelative(checkedAt.toISOString(), new Date()))}`}
-          </p>
+          <Button size="sm" variant="outline" onClick={check} disabled={busy}>
+            {busy ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
+            {t.health.recheck}
+          </Button>
         </div>
-        <Button size="sm" variant="outline" onClick={check} disabled={busy}>
-          {busy ? <LoaderCircle className="animate-spin" /> : <RefreshCw />}
-          {t.health.recheck}
-        </Button>
+        <p className="text-sm text-muted-foreground">
+          {t.health.subtitle}
+          {checkedAt && ` ${t.health.lastAnswer(formatRelative(checkedAt.toISOString(), new Date()))}`}
+        </p>
       </div>
 
       {error && (
