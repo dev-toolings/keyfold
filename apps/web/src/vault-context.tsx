@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Navigate, useLocation, useNavigate } from "react-router";
+import { useVaultChanges } from "@/hooks/use-vault-changes";
 import { t } from "@/i18n";
 import { classificationKey } from "@/lib/classification";
 import { errorMessage } from "@/lib/labels";
@@ -23,11 +24,12 @@ import {
   readProjectRename,
   rememberProjectRename,
 } from "@/lib/project-rename";
+import { removeAddress } from "@/lib/structured-fields";
 import * as vault from "@/vault";
 import { type Filter, flaggedIds } from "@/vault";
 
 /** Fields available in the item form. */
-export type Draft = Pick<vault.Item, "name" | "kind" | "value" | "note" | "environment"> &
+export type Draft = Pick<vault.Item, "name" | "kind" | "value" | "note" | "environment" | "archived" | "reprompt"> &
   Required<
     Pick<vault.Item, "username" | "urls" | "totp" | "fields" | "favorite" | "folder" | "project" | "attachments">
   >;
@@ -44,6 +46,8 @@ export function toDraft(item?: vault.Item): Draft {
     totp: item?.totp ?? "",
     fields: item?.fields ?? [],
     favorite: item?.favorite ?? false,
+    archived: item?.archived,
+    reprompt: item?.reprompt,
     folder: item?.folder ?? "",
     project: item?.project ?? "",
     environment: item?.environment,
@@ -53,8 +57,9 @@ export function toDraft(item?: vault.Item): Draft {
 
 /** Empty optional fields are left out of the stored item. */
 function compact(draft: Draft): Partial<vault.Item> {
-  const urls = draft.urls.map((u) => u.trim()).filter(Boolean);
-  const fields = draft.fields.filter((f) => f.name.trim());
+  let urls = draft.urls.map((u) => u.trim());
+  let fields = draft.fields.filter((f) => f.name.trim());
+  for (let i = urls.length - 1; i >= 0; i--) if (!urls[i]) ({ urls, fields } = removeAddress(urls, fields, i));
   return {
     ...draft,
     username: draft.username || undefined,
@@ -62,6 +67,8 @@ function compact(draft: Draft): Partial<vault.Item> {
     totp: draft.totp.trim() || undefined,
     fields: fields.length ? fields : undefined,
     favorite: draft.favorite || undefined,
+    archived: draft.archived || undefined,
+    reprompt: draft.reprompt || undefined,
     folder: draft.folder.trim() || undefined,
     project: draft.project.trim() || undefined,
     attachments: draft.attachments.length ? draft.attachments : undefined,
@@ -212,6 +219,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
     await run(reload);
   }, [run, reload]);
 
+  useVaultChanges(!loading && !device.offline && !device.pending, synchronize);
+
   useEffect(() => {
     if (device.hours === undefined) return;
     const refresh = () => {
@@ -280,6 +289,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
           ) {
             throw new Error(t().vaultErrors.nameInOtherView);
           }
+          if (target?.item.reprompt && target.id !== id) throw new vault.ConflictError(t().item.nameTaken);
           const stamp = new Date().toISOString();
           // Keep fields outside the form from the original item or the overwrite target.
           const base = edited?.item ?? target?.item;

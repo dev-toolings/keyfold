@@ -28,6 +28,7 @@ import {
 import { useCallback, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate, useOutletContext, useSearchParams } from "react-router";
 import type { VaultSearchOutlet } from "@/components/app-shell";
+import { Batch } from "@/components/batch";
 import { EnvironmentBadge } from "@/components/environment-badge";
 import { Badge } from "@/components/reui/badge";
 import { Frame, FramePanel } from "@/components/reui/frame";
@@ -79,7 +80,7 @@ import {
   type VaultScope,
   vaultScopeSearch,
 } from "@/lib/classification";
-import { CLEAR_SECONDS, copySecret } from "@/lib/clipboard";
+import { copySecret } from "@/lib/clipboard";
 import { errorMessage, formatDate, formatRelative, KIND_ICONS } from "@/lib/labels";
 import {
   forgetProjectRename,
@@ -298,7 +299,11 @@ export function VaultPage() {
     setParams(next);
   }
 
-  const scopeEntries = useMemo(() => entriesInVaultScope(entries, vaultScope), [entries, vaultScope]);
+  const archived = params.get("archived") === "1";
+  const scopeEntries = useMemo(
+    () => entriesInVaultScope(entries, vaultScope).filter((e) => !!e.item.archived === archived),
+    [entries, vaultScope, archived],
+  );
   const counts = useMemo(() => countByKind(scopeEntries), [scopeEntries]);
   const classification = useMemo(
     () => CLASSIFICATION_FILTER_FIELDS.map((field) => ({ field, options: classificationOptions(scopeEntries, field) })),
@@ -423,6 +428,15 @@ export function VaultPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {!device.offline && <Batch rows={rows} />}
+          <Button
+            size="sm"
+            variant={archived ? "secondary" : "outline"}
+            aria-pressed={archived}
+            onClick={() => setParam("archived", archived ? null : "1")}
+          >
+            {t.vault.archived}
+          </Button>
           {!device.offline && vaultScope.kind === "project" && (
             <RenameProjectDialog
               name={vaultScope.name}
@@ -559,6 +573,7 @@ export function VaultPage() {
         <div className="relative w-full sm:w-72">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
+            aria-describedby="search-operators"
             type="search"
             aria-label={t.vault.searchItems}
             placeholder={t.vault.searchPlaceholder}
@@ -575,6 +590,15 @@ export function VaultPage() {
             className="h-8 pl-8"
           />
         </div>
+        <details className="text-xs text-muted-foreground">
+          <summary className="cursor-pointer">{t.locale === "fr-FR" ? "Recherche avancée" : "Advanced search"}</summary>
+          <p id="search-operators" className="max-w-sm wrap-anywhere py-2">
+            {t.locale === "fr-FR" ? "Contient (:) ou correspond exactement (=)" : "Contains (:) or exact (=)"}
+          </p>
+          <code className="block max-w-sm whitespace-normal">
+            domain=example.org username:demo folder="My folder" kind:login project:demo tag:work environment:prod
+          </code>
+        </details>
         {!kindIsView && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -874,6 +898,7 @@ function RowActions({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
   const [copied, setCopied] = useState(false);
 
   async function copy() {
+    if (entry.item.reprompt) return onOpen();
     await copySecret(entry.item.value);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
@@ -889,7 +914,7 @@ function RowActions({ entry, onOpen }: { entry: Entry; onOpen: () => void }) {
             {copied ? <Check /> : <Copy />}
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{copied ? t.vault.copiedCleared(CLEAR_SECONDS) : t.vault.copyValue}</TooltipContent>
+        <TooltipContent>{copied ? t.vault.copiedCleared : t.vault.copyValue}</TooltipContent>
       </Tooltip>
       <Tooltip>
         <TooltipTrigger asChild>

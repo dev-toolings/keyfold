@@ -13,13 +13,16 @@ import {
   TriangleExclamationPoint,
 } from "lucide-react";
 import { type ReactNode, useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
+import { DailyChecks } from "@/components/exposure";
 import { Badge } from "@/components/reui/badge";
 import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
+import { SiteChecks } from "@/components/site-checks";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/i18n";
+import { scanExposures } from "@/lib/exposure";
 import { errorMessage, formatNumber } from "@/lib/labels";
 import { hibpEnabled } from "@/lib/preferences";
 import { GrowthChart, KindBars, UpdatesChart } from "@/pages/dashboard-charts";
@@ -28,9 +31,10 @@ import {
   countByKind,
   type Entry,
   growthByMonth,
+  isUnlocked,
   noTotpEntries,
+  offlineState,
   passwordEntries,
-  pwnedCount,
   RECENT_DAYS,
   recentEntries,
   reusedGroups,
@@ -47,6 +51,7 @@ import { useVault } from "@/vault-context";
 export function DashboardPage() {
   const t = useT();
   const { entries, loading, error } = useVault();
+  const security = new URLSearchParams(useLocation().search).get("tab") === "security";
 
   return (
     <>
@@ -61,7 +66,7 @@ export function DashboardPage() {
       ) : entries.length === 0 ? (
         <EmptyVault />
       ) : (
-        <Tabs defaultValue="health" className="gap-4">
+        <Tabs key={String(security)} defaultValue={security ? "security" : "health"} className="gap-4">
           <TabsList>
             <TabsTrigger value="health">{t.dashboard.tabs.health}</TabsTrigger>
             <TabsTrigger value="security">{t.dashboard.tabs.security}</TabsTrigger>
@@ -178,7 +183,9 @@ function SecurityTab() {
   const weak = useMemo(() => weakEntries(entries), [entries]);
   const noTotp = useMemo(() => noTotpEntries(entries), [entries]);
   const passwords = useMemo(() => passwordEntries(entries), [entries]);
-  const sites = entries.filter((e) => e.item.kind === "login" && (e.item.urls?.length ?? 0) > 0).length;
+  const sites = entries.filter(
+    (e) => !e.item.archived && e.item.kind === "login" && (e.item.urls?.length ?? 0) > 0,
+  ).length;
 
   return (
     <div className="flex flex-col gap-4">
@@ -201,6 +208,7 @@ function SecurityTab() {
         />
       </Frame>
       <BreachPanel passwords={passwords} />
+      <SiteChecks />
     </div>
   );
 }
@@ -208,6 +216,7 @@ function SecurityTab() {
 /** Known breaches via Have I Been Pwned: only when turned on in the settings, and on request. */
 function BreachPanel({ passwords }: { passwords: Entry[] }) {
   const t = useT();
+  const { device } = useVault();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ checked: number; found: { entry: Entry; count: number }[] } | null>(null);
@@ -216,17 +225,12 @@ function BreachPanel({ passwords }: { passwords: Entry[] }) {
     setBusy(true);
     setError("");
     try {
-      const counts = new Map<string, number>(); // one request per distinct value
-      const found: { entry: Entry; count: number }[] = [];
-      for (const entry of passwords) {
-        let n = counts.get(entry.item.value);
-        if (n === undefined) {
-          n = await pwnedCount(entry.item.value);
-          counts.set(entry.item.value, n);
-        }
-        if (n > 0) found.push({ entry, count: n });
-      }
-      setResult({ checked: passwords.length, found });
+      const found = await scanExposures(passwords, () => isUnlocked() && !offlineState().offline && hibpEnabled());
+      if (found)
+        setResult({
+          checked: passwords.length,
+          found: passwords.filter((e) => found.has(e.id)).map((entry) => ({ entry, count: found.get(entry.id) ?? 0 })),
+        });
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -247,14 +251,21 @@ function BreachPanel({ passwords }: { passwords: Entry[] }) {
         {!hibpEnabled() ? (
           <p className="text-sm text-muted-foreground">
             {t.dashboard.breachesOff}{" "}
-            <Link to="/personal/settings" className="underline">
+            <Link to="/personal/settings?section=breaches" className="underline">
               {t.dashboard.breachesEnable}
             </Link>{" "}
             {t.dashboard.breachesToCheck}
           </p>
         ) : (
           <>
-            <Button size="sm" variant="outline" className="self-start" onClick={check} disabled={busy}>
+            <DailyChecks />
+            <Button
+              size="sm"
+              variant="outline"
+              className="self-start"
+              onClick={check}
+              disabled={busy || device.offline}
+            >
               {busy && <LoaderCircle className="animate-spin" />}
               {result ? t.dashboard.checkAgain : t.dashboard.checkNow}
             </Button>
@@ -266,7 +277,11 @@ function BreachPanel({ passwords }: { passwords: Entry[] }) {
                 <ul className="flex flex-col gap-1 text-sm">
                   {result.found.map(({ entry, count }) => (
                     <li key={entry.id} className="flex items-center gap-2">
-                      <Link to={`/personal/vault/${entry.id}`} className="flex-1 truncate underline">
+                      <Link
+                        to={`/personal/vault/${entry.id}`}
+                        state={{ fromVault: true, exposure: true }}
+                        className="flex-1 truncate underline"
+                      >
                         {entry.item.name}
                       </Link>
                       <Badge variant="destructive-light" size="sm">

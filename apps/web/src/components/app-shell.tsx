@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowLeft,
   Bot,
   ChevronRight,
   Folder,
@@ -18,8 +19,10 @@ import { Collapsible } from "radix-ui";
 import { type Dispatch, type MouseEvent, type SetStateAction, useEffect, useMemo, useState } from "react";
 import { Link, Outlet, useLocation, useNavigate } from "react-router";
 import { AppUpdate } from "@/components/app-update";
+import { ExposureNotice } from "@/components/exposure";
 import { OfflineNotice } from "@/components/offline";
 import { ProjectDialog } from "@/components/project-dialog";
+import { SiteBreadcrumb } from "@/components/site-breadcrumb";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
@@ -81,6 +84,11 @@ export type VaultSearchOutlet = {
   setVaultSearch: Dispatch<SetStateAction<VaultSearchState>>;
 };
 
+export type SettingsOutlet = {
+  sidebar: HTMLDivElement | null;
+  breadcrumb: HTMLDivElement | null;
+};
+
 export function AppShell() {
   const t = useT();
   const { pathname, search } = useLocation();
@@ -131,6 +139,9 @@ export function AppShell() {
   const onHealth = pathname === "/personal/health";
   const onAi = pathname === "/personal/ai";
   const onSettings = pathname === "/personal/settings";
+  const footerLinkClass = onSettings ? `${sidebarLinkClass} pl-2` : sidebarFooterLinkClass;
+  const [settingsSidebar, setSettingsSidebar] = useState<HTMLDivElement | null>(null);
+  const [settingsBreadcrumb, setSettingsBreadcrumb] = useState<HTMLDivElement | null>(null);
 
   const page = onSettings
     ? t.pages.settings
@@ -144,6 +155,22 @@ export function AppShell() {
   // Item routes (/personal/vault/new, /personal/vault/:id): the tab never shows a decrypted name.
   const vaultItem = onVault ? pathname.split("/")[3] : undefined;
   const tabTitle = vaultItem === "new" ? t.common.newItem : vaultItem ? t.shell.itemTab : page.title;
+  const parents = [];
+  let current = tabTitle;
+  if (onVault && (vaultItem || vaultKind || vaultScope.kind !== "all")) {
+    parents.push({ label: t.pages.vault.title, to: "/personal/vault" });
+    if (!vaultItem) {
+      if (vaultKind) current = t.kindPlurals[vaultKind];
+      if (vaultScope.kind === "unassigned") current = t.common.noProject;
+      if (vaultScope.kind === "project") {
+        const { name, environment } = vaultScope;
+        if (environment) {
+          parents.push({ label: name, to: `/personal/vault${vaultScopeSearch({ kind: "project", name })}` });
+        }
+        current = environment ? t.environments[environment] : name;
+      }
+    }
+  }
 
   /** A vault view opens on a clean search, unless the link opens in another tab or window. */
   function resetVaultSearch(event?: MouseEvent) {
@@ -201,8 +228,12 @@ export function AppShell() {
             </SidebarMenuItem>
           </SidebarMenu>
         </SidebarHeader>
-        <SidebarContent>
-          <nav aria-label={t.shell.mainNavigation} className="p-2">
+        <SidebarContent
+          key={onSettings ? "settings" : "vault"}
+          className={onSettings ? "group-data-[collapsible=icon]:overflow-y-auto" : undefined}
+        >
+          {onSettings && <div ref={setSettingsSidebar} />}
+          <nav hidden={onSettings} aria-label={t.shell.mainNavigation} className="p-2">
             <SidebarMenu className="gap-1">
               <SidebarMenuItem>
                 <SidebarMenuButton
@@ -409,27 +440,21 @@ export function AppShell() {
           </nav>
         </SidebarContent>
         <SidebarFooter className="gap-3 border-t border-sidebar-border pt-3">
-          <SidebarMenu className="flex-row gap-1 group-data-[collapsible=icon]:flex-col">
+          <SidebarMenu className={onSettings ? "gap-1" : "flex-row gap-1 group-data-[collapsible=icon]:flex-col"}>
             <SidebarMenuItem className="flex-1">
               <SidebarMenuButton
                 asChild
-                isActive={onSettings}
-                tooltip={t.pages.settings.title}
-                className={sidebarFooterLinkClass}
+                tooltip={onSettings ? t.settings.menu.back : t.pages.settings.title}
+                className={footerLinkClass}
               >
-                <Link to="/personal/settings" aria-current={onSettings ? "page" : undefined}>
-                  <Settings aria-hidden="true" />
-                  <span>{t.pages.settings.title}</span>
+                <Link to={onSettings ? "/personal/vault" : "/personal/settings"}>
+                  {onSettings ? <ArrowLeft aria-hidden="true" /> : <Settings aria-hidden="true" />}
+                  <span>{onSettings ? t.settings.menu.back : t.pages.settings.title}</span>
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
             <SidebarMenuItem className="flex-1">
-              <SidebarMenuButton
-                asChild
-                isActive={onHealth}
-                tooltip={t.pages.health.title}
-                className={sidebarFooterLinkClass}
-              >
+              <SidebarMenuButton asChild isActive={onHealth} tooltip={t.pages.health.title} className={footerLinkClass}>
                 <Link
                   to="/personal/health"
                   aria-label={t.pages.health.title}
@@ -460,18 +485,23 @@ export function AppShell() {
       />
       {/* Fixed-height inset: the header stays put and only the page content scrolls. */}
       <SidebarInset className="h-svh overflow-hidden md:h-[calc(100svh-1rem)]">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-4">
+        <header className="flex h-14 shrink-0 items-center gap-1 border-b px-2 sm:gap-2 sm:px-4">
           <SidebarTrigger className="-ml-1" />
-          <Separator orientation="vertical" className="mr-2 data-vertical:h-4 data-vertical:self-center" />
-          <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{page.title}</h1>
+          <Separator orientation="vertical" className="data-vertical:h-4 data-vertical:self-center sm:mr-2" />
+          <div className="min-w-0 flex-1" ref={onSettings ? setSettingsBreadcrumb : undefined}>
+            {!onSettings && <SiteBreadcrumb dashboard={onDashboard} parents={parents} current={current} />}
+          </div>
           <ThemeToggle />
           <Button variant="outline" size="sm" onClick={lock}>
             {device.hours === undefined ? <LogOut aria-hidden="true" /> : <LockKeyhole aria-hidden="true" />}
-            {device.hours === undefined ? t.shell.signOut : t.offline.lock}
+            <span className="sr-only sm:not-sr-only">
+              {device.hours === undefined ? t.shell.signOut : t.offline.lock}
+            </span>
           </Button>
         </header>
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6">
           <OfflineNotice />
+          <ExposureNotice />
           {unreadable.length > 0 && (
             <p role="status" className="rounded-md border px-3 py-2 text-sm text-muted-foreground">
               {t.shell.unreadable(unreadable.length)}{" "}
@@ -485,7 +515,13 @@ export function AppShell() {
               {t.shell.oldFormat(oldFormat)} <code className="font-mono">kf migrate -apply</code>.
             </p>
           )}
-          <Outlet context={{ vaultScope, vaultSearch, setVaultSearch } satisfies VaultSearchOutlet} />
+          <Outlet
+            context={
+              onSettings
+                ? ({ sidebar: settingsSidebar, breadcrumb: settingsBreadcrumb } satisfies SettingsOutlet)
+                : ({ vaultScope, vaultSearch, setVaultSearch } satisfies VaultSearchOutlet)
+            }
+          />
         </div>
       </SidebarInset>
     </SidebarProvider>

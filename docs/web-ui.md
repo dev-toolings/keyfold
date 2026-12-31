@@ -23,6 +23,12 @@ an encrypted copy in IndexedDB. Check Settings > Offline access before leaving
 the network. A regular browser tab requires explicit activation there. This
 requires an active service worker, IndexedDB and Web Locks.
 
+The offline card shows the local time of the last complete sync and the
+readable item count. Zero is a valid count. A copy older than 24 hours or
+dated in the future gets a warning, independently of its expiry. A partial
+refresh or a failed local write does not advance this timestamp. A copy
+made before this indicator was added needs a fresh sync to establish its age.
+
 New copies have no time limit by default. Existing time limits still apply.
 Choose No limit, 1 hour, 24 hours or 7 days in Settings and confirm the change
 with the master password. Each authenticated refresh renews a finite limit.
@@ -71,12 +77,23 @@ An item sheet holds an identifier, the secret, web addresses, a TOTP secret
 a note, a folder, a project, a specialty, languages, tags, a favorite flag,
 attachments and the 20 previous values,
 each one restorable. The generator makes 24 character passwords or 6 word EFF
-passphrases. The web UI tries to clear a copied secret from the clipboard after 30 s.
+passphrases. The default clipboard timeout is 30 seconds. Clearing is
+best-effort and requires focus, permission and unchanged clipboard contents.
+
+Cards and identities use named encrypted fields. Update every client before
+editing these records. Clients must understand v6 to edit these records. Archived items remain recoverable in the Archived view.
+Use `domain=example.org username:demo` to combine an exact hostname with
+a username substring. Searches also accept `kind`, `name`, `folder`,
+`environment`, `project` and `tag`. Quote terms containing spaces.
 
 Attachments are encrypted in the browser with age, like items, and stored apart
 in `data/blobs/` through `PUT /api/v1/blobs/{id}` (raw age file, streamed, up to
 `keyfold-server -max-blob`, 100 MiB by default; other bodies stay under 1 MiB).
-Deleting an item deletes its attachments.
+Deleting an item moves its encrypted record into Trash for 30 days.
+Settings and `kf trash` can restore it or permanently remove the record.
+Upgrade the server first. An older host will refuse the new trash route.
+Expiry is enforced on access. Removing a record does not securely erase
+encrypted blobs, backups or copies on disconnected devices.
 When a save response is lost, the form keeps uploaded files and lets you
 check the original write before trying again. The health page compares
 attachment IDs and reports missing and unreferenced files separately.
@@ -87,10 +104,20 @@ reassigning any items.
 The dashboard has three tabs. Health: items to renew, reused values, short
 passwords. Security: weak passwords (estimated entropy under 60 bits), websites
 without a TOTP secret, and known breaches through the Have I Been Pwned range
-API. That last check is off by default; once allowed in Settings, it runs on
-request and sends only the first 5 characters of each password's SHA-1.
+API. The check is off by default. After enabling manual checks in Settings,
+the owner can separately opt in to a scan on unlock and daily while active.
+Only the first 5 characters of each password's SHA-1 go to the range API.
+Dismissed alerts and scan results are held in memory until lock.
 
-The encrypted item JSON uses v5 for items with an environment (`prod`,
+The Security tab also checks HTTP addresses locally. For passkey suggestions,
+load a dated JSON file with a `date` in YYYY-MM-DD format and a `domains`
+array of verified hostnames. Replace it with a newer file to refresh the
+list. Matching is exact and local. No account data is sent to a directory.
+
+Cards, archived entries and entries that require a password prompt use v6.
+Older clients report these records as unreadable and may disable edits until
+updated. Other records keep their original format rules. The encrypted item
+JSON uses v5 for items with an environment (`prod`,
 `preprod`, or `local`). These items need a v5-capable client. Items without an
 environment use v3 when they have a project, specialty, languages, or tags, and
 v2 otherwise. The vault's filters and search use the v3 fields after decryption

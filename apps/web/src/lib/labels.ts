@@ -1,5 +1,5 @@
 // Icons and formatters shared by the pages. The texts come from the catalog of the language shown.
-import { Braces, IdCard, Key, KeyRound, type LucideIcon, StickyNote, Terminal } from "lucide-react";
+import { Braces, CreditCard, IdCard, Key, KeyRound, type LucideIcon, StickyNote, Terminal } from "lucide-react";
 import { t } from "@/i18n";
 import type { Kind } from "@/vault";
 
@@ -8,6 +8,7 @@ export const KIND_ICONS: Record<Kind, LucideIcon> = {
   token: Braces,
   note: StickyNote,
   identity: IdCard,
+  card: CreditCard,
   "ssh-key": Key,
   "ssh-passphrase": Terminal,
 };

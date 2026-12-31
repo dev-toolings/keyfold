@@ -33,13 +33,17 @@ export const createVaultSchema = z
     error: () => t().validation.passwordMismatch,
   });
 
+export const recoveryOrTotpSchema = z
+  .string()
+  .trim()
+  .regex(/^(?:[0-9]{6}|[a-f0-9]{32})$/i, { error: () => t().validation.recoveryCode });
 export const unlockVaultSchema = z.object({
   password: masterPasswordSchema,
-  code: totpCodeSchema.optional(),
+  code: recoveryOrTotpSchema.optional(),
 });
 
 // These kinds can store their content in custom fields or in the SSH key.
-export const OPTIONAL_VALUE_KINDS: Kind[] = ["identity", "ssh-key"];
+export const OPTIONAL_VALUE_KINDS: Kind[] = ["identity", "card", "ssh-key"];
 
 const itemAddressSchema = z
   .string()

@@ -22,6 +22,20 @@ import { errorMessage, formatDate } from "@/lib/labels";
 import * as vault from "@/vault";
 import { useVault } from "@/vault-context";
 
+function CopyReadiness() {
+  const { device } = useVault();
+  const { offline: text } = useT();
+  return (
+    <div className="grid gap-1 text-sm" role="status">
+      <strong>{text.readiness[vault.copyStatus(device)]}</strong>
+      {device.syncedAt !== undefined && (
+        <span>{text.lastSync(formatDate(new Date(device.syncedAt).toISOString()))}</span>
+      )}
+      {device.count !== undefined && <span>{text.count(device.count)}</span>}
+    </div>
+  );
+}
+
 function ConfirmRemoval({
   discard = false,
   disabled,
@@ -105,6 +119,7 @@ export function OfflineCard() {
             void configure(hours);
           }}
         >
+          <CopyReadiness />
           {device.hours === 0 && (
             <p role="status" className="text-sm">
               {text.permanent}
@@ -206,6 +221,7 @@ export function OfflineNotice() {
               {text.disconnected} {device.expires > 0 && text.until(formatDate(new Date(device.expires).toISOString()))}
             </p>
           )}
+          {device.offline && <CopyReadiness />}
           {device.pending > 0 && <p>{text.pending(device.pending)}</p>}
         </div>
         <Button

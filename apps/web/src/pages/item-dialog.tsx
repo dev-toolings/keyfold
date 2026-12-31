@@ -18,8 +18,10 @@ import {
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useBlocker, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { z } from "zod";
+import { AliasGenerator } from "@/components/alias-generator";
 import { EnvironmentBadge } from "@/components/environment-badge";
 import { ProjectDialog } from "@/components/project-dialog";
+import { Reprompt, RepromptSetting } from "@/components/reprompt";
 import { Badge } from "@/components/reui/badge";
 import {
   AlertDialog,
@@ -33,6 +35,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Dialog,
   DialogClose,
@@ -54,6 +57,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Textarea } from "@/components/ui/textarea";
+import { UsernameGenerator } from "@/components/username-generator";
 import { useT } from "@/i18n";
 import {
   CLASSIFICATION_FIELDS,
@@ -61,9 +65,16 @@ import {
   classificationValues,
   groupVaultProjects,
 } from "@/lib/classification";
-import { CLEAR_SECONDS, copySecret, copyText } from "@/lib/clipboard";
+import { copySecret, copyText } from "@/lib/clipboard";
 import { itemFormSchema, OPTIONAL_VALUE_KINDS } from "@/lib/form-validation";
 import { formatDate, formatSize, KIND_ICONS } from "@/lib/labels";
+import {
+  changeField,
+  invalidCardField,
+  removeAddress,
+  sensitiveField,
+  structuredLabels,
+} from "@/lib/structured-fields";
 import type { ItemDialogOutlet } from "@/pages/vault";
 import {
   ageDays,
@@ -106,6 +117,34 @@ export function ItemDialog() {
     else navigate({ pathname: "/personal/vault", search }, { replace: true });
   }
 
+  const content = !id ? (
+    <ItemForm
+      initialProject={vaultScope.kind === "project" ? vaultScope.name : undefined}
+      initialEnvironment={vaultScope.kind === "project" ? vaultScope.environment : undefined}
+      onDone={close}
+      onCancel={close}
+    />
+  ) : editing?.id === id ? (
+    <ItemForm
+      key={editing.id}
+      entry={editing}
+      onDone={(saved) => {
+        setEditing(null);
+        // Renamed onto another item's name: that item now holds the value.
+        if (saved !== editing.id) {
+          navigate({ pathname: `/personal/vault/${saved}`, search }, { replace: true, state });
+        }
+      }}
+      onCancel={() => setEditing(null)}
+    />
+  ) : entry ? (
+    <ItemView key={entry.id} entry={entry} onEdit={() => setEditing(entry)} onDeleted={close} />
+  ) : (
+    <DialogHeader className="shrink-0 pr-10">
+      <DialogTitle>{loading ? t.common.loading : t.item.notFound}</DialogTitle>
+      <DialogDescription>{loading ? t.item.readingVault : t.item.maybeDeleted}</DialogDescription>
+    </DialogHeader>
+  );
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent
@@ -124,33 +163,12 @@ export function ItemDialog() {
           else focusList();
         }}
       >
-        {!id ? (
-          <ItemForm
-            initialProject={vaultScope.kind === "project" ? vaultScope.name : undefined}
-            initialEnvironment={vaultScope.kind === "project" ? vaultScope.environment : undefined}
-            onDone={close}
-            onCancel={close}
-          />
-        ) : editing?.id === id ? (
-          <ItemForm
-            key={editing.id}
-            entry={editing}
-            onDone={(saved) => {
-              setEditing(null);
-              // Renamed onto another item's name: that item now holds the value.
-              if (saved !== editing.id) {
-                navigate({ pathname: `/personal/vault/${saved}`, search }, { replace: true, state });
-              }
-            }}
-            onCancel={() => setEditing(null)}
-          />
-        ) : entry ? (
-          <ItemView key={entry.id} entry={entry} onEdit={() => setEditing(entry)} onDeleted={close} />
+        {entry?.item.reprompt || editing?.item.reprompt ? (
+          <Reprompt key={`${entry?.id}:${entry?.etag}`} onCancel={close}>
+            {content}
+          </Reprompt>
         ) : (
-          <DialogHeader className="shrink-0 pr-10">
-            <DialogTitle>{loading ? t.common.loading : t.item.notFound}</DialogTitle>
-            <DialogDescription>{loading ? t.item.readingVault : t.item.maybeDeleted}</DialogDescription>
-          </DialogHeader>
+          content
         )}
         <DialogClose asChild>
           <Button
@@ -218,6 +236,8 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
   const t = useT();
   const { entries, flags, now, remove, save, download, error, device } = useVault();
   const { item } = entry;
+  const exposure = useLocation().state?.exposure === true;
+  const labels = structuredLabels(item.kind, t.locale === "fr-FR");
   const classification = CLASSIFICATION_FIELDS.flatMap((field) => {
     const values = classificationValues(item, field);
     return values.length ? [{ field, values }] : [];
@@ -307,7 +327,12 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
         )}
 
         {item.fields?.map((f) => (
-          <CopyRow key={f.name} label={f.name} value={f.value} secret={f.hidden} />
+          <CopyRow
+            key={f.name}
+            label={labels.get(f.name) ?? f.name}
+            value={f.value}
+            secret={f.hidden || sensitiveField(item.kind, f.name)}
+          />
         ))}
 
         {item.ssh_key && (
@@ -318,9 +343,18 @@ function ItemView({ entry, onEdit, onDeleted }: { entry: Entry; onEdit: () => vo
           </>
         )}
 
-        {active.length > 0 && (
+        {(active.length > 0 || exposure) && (
           <section className="flex flex-col gap-2">
             <Label>{t.common.status}</Label>
+            {exposure && <p>{t.dashboard.breaches}</p>}
+            <p className="text-sm text-muted-foreground">
+              {t.locale === "fr-FR"
+                ? "Modifiez d’abord le mot de passe sur le site. Enregistrer ici met à jour uniquement votre coffre."
+                : "Change the password on the site first. Saving here only updates your vault."}
+            </p>
+            <Button className="self-start" variant="outline" size="sm" disabled={device.offline} onClick={onEdit}>
+              {t.item.edit}
+            </Button>
             <ul className="flex flex-col gap-2">
               {active.map((f) => (
                 <li key={f} className="flex items-start gap-2 text-sm">
@@ -475,7 +509,7 @@ function CopyRow({ label, value, secret = false }: { label: string; value: strin
           {copied ? <Check /> : <Copy />}
         </Button>
       </div>
-      {copied && <p className="text-xs text-muted-foreground">{t.item.copied(secret ? CLEAR_SECONDS : null)}</p>}
+      {copied && <p className="text-xs text-muted-foreground">{t.item.copied}</p>}
     </section>
   );
 }
@@ -600,11 +634,14 @@ function ItemForm({
     name: draft.name,
     kind: draft.kind,
     value: draft.value,
-    urls: draft.kind === "login" ? draft.urls : [],
+    urls: ["login", "card", "identity"].includes(draft.kind) ? draft.urls : [],
   };
+  const structured = structuredLabels(draft.kind, t.locale === "fr-FR");
+  const invalidCard = draft.kind === "card" ? invalidCardField(draft.fields) : undefined;
   const validation = showFieldErrors ? itemFormSchema.safeParse(fields) : undefined;
   const fieldErrors = validation && !validation.success ? z.treeifyError(validation.error).properties : undefined;
-  const nameError = fieldErrors?.name?.errors[0] ?? (crossProjectClash ? t.item.nameTaken : undefined);
+  const nameError =
+    fieldErrors?.name?.errors[0] ?? (crossProjectClash || clash?.item.reprompt ? t.item.nameTaken : undefined);
   const valueError = fieldErrors?.value?.errors[0];
   const valueRequired = !OPTIONAL_VALUE_KINDS.includes(draft.kind);
 
@@ -638,7 +675,7 @@ function ItemForm({
     let submitted = draft;
     if (!saveState.current?.pending) {
       const result = validation ?? itemFormSchema.safeParse(fields);
-      if (!result.success || crossProjectClash) {
+      if (!result.success || crossProjectClash || invalidCard || clash?.item.reprompt) {
         setShowFieldErrors(true);
         focusFirstInvalidField(e.currentTarget);
         return;
@@ -740,6 +777,37 @@ function ItemForm({
               </Select>
             </div>
 
+            {structured.size > 0 && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {[...structured].map(([key, label]) => {
+                  const field = draft.fields.find((f) => f.name === key);
+                  const invalid = showFieldErrors && invalidCard === key;
+                  return (
+                    <div key={key} className="grid gap-1">
+                      <Label htmlFor={`structured-${key}`} isRequired={key === "number"}>
+                        {label}
+                      </Label>
+                      <Input
+                        id={`structured-${key}`}
+                        type={field?.hidden || sensitiveField(draft.kind, key) ? "password" : "text"}
+                        autoComplete="off"
+                        spellCheck={false}
+                        aria-invalid={invalid}
+                        value={field?.value ?? ""}
+                        onChange={(e) => set({ fields: changeField(draft.fields, draft.kind, key, e.target.value) })}
+                      />
+                      {invalid && (
+                        <p role="alert" className="text-sm text-destructive">
+                          {t.locale === "fr-FR"
+                            ? "Vérifiez ce champ. Indiquez le mois et l’année ensemble."
+                            : "Check this field. Enter month and year together."}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {draft.kind === "login" && (
               <div className="flex flex-col gap-2">
                 <Label htmlFor="item-username">{t.common.username}</Label>
@@ -750,6 +818,26 @@ function ItemForm({
                   value={draft.username}
                   onChange={(e) => set({ username: e.target.value })}
                 />
+                <UsernameGenerator onAccept={(username) => set({ username })} />
+                <AliasGenerator onAccept={(username) => set({ username })} />
+                <Label>
+                  <Checkbox
+                    checked={draft.fields.some((f) => f.name === "keyfold:alternate-factor" && f.value === "yes")}
+                    onCheckedChange={(checked) =>
+                      set({
+                        fields: changeField(
+                          draft.fields,
+                          draft.kind,
+                          "keyfold:alternate-factor",
+                          checked === true ? "yes" : "",
+                        ),
+                      })
+                    }
+                  />
+                  {t.locale === "fr-FR"
+                    ? "Un autre second facteur est configuré sur ce site"
+                    : "I use another second factor on this site"}
+                </Label>
               </div>
             )}
 
@@ -838,65 +926,65 @@ function ItemForm({
               )}
             </div>
 
-            {draft.kind === "login" && (
-              <>
-                <div className="flex flex-col gap-2">
-                  <Label>{t.item.addresses}</Label>
-                  {draft.urls.map((u, i) => {
-                    const id = `item-url-${i}`;
-                    const urlError = fieldErrors?.urls?.items?.[i]?.errors[0];
-                    return (
-                      // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their position
-                      <div key={i} className="flex flex-col gap-1">
-                        <div className="flex gap-1">
-                          <Input
-                            id={id}
-                            type="url"
-                            aria-label={t.item.addressNumber(i + 1)}
-                            aria-invalid={!!urlError}
-                            aria-describedby={urlError ? `${id}-error` : undefined}
-                            placeholder="https://"
-                            value={u}
-                            onChange={(e) => set({ urls: draft.urls.map((x, j) => (j === i ? e.target.value : x)) })}
-                          />
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={t.item.removeAddress(i + 1)}
-                            onClick={() => set({ urls: draft.urls.filter((_, j) => j !== i) })}
-                          >
-                            <X />
-                          </Button>
-                        </div>
-                        <FieldError id={id} error={urlError} />
+            {["login", "card", "identity"].includes(draft.kind) && (
+              <div className="flex flex-col gap-2">
+                <Label>{t.item.addresses}</Label>
+                {draft.urls.map((u, i) => {
+                  const id = `item-url-${i}`;
+                  const urlError = fieldErrors?.urls?.items?.[i]?.errors[0];
+                  return (
+                    // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their position
+                    <div key={i} className="flex flex-col gap-1">
+                      <div className="flex gap-1">
+                        <Input
+                          id={id}
+                          type="url"
+                          aria-label={t.item.addressNumber(i + 1)}
+                          aria-invalid={!!urlError}
+                          aria-describedby={urlError ? `${id}-error` : undefined}
+                          placeholder="https://"
+                          value={u}
+                          onChange={(e) => set({ urls: draft.urls.map((x, j) => (j === i ? e.target.value : x)) })}
+                        />
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={t.item.removeAddress(i + 1)}
+                          onClick={() => set(removeAddress(draft.urls, draft.fields, i))}
+                        >
+                          <X />
+                        </Button>
                       </div>
-                    );
-                  })}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="self-start"
-                    onClick={() => set({ urls: [...draft.urls, ""] })}
-                  >
-                    <Plus />
-                    {t.item.addAddress}
-                  </Button>
-                </div>
-                <div className="flex flex-col gap-2">
-                  <Label htmlFor="item-totp">{t.item.totpField}</Label>
-                  <Input
-                    id="item-totp"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder={t.item.totpPlaceholder}
-                    value={draft.totp}
-                    onChange={(e) => set({ totp: e.target.value })}
-                    className="font-mono"
-                  />
-                </div>
-              </>
+                      <FieldError id={id} error={urlError} />
+                    </div>
+                  );
+                })}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="self-start"
+                  onClick={() => set({ urls: [...draft.urls, ""] })}
+                >
+                  <Plus />
+                  {t.item.addAddress}
+                </Button>
+              </div>
+            )}
+            {draft.kind === "login" && (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor="item-totp">{t.item.totpField}</Label>
+                <Input
+                  id="item-totp"
+                  autoComplete="off"
+                  spellCheck={false}
+                  placeholder={t.item.totpPlaceholder}
+                  value={draft.totp}
+                  onChange={(e) => set({ totp: e.target.value })}
+                  className="font-mono"
+                />
+              </div>
             )}
           </section>
           <section className="flex min-w-0 flex-col gap-4 sm:border-l sm:pl-6" aria-label={t.item.organization}>
@@ -982,56 +1070,64 @@ function ItemForm({
               </div>
             )}
 
+            <Label>
+              <Checkbox checked={!!draft.archived} onCheckedChange={(v) => set({ archived: v === true })} />
+              {t.vault.archived}
+            </Label>
+            <RepromptSetting checked={!!draft.reprompt} onChange={(reprompt) => set({ reprompt })} />
             <div className="flex flex-col gap-2">
               <Label>{t.item.customFields}</Label>
-              {draft.fields.map((f, i) => (
-                // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their position
-                <div key={i} className="flex items-center gap-1">
-                  <Input
-                    aria-label={t.item.fieldName(i + 1)}
-                    placeholder={t.common.name}
-                    value={f.name}
-                    onChange={(e) =>
-                      set({ fields: draft.fields.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })
-                    }
-                    className="w-1/3"
-                  />
-                  <Input
-                    aria-label={t.item.fieldValue(i + 1)}
-                    placeholder={t.item.value}
-                    type={f.hidden ? "password" : "text"}
-                    autoComplete="off"
-                    value={f.value}
-                    onChange={(e) =>
-                      set({ fields: draft.fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })
-                    }
-                    className="flex-1 font-mono"
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-pressed={Boolean(f.hidden)}
-                    aria-label={f.hidden ? t.item.fieldHidden(i + 1) : t.item.hideField(i + 1)}
-                    onClick={() =>
-                      set({
-                        fields: draft.fields.map((x, j) => (j === i ? { ...x, hidden: !x.hidden || undefined } : x)),
-                      })
-                    }
-                  >
-                    {f.hidden ? <EyeOff /> : <Eye />}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label={t.item.removeField(i + 1)}
-                    onClick={() => set({ fields: draft.fields.filter((_, j) => j !== i) })}
-                  >
-                    <X />
-                  </Button>
-                </div>
-              ))}
+              {draft.fields.map((f, i) =>
+                (structured.has(f.name) && draft.fields.findIndex((v) => v.name === f.name) === i) ||
+                (draft.kind === "login" && f.name === "keyfold:alternate-factor") ? null : (
+                  // biome-ignore lint/suspicious/noArrayIndexKey: rows have no identity but their position
+                  <div key={i} className="flex items-center gap-1">
+                    <Input
+                      aria-label={t.item.fieldName(i + 1)}
+                      placeholder={t.common.name}
+                      value={f.name}
+                      onChange={(e) =>
+                        set({ fields: draft.fields.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })
+                      }
+                      className="w-1/3"
+                    />
+                    <Input
+                      aria-label={t.item.fieldValue(i + 1)}
+                      placeholder={t.item.value}
+                      type={f.hidden ? "password" : "text"}
+                      autoComplete="off"
+                      value={f.value}
+                      onChange={(e) =>
+                        set({ fields: draft.fields.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)) })
+                      }
+                      className="flex-1 font-mono"
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-pressed={Boolean(f.hidden)}
+                      aria-label={f.hidden ? t.item.fieldHidden(i + 1) : t.item.hideField(i + 1)}
+                      onClick={() =>
+                        set({
+                          fields: draft.fields.map((x, j) => (j === i ? { ...x, hidden: !x.hidden || undefined } : x)),
+                        })
+                      }
+                    >
+                      {f.hidden ? <EyeOff /> : <Eye />}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      aria-label={t.item.removeField(i + 1)}
+                      onClick={() => set({ fields: draft.fields.filter((_, j) => j !== i) })}
+                    >
+                      <X />
+                    </Button>
+                  </div>
+                ),
+              )}
               <Button
                 type="button"
                 variant="outline"

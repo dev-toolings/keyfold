@@ -6,9 +6,9 @@ import {
   type Item,
   type Kind,
   type ProjectEntry,
-} from "@/vault";
+} from "@keyfold/vault-core";
 
-export { classificationKey } from "@/vault";
+export { classificationKey } from "@keyfold/vault-core";
 
 export const CLASSIFICATION_FILTER_FIELDS = ["specialty", "languages", "tags"] as const;
 export const CLASSIFICATION_FIELDS = ["project", ...CLASSIFICATION_FILTER_FIELDS] as const;

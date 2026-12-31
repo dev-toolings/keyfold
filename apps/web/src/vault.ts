@@ -6,6 +6,7 @@ import {
   type DepositConflict,
   type Entry,
   type Item,
+  NetworkError,
   type OfflineHours,
   OfflineVaultClient,
   type Project,
@@ -15,6 +16,8 @@ import {
 
 import { t } from "@/i18n";
 import { isInstalledApp } from "@/lib/app-update";
+import { type DeviceCopy, deviceMaterial, openDevice, registerDevice, wrapDevice } from "@/lib/device-unlock";
+import { idle } from "@/lib/idle";
 import { clearSession, loadSession, offlineStore, saveSession } from "@/lib/session-store";
 
 export * from "@keyfold/vault-core";
@@ -29,11 +32,109 @@ class WebVaultClient extends OfflineVaultClient {
   /** Takes back the session a previous tab or browser run left, if still valid. */
   async restore(): Promise<void> {
     const stored = await loadSession().catch(() => null);
-    if (stored && !this.isUnlocked()) super.setSession(stored);
+    if (!stored || this.isUnlocked()) return;
+    if (!idle.restore(Date.now())) return clearSession().catch(() => {});
+    super.setSession(stored);
+  }
+
+  /** Verify locally, without creating or replacing any session. */
+  async verifyMaster(password: string): Promise<string> {
+    const current = this.identity;
+    if (!current) throw new Error(t().common.decryptFailed);
+    const copy = this.offlineState().offline ? await offlineStore.read() : null;
+    if (this.offlineState().offline && (!copy?.wrapped || (copy.hours && copy.expires <= Date.now()))) {
+      throw new Error(t().common.decryptFailed);
+    }
+    const wrapped = copy
+      ? { identity: copy.wrapped, recipient: copy.recipient }
+      : await this.api<{ identity: string; recipient: string }>("GET", "/api/v1/identity");
+    const id = await this.openIdentity(wrapped, password);
+    if (id !== current || this.identity !== current) throw new Error(t().common.decryptFailed);
+    return id;
+  }
+
+  async configureDevice(password: string, pin: string | null) {
+    const current = this.identity;
+    if (!current) throw new Error(t().common.decryptFailed);
+    const copy: DeviceCopy | null = await offlineStore.read();
+    if (!copy?.wrapped || copy.recipient !== this.recipient || (copy.hours && copy.expires <= Date.now()))
+      throw new Error(t().offline.unsupported);
+    const identity = await this.openIdentity({ identity: copy.wrapped, recipient: copy.recipient }, password);
+    if (this.identity !== current || identity !== current) throw new Error(t().common.decryptFailed);
+    let next: DeviceCopy["device"];
+    if (pin !== null) {
+      const id = await registerDevice();
+      const material = await deviceMaterial(id, pin);
+      next = await wrapDevice(copy, identity, id, !!pin, material);
+    }
+    await offlineStore.exclusive(async () => {
+      const latest: DeviceCopy | null = await offlineStore.read();
+      if (
+        this.identity !== current ||
+        latest?.wrapped !== copy.wrapped ||
+        latest.device?.id !== copy.device?.id ||
+        (latest.hours && latest.expires <= Date.now())
+      )
+        throw new Error(t().common.decryptFailed);
+      if (next) latest.device = next;
+      else delete latest.device;
+      await offlineStore.write(latest);
+    });
+  }
+
+  async unlockDevice(pin: string) {
+    const copy: DeviceCopy | null = await offlineStore.read();
+    const enrolled = copy?.device;
+    if (!enrolled || enrolled.pin !== !!pin) throw new Error(t().offline.unsupported);
+    const material = await deviceMaterial(enrolled.id, pin);
+    await this.unlockLocal(async (current: DeviceCopy) => {
+      if (this.isUnlocked() || current.device?.id !== enrolled.id) throw new Error(t().common.decryptFailed);
+      return openDevice(current, material, () => offlineStore.write(current));
+    });
+  }
+
+  webAuthn<T>(action: "list" | "register" | "confirm" | "login" | "verify" | "remove", body: unknown = {}) {
+    return this.api<T>("POST", `/api/v1/webauthn/${action}`, body);
+  }
+
+  async signInWithPasskey(email: string) {
+    const { id, options } = await this.webAuthn<{
+      id: string;
+      options: { publicKey: PublicKeyCredentialRequestOptionsJSON };
+    }>("login", { email });
+    const result = await navigator.credentials.get({
+      publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(options.publicKey),
+    });
+    if (!(result instanceof PublicKeyCredential)) throw new Error(t().common.decryptFailed);
+    const wrapped = await this.webAuthn<{ identity: string; recipient: string }>("verify", {
+      id,
+      credential: result.toJSON(),
+    });
+    if (!wrapped?.identity || !wrapped?.recipient || this.isUnlocked()) throw new Error(t().common.decryptFailed);
+    this.downloaded = wrapped;
+  }
+
+  generateRecoveryCodes(code: string) {
+    return this.api<{ codes: string[] }>("POST", "/api/v1/totp/recovery", { code });
+  }
+
+  sessionsAPI<T>(path: "" | "/challenge" | "/revoke", body?: unknown) {
+    return this.api<T>(body ? "POST" : "GET", `/api/v1/sessions${path}`, body);
+  }
+
+  localLock() {
+    this.setSession(null);
   }
 
   protected override setSession(session: VaultSession | null): void {
+    if (session) idle.begin(Date.now());
+    else if (!idle.end()) {
+      // A newer session in another tab owns the persisted key.
+      super.setSession(null);
+      return;
+    }
     super.setSession(session);
+    if (session) window.dispatchEvent(new Event("keyfold:unlocked"));
     // The vault still works in this tab if the browser refuses storage.
     this.persisting = this.persisting
       .then(() =>
@@ -63,6 +164,12 @@ class WebVaultClient extends OfflineVaultClient {
 
 export const installed = isInstalledApp();
 const client = new WebVaultClient(offlineStore, installed);
+export const familyAPI = client.familyAPI.bind(client);
+export const webAuthn = client.webAuthn.bind(client);
+export const signInWithPasskey = client.signInWithPasskey.bind(client);
+export const trash = client.trash;
+export const generateRecoveryCodes = client.generateRecoveryCodes.bind(client);
+export const sessionsAPI = client.sessionsAPI.bind(client);
 export const localListing = () => client.localListing();
 
 export const offlineState = client.offlineState;
@@ -70,12 +177,35 @@ export const subscribeOffline = client.subscribe;
 export const configureOffline = (hours: OfflineHours | null, password: string) =>
   client.configureOffline(hours, password);
 export const resolveOffline = (id: string, etag: string, name: string | null) => client.resolveOffline(id, etag, name);
-export const unlockOffline = (password: string) => client.unlockOffline(password);
+export const configureDevice = client.configureDevice.bind(client);
+export async function deviceMode() {
+  const copy: DeviceCopy | null = await offlineStore.read();
+  return copy?.device ? (copy.device.pin ? "pin" : "platform") : null;
+}
+export async function unlockDevice(pin: string) {
+  await client.unlockDevice(pin);
+  startIdle();
+}
+export async function unlockOffline(password: string) {
+  await client.unlockOffline(password);
+  startIdle();
+}
+function startIdle() {
+  idle.begin(Date.now());
+  window.dispatchEvent(new Event("keyfold:unlocked"));
+}
+export const localLock = () => client.localLock();
+export const verifyMaster = (password: string) => client.verifyMaster(password);
 export async function unlockStatus(serverLogin = false) {
-  if (!serverLogin && !client.isUnlocked() && (await client.offlineAvailable().catch(() => false))) {
-    return { initialized: true, totp: false, offline: true };
+  if (serverLogin || client.isUnlocked()) return { ...(await client.status()), offline: false };
+  const reason = await client.localAccess();
+  if (reason === "available") return { initialized: true, totp: false, offline: true };
+  try {
+    return { ...(await client.status()), offline: false };
+  } catch (error) {
+    if (error instanceof NetworkError) throw new Error(t().offline.readiness[reason]);
+    throw error;
   }
-  return { ...(await client.status()), offline: false };
 }
 
 export const restoreSession = () => client.restore();
