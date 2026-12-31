@@ -26,7 +26,6 @@ import { FieldError, focusFirstInvalidField } from "@/components/ui/field-error"
 import { Label } from "@/components/ui/label";
 import { PasswordInput } from "@/components/ui/password-input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { t as catalog, useLang, useT } from "@/i18n";
 import { newMasterPasswordSchema, recoveryOrTotpSchema, totpCodeSchema } from "@/lib/form-validation";
@@ -50,7 +49,7 @@ const passwordSchema = z
 export function SettingsPage() {
   const t = useT();
   const { hash } = useLocation();
-  const { device, loading } = useVault();
+  const { device, loading, checkingConnection } = useVault();
   const [capabilities, setCapabilities] = useState<vault.Status | null>(null);
   const [error, setError] = useState("");
   const totp = capabilities?.totp;
@@ -76,9 +75,18 @@ export function SettingsPage() {
     };
   }, [loading, device.offline, error]);
 
-  const pending = <Skeleton className="h-48" />;
+  const pending = (
+    <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+      <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />
+      {t.common.loading}
+    </p>
+  );
   const unavailable =
-    device.offline || error ? <p className="text-sm text-muted-foreground">{t.offline.onlineOnly}</p> : pending;
+    (device.offline && !checkingConnection) || error ? (
+      <p className="text-sm text-muted-foreground">{t.offline.onlineOnly}</p>
+    ) : (
+      pending
+    );
   const canManageAccount = !device.offline && !error && totp !== undefined;
   return (
     <>
@@ -94,6 +102,7 @@ export function SettingsPage() {
         </div>
       )}
       <SettingsMenu
+        pendingPanel={capabilities === null ? unavailable : null}
         panels={{
           general: (
             <>
@@ -123,10 +132,10 @@ export function SettingsPage() {
           ) : (
             unavailable
           ),
-          devices: loading ? pending : <Devices />,
+          devices: <Devices />,
           breaches: <HibpCard />,
           import: <ImportCard />,
-          trash: loading ? pending : <Trash />,
+          trash: loading || checkingConnection ? pending : <Trash />,
           shares: capabilities?.shares ? <ShareCard /> : null,
           family: capabilities?.family ? (
             device.offline ? (

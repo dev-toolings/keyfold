@@ -19,7 +19,7 @@ import { Badge } from "@/components/reui/badge";
 import { Frame, FrameDescription, FrameHeader, FramePanel, FrameTitle } from "@/components/reui/frame";
 import { SiteChecks } from "@/components/site-checks";
 import { Button } from "@/components/ui/button";
-import { Skeleton } from "@/components/ui/skeleton";
+import { MetricSkeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/i18n";
 import { scanExposures } from "@/lib/exposure";
@@ -50,33 +50,37 @@ import { useVault } from "@/vault-context";
 
 export function DashboardPage() {
   const t = useT();
-  const { entries, loading, error } = useVault();
+  const { entries, loading, hasListing, error } = useVault();
   const security = new URLSearchParams(useLocation().search).get("tab") === "security";
 
   return (
     <>
       <PageHeader />
       {error && <p className="text-sm text-destructive">{error}</p>}
-      {loading ? (
-        <div className="grid gap-3 md:grid-cols-3">
-          <Skeleton className="h-32" />
-          <Skeleton className="h-32" />
-          <Skeleton className="h-32" />
-        </div>
-      ) : entries.length === 0 ? (
+      {!loading && !hasListing ? null : hasListing && entries.length === 0 ? (
         <EmptyVault />
       ) : (
         <Tabs key={String(security)} defaultValue={security ? "security" : "health"} className="gap-4">
           <TabsList>
-            <TabsTrigger value="health">{t.dashboard.tabs.health}</TabsTrigger>
-            <TabsTrigger value="security">{t.dashboard.tabs.security}</TabsTrigger>
-            <TabsTrigger value="content">{t.dashboard.tabs.content}</TabsTrigger>
+            <TabsTrigger value="health" disabled={loading}>
+              {t.dashboard.tabs.health}
+            </TabsTrigger>
+            <TabsTrigger value="security" disabled={loading}>
+              {t.dashboard.tabs.security}
+            </TabsTrigger>
+            <TabsTrigger value="content" disabled={loading}>
+              {t.dashboard.tabs.content}
+            </TabsTrigger>
           </TabsList>
           <TabsContent value="health">
-            <HealthTab />
+            {loading ? (
+              <DashboardSkeleton labels={[t.filters.stale, t.dashboard.reused, t.dashboard.short]} />
+            ) : (
+              <HealthTab />
+            )}
           </TabsContent>
           <TabsContent value="security">
-            <SecurityTab />
+            {loading ? <DashboardSkeleton labels={[t.dashboard.weak, t.dashboard.no2fa]} /> : <SecurityTab />}
           </TabsContent>
           <TabsContent value="content">
             <ContentTab />
@@ -84,6 +88,19 @@ export function DashboardPage() {
         </Tabs>
       )}
     </>
+  );
+}
+
+function DashboardSkeleton({ labels }: { labels: string[] }) {
+  const t = useT();
+  return (
+    <Frame className="md:flex-row" role="status" aria-label={t.unlock.loadingVault}>
+      {labels.map((label) => (
+        <FramePanel key={label} className="md:basis-0">
+          <MetricSkeleton label={label} action />
+        </FramePanel>
+      ))}
+    </Frame>
   );
 }
 

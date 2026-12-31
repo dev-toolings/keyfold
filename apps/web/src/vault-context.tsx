@@ -102,6 +102,8 @@ type VaultContext = {
   device: vault.OfflineState;
   synchronize: () => Promise<void>;
   loading: boolean;
+  hasListing: boolean;
+  checkingConnection: boolean;
   error: string;
   /** Reference date for every statistic, taken when the entries were loaded. */
   now: Date;
@@ -141,7 +143,12 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   const [projects, setProjects] = useState<vault.ProjectEntry[]>([]);
   const [unreadable, setUnreadable] = useState<string[]>([]);
   const [now, setNow] = useState(() => new Date());
-  const [loading, setLoading] = useState(true);
+  const [hasListing, setHasListing] = useState(false);
+  const [initialSync, setInitialSync] = useState(true);
+  const loading = initialSync && !hasListing;
+  // The local copy is read-only immediately. Connectivity is still unknown
+  // until the first refresh finishes, even after the records are visible.
+  const checkingConnection = device.offline && initialSync;
   const [error, setError] = useState("");
   const [depositConflicts, setDepositConflicts] = useState<vault.DepositConflict[]>([]);
   const [depositsAdded, setDepositsAdded] = useState<string[]>([]);
@@ -161,6 +168,7 @@ export function VaultProvider({ children }: { children: ReactNode }) {
   );
 
   const display = useCallback((listing: vault.Listing) => {
+    setHasListing(true);
     setEntries(listing.entries);
     setProjects(listing.projects);
     setUnreadable(listing.unreadable);
@@ -209,17 +217,16 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       // Render local records before the first request to the self-hosted server.
       if (vault.offlineState().offline) {
         display(await vault.localListing());
-        setLoading(false);
       }
       await settleDeposits(await reload());
-    }).finally(() => setLoading(false));
+    }).finally(() => setInitialSync(false));
   }, []);
 
   const synchronize = useCallback(async () => {
     await run(reload);
   }, [run, reload]);
 
-  useVaultChanges(!loading && !device.offline && !device.pending, synchronize);
+  useVaultChanges(!initialSync && !device.offline && !device.pending, synchronize);
 
   useEffect(() => {
     if (device.hours === undefined) return;
@@ -602,6 +609,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       device,
       synchronize,
       loading,
+      hasListing,
+      checkingConnection,
       error,
       now,
       flags,
@@ -625,6 +634,8 @@ export function VaultProvider({ children }: { children: ReactNode }) {
       device,
       synchronize,
       loading,
+      hasListing,
+      checkingConnection,
       error,
       now,
       flags,

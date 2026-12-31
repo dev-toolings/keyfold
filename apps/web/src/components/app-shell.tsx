@@ -43,6 +43,7 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar";
+import { Skeleton } from "@/components/ui/skeleton";
 import { VaultSearch } from "@/components/vault-search";
 import { useT } from "@/i18n";
 import {
@@ -93,7 +94,17 @@ export function AppShell() {
   const t = useT();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const { entries, projects: projectEntries, createProject, loading, oldFormat, unreadable, lock, device } = useVault();
+  const {
+    entries,
+    projects: projectEntries,
+    createProject,
+    loading,
+    hasListing,
+    oldFormat,
+    unreadable,
+    lock,
+    device,
+  } = useVault();
   const { projects, unassigned } = useMemo(
     () => groupVaultProjects(entries, projectEntries),
     [entries, projectEntries],
@@ -269,7 +280,7 @@ export function AppShell() {
                       <Vault aria-hidden="true" />
                       <span className="truncate">{t.pages.vault.title}</span>
                       <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums group-data-[collapsible=icon]:hidden">
-                        {entries.length}
+                        {loading ? <Skeleton className="h-3 w-5" /> : hasListing && entries.length}
                       </span>
                     </Link>
                   </SidebarMenuButton>
@@ -289,7 +300,7 @@ export function AppShell() {
                             <SidebarMenuButton
                               asChild
                               isActive={active}
-                              className={`${treeRowClass} pl-10 ${kindCounts[kind] === 0 && !active ? "text-muted-foreground" : ""}`}
+                              className={`${treeRowClass} pl-10 ${hasListing && kindCounts[kind] === 0 && !active ? "text-muted-foreground" : ""}`}
                             >
                               <Link
                                 to={vaultLocation(ALL_VAULT_ITEMS, kind)}
@@ -299,7 +310,7 @@ export function AppShell() {
                                 <Icon aria-hidden="true" />
                                 <span className="min-w-0 flex-1 truncate">{t.kindPlurals[kind]}</span>
                                 <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                                  {kindCounts[kind]}
+                                  {loading ? <Skeleton className="h-3 w-5" /> : hasListing && kindCounts[kind]}
                                 </span>
                               </Link>
                             </SidebarMenuButton>
@@ -423,7 +434,8 @@ export function AppShell() {
                   </SidebarMenuItem>
                 )}
               </SidebarMenu>
-              {!loading && projects.length === 0 && (
+              {loading && <Skeleton className="mx-2 my-1.5 h-3 w-2/3" />}
+              {hasListing && projects.length === 0 && (
                 <p className="px-2 py-1 text-xs text-muted-foreground">{t.shell.noProjectYet}</p>
               )}
             </SidebarGroup>

@@ -251,7 +251,18 @@ function DepositKeysCard() {
         )}
         {keys === null ? (
           error ? null : (
-            <Skeleton className="h-16" />
+            <div
+              role="status"
+              aria-label={t.common.loading}
+              className="flex items-center gap-2.5 rounded-lg border p-3"
+            >
+              <Skeleton className="size-4 shrink-0" />
+              <div className="flex-1 space-y-2">
+                <Skeleton className="h-3.5 w-2/3 max-w-44" />
+                <Skeleton className="h-3 w-1/2 max-w-28" />
+              </div>
+              <Skeleton className="h-7 w-20" />
+            </div>
           )
         ) : keys.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t.ai.noKey}</p>

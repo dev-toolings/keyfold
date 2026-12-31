@@ -4,7 +4,7 @@ import { Link } from "react-router";
 import { Badge } from "@/components/reui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { MetricSkeleton } from "@/components/ui/skeleton";
 import { useT } from "@/i18n";
 import { errorMessage, formatNumber, formatRelative, formatSize } from "@/lib/labels";
 import {
@@ -24,7 +24,7 @@ import { useVault } from "@/vault-context";
 
 export function HealthPage() {
   const t = useT();
-  const { unreadable, flags } = useVault();
+  const { unreadable, flags, loading, hasListing, error: vaultError } = useVault();
   const rules: Record<Filter, string> = {
     stale: t.health.rules.stale(STALE_DAYS),
     reused: t.health.rules.reused,
@@ -133,10 +133,21 @@ export function HealthPage() {
 
       <section className="flex flex-col gap-3">
         <h3 className="text-sm font-medium">{t.health.server}</h3>
-        {!server && !error ? (
-          <div className="grid gap-3 md:grid-cols-3">
-            {[0, 1, 2, 3, 4, 5].map((i) => (
-              <Skeleton key={i} className="h-28" />
+        {!inventory && !error ? (
+          <div className="grid gap-3 md:grid-cols-3" role="status" aria-label={t.health.checking}>
+            {[
+              t.health.server,
+              t.health.encryptedFiles,
+              t.common.attachments,
+              t.health.freeSpace,
+              t.common.twoFactor,
+              t.health.sessions,
+            ].map((label) => (
+              <Card key={label}>
+                <CardContent>
+                  <MetricSkeleton label={label} />
+                </CardContent>
+              </Card>
             ))}
           </div>
         ) : (
@@ -222,17 +233,36 @@ export function HealthPage() {
         {unreadable.length > 0 && (
           <p className="text-sm text-muted-foreground">{t.health.readableOnly(unreadable.length)}</p>
         )}
-        <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-5">
-          {FILTERS.map((f) => (
-            <Link key={f} to={`/personal/vault?filter=${f}`} className="rounded-xl outline-none focus-visible:ring-2">
-              <Kpi
-                label={t.filters[f]}
-                value={formatNumber(flags[f].size)}
-                ok={flags[f].size === 0}
-                helper={rules[f]}
-              />
-            </Link>
-          ))}
+        {!hasListing && !loading && (
+          <p role="alert" className="text-sm text-destructive">
+            {vaultError || t.health.inventoryUnreadable}
+          </p>
+        )}
+        <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-5" aria-busy={loading}>
+          {loading && (
+            <span role="status" className="sr-only">
+              {t.unlock.loadingVault}
+            </span>
+          )}
+          {loading &&
+            FILTERS.map((f) => (
+              <Card key={f}>
+                <CardContent>
+                  <MetricSkeleton label={t.filters[f]} />
+                </CardContent>
+              </Card>
+            ))}
+          {hasListing &&
+            FILTERS.map((f) => (
+              <Link key={f} to={`/personal/vault?filter=${f}`} className="rounded-xl outline-none focus-visible:ring-2">
+                <Kpi
+                  label={t.filters[f]}
+                  value={formatNumber(flags[f].size)}
+                  ok={flags[f].size === 0}
+                  helper={rules[f]}
+                />
+              </Link>
+            ))}
         </div>
       </section>
     </>

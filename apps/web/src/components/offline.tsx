@@ -201,7 +201,7 @@ export function OfflineCard() {
 }
 
 export function OfflineNotice() {
-  const { device, synchronize } = useVault();
+  const { device, synchronize, checkingConnection, hasListing } = useVault();
   const { offline: text, common } = useT();
   const [busy, setBusy] = useState(false);
   if (device.storageError)
@@ -210,18 +210,19 @@ export function OfflineNotice() {
         {text.unsupported}
       </p>
     );
-  if (!device.offline && !device.pending) return null;
+  if (checkingConnection || (!device.offline && !device.pending)) return null;
   return (
     <div className="grid gap-3 rounded-md border px-3 py-2 text-sm">
       <div className="flex flex-wrap items-center gap-3">
-        {device.offline && <WifiOff aria-hidden="true" className="size-4" />}
+        {device.offline && hasListing && <WifiOff aria-hidden="true" className="size-4" />}
         <div role="status" className="flex-1 basis-56">
-          {device.offline && (
+          {device.offline && !hasListing && <p>{text.unsupported}</p>}
+          {device.offline && hasListing && (
             <p>
               {text.disconnected} {device.expires > 0 && text.until(formatDate(new Date(device.expires).toISOString()))}
             </p>
           )}
-          {device.offline && <CopyReadiness />}
+          {device.offline && hasListing && <CopyReadiness />}
           {device.pending > 0 && <p>{text.pending(device.pending)}</p>}
         </div>
         <Button
