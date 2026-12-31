@@ -19,14 +19,14 @@ For first-time creation on an empty remote server, set
 | `kf unlock [-ttl 1h]` | Asks for the master password and a code if TOTP is enabled, decrypts the identity and starts a background agent for this server on `$XDG_RUNTIME_DIR/keyfold/agent-<key>.sock` (if unset, `keyfold-<uid>/agent-<key>.sock` in the temp directory), where `<key>` comes from the server URL. Each server has its own agent, so a local and a remote vault can be unlocked at the same time. |
 | `kf lock` | Stops the unlock agent and revokes folder sessions for this server. |
 | `kf get <name>` | Prints the value and a newline to stdout. Refused (exit 1) when stdout is a terminal. |
-| `kf set <name> [-kind K] [-note N]` | Reads the value from stdin (no echo on a terminal; one trailing newline is dropped). Kinds: `login` (default), `token`, `note`, `identity`, `ssh-key`, `ssh-passphrase`. An existing item gets the new value and keeps every field no flag sets; the old value goes to its history (20 values kept). |
+| `kf set <name> [-kind K] [-note N]` | Reads the value from stdin (no echo on a terminal; one trailing newline is dropped). Kinds: `login` (default), `token`, `note`, `card`, `identity`, `ssh-key`, `ssh-passphrase`. An existing item gets the new value and keeps every field no flag sets; the old value goes to its history (20 values kept). |
 | `kf read kf://<name>/<field>` | Prints one field, refused on a terminal like `get`. Fields: `value` (or `password`), `username`, `note`, `url` (the first), `totp` (the current code), or a custom field name. Without `/<field>`, the value. |
 | `kf run -env VAR=kf://<name>/<field> [-env ...] -- cmd [args]` | Runs `cmd` with the secrets in its environment, never in argv or on disk. Exits with the command's code. |
 | `kf inject -i template [-o out]` | Replaces every `{{ kf://name/field }}` of the template. `out` is written `0600`; without `-o`, stdout, refused on a terminal. An unknown reference writes nothing. |
 | `kf generate [-len 24] [-symbols=false] [-words N]` | Prints a random password (letters, digits and symbols), or a passphrase of `N` words from the EFF large wordlist. Stores nothing: pipe it into `kf set`. |
 | `kf totp <name>` | Prints the item's current TOTP code. |
-| `kf export [-format keyfold\|bitwarden-json] [-o file] (-encrypt \| -plaintext)` | Exports every item. `-encrypt` asks a passphrase (16 characters at least) and writes an age file; `-plaintext` must be explicit. Never written to a terminal; `-o` files are `0600`. Attachments are left out (a warning counts them). |
-| `kf import -format keyfold\|bitwarden-json\|1password-1pux\|csv <file>` | Adds the items of an export (an `export -encrypt` file asks its passphrase). An item already present is skipped; another one with a taken name gets ` (2)`. Payment cards are skipped and listed. CSV reads the Chrome, Firefox, Bitwarden and 1Password headers. |
+| `kf export [-format keyfold\|bitwarden-json\|portable] [-o file] (-encrypt \| -plaintext)` | Exports every item. `-encrypt` asks a passphrase (16 characters at least) and writes an age file; `-plaintext` must be explicit. Never written to a terminal; `-o` files are `0600`. Only `portable` includes attachments and it requires encryption. |
+| `kf import [-preview \| -confirm RECEIPT] -format FORMAT <file>` | [Preview and import records](#migrations). Existing copies are skipped. A different record with a taken name gets ` (2)`. |
 | `kf list` | Prints name, kind, project and environment in four tab-separated columns. Unset fields leave empty columns. Values are never printed. |
 | `kf verify` | Checks every record and referenced attachment after a restore. Prints counts only. Exit 3 means the check is incomplete. See the [restore drill](backup.md#restore-drill). |
 | `kf move [-project P] [-env prod\|preprod\|local] <name>...` | Changes the project or environment without changing values. `""` clears a field. A new project is created as in the web UI. Every name is checked first and each item is moved once. On error, the CLI reports the failed item and how many writes were confirmed. |
@@ -296,3 +296,83 @@ says more.
 The SSH agent, the credential helper and the proxy work on the readable items
 and warn about an unreadable one as the other commands do (see the paragraph
 under the command table).
+
+## Migrations
+
+Use synthetic data first. Keep the source until the destination has been verified.
+
+```sh
+kf import -preview -format bitwarden-json source.json
+kf import -confirm RECEIPT -format bitwarden-json source.json
+kf export -format portable -encrypt -o vault.age
+kf import -preview -format portable vault.age
+```
+
+Replace RECEIPT with the confirmation printed on stderr. A preview authenticates
+and reads the whole vault without writing items or files. It lists source
+positions, conversion status, loss codes and attachment counts. If the file
+or destination changes before confirmation, preview again. A direct import
+without either flag still applies immediately. A partial write can leave
+unreferenced encrypted files. Retry the same import to reuse verified files
+and skip matching records. Concurrent imports are not a transaction.
+
+- `keyfold` keeps native projects and item metadata. Ordinary JSON omits files.
+- `portable` is an age-encrypted v1 JSON manifest of active items, projects
+  and attachment bytes. Each reference is checked for size and SHA-256.
+  It is a migration format, not a server snapshot.
+- `bitwarden-json` accepts individual plaintext and password-protected
+  exports. Enter the export passphrase at the terminal. Account-bound exports
+  require the original Bitwarden account. PBKDF2 accepts 5,000 to 2,000,000
+  rounds. Argon2id accepts 2 to 10 rounds, 16 to 256 MiB and 1 to 16 lanes.
+  Login, note, SSH key, card, identity, folder, favorite, hidden field, TOTP
+  and up to 20 history entries are supported. URI match numbers are stored as
+  indexed custom fields. Only portable ES256 PKCS#8 credentials are mapped.
+  Display names, unsupported credentials and truncated histories are reported.
+  Keep native exports for complete classification and projects.
+- `bitwarden-zip` expects individual `data.json` and
+  `attachments/<sanitized item name>/<filename>`. Ambiguous associations
+  and missing declared files fail before writes. Without file metadata only
+  the names and files present in the ZIP can be verified.
+- `1password-1pux` reads vault names, tags, logins, notes, supported cards,
+  identities, tokens, SSH keys, password history and referenced documents
+  in `files/<documentId>__<fileName>`. Trashed and unsupported entries are
+  skipped separately. Missing documents or unsupported section fields
+  produce partial records.
+- `keepass-xml` reads KeePass 2 XML up to 32 MiB with nested groups, notes,
+  passwords, usernames, URLs, otp and custom fields. History and binaries
+  are reported as omitted. Encrypted KDBX and protected XML values are refused.
+- `csv` reads Chrome, Firefox, Bitwarden and 1Password column aliases.
+
+ZIP and portable imports operate in memory. Allow at most 96 MiB per file
+and 128 MiB of file data in total. Cards, archived records and records requiring a new password prompt
+use item format v6. Upgrade older clients before editing or exporting
+these records. Other items keep their original supported formats.
+
+## Household commands
+
+`kf family status` shows the current account ID, membership, invitations,
+available collections, access, account IDs and item IDs. Verify the IDs
+privately. A change without confirmation previews the household state.
+Repeat the command with `--confirm REVISION` after checking the recipients.
+A concurrent household change invalidates that revision.
+
+| Command after `kf family` | Effect when confirmed |
+|---|---|
+| `invite ACCOUNT`, `revoke ACCOUNT`, `accept` | Invite an enrolled account, revoke a pending invitation, or join. |
+| `remove ACCOUNT`, `leave` | Remove membership or leave the household. |
+| `transfer ACCOUNT`, `accept-transfer` | Propose ownership transfer and accept it from the named account. |
+| `role ACCOUNT admin`, `role ACCOUNT member` | Change a member's role. |
+| `group-add GROUP ACCOUNT`, `group-remove GROUP ACCOUNT` | Use a 32-character lowercase hexadecimal group ID. |
+| `create` | Create a collection and print its ID. |
+| `grant COLLECTION TARGET ACCESS` | Set view, edit, deny or inherit for a member or group. |
+| `put COLLECTION ITEM LOCAL_NAME` | Copy the current private item to a new 32-character lowercase hexadecimal item ID or replace that shared ID. |
+| `delete COLLECTION ITEM` | Permanently remove a shared copy without touching the personal record. |
+
+`kf family read COLLECTION ITEM` prints the decrypted shared record as JSON
+to a pipe or redirected file only. It needs no confirmation. A shared copy
+includes current secrets, custom fields and notes. Local classification,
+SSH agent permission and password history stay private. Items with files,
+passkeys, archive or password reprompt flags cannot be shared. Re-share
+after membership changes to encrypt a copy for newly authorized members.
+Removing access cannot erase copies a recipient kept. Private exports and
+trash operate independently of household collections.

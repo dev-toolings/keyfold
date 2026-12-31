@@ -61,6 +61,17 @@ func (c *Client) Verify() (Verification, error) {
 	}
 	result.Records = len(records)
 	result.RecordsInventoryComplete = records != nil && haveCounts && counts.Items != nil && *counts.Items == len(records)
+	// Include recoverable attachment references without changing active health counts.
+	var trash []store.Trashed
+	var response *responseError
+	if err := c.readInventory("/api/v1/trash", &trash); err == nil && trash != nil {
+		result.Records += len(trash)
+		for _, row := range trash {
+			records = append(records, row.Entry)
+		}
+	} else if !errors.As(err, &response) || response.statusCode != http.StatusNotFound {
+		result.RecordsInventoryComplete = false
+	}
 	var blobs []string
 	if c.readInventory("/api/v1/blobs", &blobs) != nil {
 		blobs = nil

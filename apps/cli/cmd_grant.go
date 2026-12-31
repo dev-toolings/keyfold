@@ -39,7 +39,7 @@ type standingGrant struct {
 	Sealed  []byte    `json:"sealed"`
 }
 
-const grantUsage = "usage: kf agent grant ITEM [ITEM...] | grants | ungrant ITEM"
+const grantUsage = "usage: kf agent grant ITEM [ITEM...] | grants [-status] | renew ITEM | ungrant ITEM"
 
 var sealCommand = "/usr/bin/systemd-creds"
 
@@ -130,6 +130,10 @@ func writeGrant(server string, item vault.Item, now time.Time) error {
 // cmdGrant always asks for the master password, even when the vault is already
 // unlocked: an agent with a terminal must not extend its own access.
 func cmdGrant(c *client.Client, args []string, in *os.File, password func(string) (string, error), out io.Writer) error {
+	return authorizeGrant(c, "grant", args, in, password, out)
+}
+
+func authorizeGrant(c *client.Client, action string, args []string, in *os.File, password func(string) (string, error), out io.Writer) error {
 	if os.Getenv(access.SocketEnv) != "" {
 		return errors.New("kf agent grant requires an owner terminal")
 	}
@@ -156,6 +160,13 @@ func cmdGrant(c *client.Client, args []string, in *os.File, password func(string
 		return err
 	}
 	c.Logout()
+	if action == "ungrant" {
+		fmt.Fprintf(out, "Remove local access to %+q? [y/N] ", args[0])
+		if !grantConsent(in) {
+			return errors.New("cancelled, nothing removed")
+		}
+		return ungrant(c.Base, args[0])
+	}
 	if err := c.Whole(); err != nil {
 		return err
 	}
@@ -165,6 +176,21 @@ func cmdGrant(c *client.Client, args []string, in *os.File, password func(string
 		if !ok {
 			return fmt.Errorf("no item named %q", name)
 		}
+		if action == "renew" {
+			grants, err := readGrants(c.Base)
+			if err != nil {
+				return err
+			}
+			index := slices.IndexFunc(grants, func(g standingGrant) bool { return g.Item == name })
+			if index < 0 {
+				return errors.New("no standing grant to renew")
+			}
+			old, err := readSealedItem(grants[index])
+			if err != nil {
+				return err
+			}
+			e.Item = renewFields(old, e.Item)
+		}
 		items = append(items, e.Item)
 	}
 	fmt.Fprintln(out, "Every program of your user account, agents included, can then use:")
@@ -172,8 +198,7 @@ func cmdGrant(c *client.Client, args []string, in *os.File, password func(string
 		fmt.Fprintf(out, "  %+q\n", item.Name)
 	}
 	fmt.Fprint(out, "Without unlock, across restarts, until kf agent ungrant. Allow? [y/N] ")
-	answer := bufio.NewScanner(in)
-	if !answer.Scan() || !slices.Contains([]string{"y", "yes", "o", "oui"}, strings.ToLower(strings.TrimSpace(answer.Text()))) {
+	if !grantConsent(in) {
 		return errors.New("cancelled, nothing granted")
 	}
 	for _, item := range items {
@@ -182,10 +207,14 @@ func cmdGrant(c *client.Client, args []string, in *os.File, password func(string
 		}
 	}
 	fmt.Fprintln(out, "Granted. Agents run: kf agent exec -env VAR=kf://ITEM/FIELD -- command")
-	fmt.Fprintln(out, "Grant an item again after you change it in the vault.")
+	fmt.Fprintln(out, "After a change, check kf agent grants -status and run kf agent renew ITEM.")
 	return nil
 }
 
+func grantConsent(in *os.File) bool {
+	answer := bufio.NewScanner(in)
+	return answer.Scan() && slices.Contains([]string{"y", "yes", "o", "oui"}, strings.ToLower(strings.TrimSpace(answer.Text())))
+}
 func listGrants(server string, out io.Writer) error {
 	grants, err := readGrants(server)
 	if err != nil {
