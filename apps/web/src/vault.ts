@@ -6,18 +6,20 @@ import {
   type DepositConflict,
   type Entry,
   type Item,
+  NetworkError,
+  type OfflineHours,
+  OfflineVaultClient,
   type Project,
   type ProjectEntry,
-  VaultClient,
   type VaultSession,
 } from "@keyfold/vault-core";
 
 import { t } from "@/i18n";
-import { clearSession, loadSession, saveSession } from "@/lib/session-store";
+import { clearSession, loadSession, offlineStore, saveSession } from "@/lib/session-store";
 
 export * from "@keyfold/vault-core";
 
-class WebVaultClient extends VaultClient {
+class WebVaultClient extends OfflineVaultClient {
   // Same origin: the session token lives in an HttpOnly cookie for 7 days.
   protected override useCookie = true;
   // Writes and deletes of the stored session run in order: a lock right after
@@ -34,7 +36,12 @@ class WebVaultClient extends VaultClient {
     super.setSession(session);
     // The vault still works in this tab if the browser refuses storage.
     this.persisting = this.persisting
-      .then(() => (session ? saveSession(session.identity, session.recipient) : clearSession()))
+      .then(() =>
+        offlineStore.exclusive(async () => {
+          if (!session || (await offlineStore.read())) return clearSession();
+          await saveSession(session.identity, session.recipient);
+        }),
+      )
       .catch(() => {});
   }
 
@@ -54,7 +61,24 @@ class WebVaultClient extends VaultClient {
   }
 }
 
-const client = new WebVaultClient();
+const client = new WebVaultClient(offlineStore);
+
+export const offlineState = client.offlineState;
+export const subscribeOffline = client.subscribe;
+export const configureOffline = (hours: OfflineHours | null, password: string) =>
+  client.configureOffline(hours, password);
+export const resolveOffline = (id: string, etag: string, name: string | null) => client.resolveOffline(id, etag, name);
+export const unlockOffline = (password: string) => client.unlockOffline(password);
+export async function unlockStatus() {
+  try {
+    return { ...(await client.status()), offline: false };
+  } catch (error) {
+    if (error instanceof NetworkError && (await client.offlineAvailable())) {
+      return { initialized: true, totp: false, offline: true };
+    }
+    throw error;
+  }
+}
 
 export const restoreSession = () => client.restore();
 export const isUnlocked = () => client.isUnlocked();

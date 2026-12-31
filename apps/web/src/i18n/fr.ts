@@ -18,6 +18,39 @@ export const fr = {
   number,
   languages: { en: "English", fr: "Français" },
 
+  offline: {
+    title: "Accès hors ligne",
+    details:
+      "Réservez cette option à un appareil de confiance. Ce navigateur conservera une copie chiffrée du coffre. À chaque réouverture, vous devrez saisir votre mot de passe principal. Hors ligne, aucun code de double authentification ne sera demandé.",
+    risk: "Une copie volée permet de tester des mots de passe hors ligne. Une révocation à distance prend effet à la reconnexion. Effacer les données du navigateur supprime aussi les modifications en attente.",
+    duration: "Durée depuis la dernière synchronisation",
+    hours: (n: number): string => (n === 168 ? "7 jours" : n === 1 ? "1 heure" : "24 heures"),
+    until: (date: string) => `Accès hors ligne jusqu’au ${date}.`,
+    enable: "Activer sur cet appareil",
+    update: "Modifier la durée",
+    disable: "Désactiver",
+    remove: "Supprimer la copie locale ?",
+    removeDetail: "Le coffre du serveur restera intact. Hors ligne, cette action verrouillera aussi l’application.",
+    enabled: "Copie chiffrée enregistrée sur cet appareil.",
+    disabled: "Copie locale supprimée.",
+    unsupported:
+      "Le stockage local ou l’application hors ligne est indisponible. Rechargez la page en ligne et réessayez.",
+    unlock: "Vous êtes hors ligne. Saisissez le mot de passe principal pour ouvrir la copie de cet appareil.",
+    onlineOnly: "Cette action nécessite une connexion au serveur.",
+    disconnected:
+      "Hors ligne. Vous pouvez consulter, ajouter et modifier vos secrets. Les pièces jointes, les suppressions et la gestion des projets nécessitent une connexion.",
+    pending: (n: number) =>
+      `${plural(n, "modification en attente", "modifications en attente")}. Gardez les données du navigateur jusqu’à la synchronisation.`,
+    sync: "Synchroniser",
+    conflict: (name: string) =>
+      `Conflit sur « ${name} ». Le serveur garde sa version. Enregistrez votre modification sous un autre nom, sans les pièces jointes, ou abandonnez-la.`,
+    newName: "Nouveau nom",
+    keep: "Enregistrer une copie",
+    discard: "Abandonner",
+    discardTitle: "Abandonner la modification locale ?",
+    discardDetail: "La version locale sera définitivement supprimée. Le serveur restera inchangé.",
+  },
+
   common: {
     cancel: "Annuler",
     close: "Fermer",

@@ -12,11 +12,30 @@ otherwise), and the language can be changed in Settings.
 
 The UI is an installable web app (PWA) when it is served over HTTPS or on a
 loopback host. Its service worker keeps the built UI files only, never an API
-response: without a network the app opens, but the vault needs its server. In a
-browser tab, an update of the server shows on the next page load. The installed
+response. By default the vault needs its server. In a browser tab, an
+update of the server shows on the next page load. The installed
 app looks for one when it comes back to the front and every hour, then shows an
 Update button at the bottom of the sidebar and on the unlock page: it asks
 first, and reloads on the new version. Reloading the app by hand updates it too.
+
+On a trusted device, open Settings and choose Offline access while online.
+Choose 1 hour, 24 hours (default) or 7 days and confirm the master password.
+The browser needs an active service worker, IndexedDB and Web Locks. Each
+successful authenticated refresh renews the time window. Reopening the app
+requires the master password. Offline unlock uses the local encrypted identity
+and does not ask for a second factor.
+
+While offline, read secrets, generate TOTP codes, add items and edit them.
+Changing attachments, deleting items, merging two items and managing projects
+require a connection. Changes stay encrypted in this browser. Keep its site
+data until the pending count clears. Closing the app pauses synchronization.
+The open app retries on reconnection or when brought back to the foreground.
+If the server session has expired, sign in again to sync.
+
+The server keeps its version when an item changed, disappeared or has a name
+collision. Save the pending change under a separate name without attachments
+or confirm that you want to discard it. Disabling offline access removes
+the local copy and requires all pending changes to be settled first.
 
 `/personal/health` is the health check: what the server stores (item and
 attachment counts, sizes, free disk space, TOTP, open sessions, from the

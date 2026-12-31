@@ -25,6 +25,9 @@ import {
 } from "./item";
 import { messages } from "./messages";
 
+/** Only a failed transport can select a local copy. HTTP errors stay authoritative. */
+export class NetworkError extends Error {}
+
 /** Thrown when the session is gone (lock, expiry). */
 export class LockedError extends Error {}
 
@@ -146,8 +149,8 @@ export async function decryptEntries(raw: StoredItem[], identity: string): Promi
 export type VaultSession = { identity: string; recipient: string; token?: string };
 
 export class VaultClient {
-  private identity: string | null = null;
-  private recipient: string | null = null;
+  protected identity: string | null = null;
+  protected recipient: string | null = null;
   private token: string | null = null;
   /** Asks the server for a 7 day session in an HttpOnly cookie instead of a token (same origin only). */
   protected useCookie = false;
@@ -172,10 +175,10 @@ export class VaultClient {
     if (this.setupToken) headers["X-Setup-Token"] = this.setupToken;
     const res = await fetch(this.baseURL + path, { method, headers, body }).catch((cause: unknown) => {
       // Offline or server down: the browser's own text ("Failed to fetch") says neither.
-      throw new Error(messages().serverUnreachable, { cause });
+      throw new NetworkError(messages().serverUnreachable, { cause });
     });
     if (res.status === 401 && identity !== null) {
-      if (this.identity === identity) this.setSession(null);
+      if (this.identity === identity) this.sessionRejected();
       throw new LockedError(messages().sessionExpired);
     }
     if (res.status === 404 && path === "/api/v1/status") {
@@ -217,11 +220,15 @@ export class VaultClient {
     return res;
   }
 
-  private async api<T>(method: string, path: string, body?: unknown, extra?: Record<string, string>): Promise<T> {
+  protected async api<T>(method: string, path: string, body?: unknown, extra?: Record<string, string>): Promise<T> {
     const headers: Record<string, string> = { ...extra };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     const res = await this.send(method, path, body === undefined ? undefined : JSON.stringify(body), headers);
     return (res.status === 204 || res.status === 201 ? undefined : await res.json()) as T;
+  }
+
+  protected sessionRejected(): void {
+    this.setSession(null);
   }
 
   protected setSession(session: VaultSession | null): void {
@@ -282,6 +289,17 @@ export class VaultClient {
     }
   }
 
+  protected async openIdentity(r: Wrapped, password: string): Promise<string> {
+    const id = await this.unwrapIdentityForUnlock(r.identity, password);
+    if (id === null) {
+      throw new Error(messages().wrongPassword);
+    }
+    if ((await identityToRecipient(id)) !== r.recipient) {
+      throw new Error(messages().identityMismatch);
+    }
+    return id;
+  }
+
   /**
    * Decrypts the identity with the master password and opens a session. code: the TOTP code, when it is on.
    * email: the owner's email, which a server with email setup checks on a cookie session.
@@ -294,13 +312,7 @@ export class VaultClient {
       code ? { "X-TOTP-Code": code } : undefined,
     );
     const r = this.downloaded;
-    const id = await this.unwrapIdentityForUnlock(r.identity, password);
-    if (id === null) {
-      throw new Error(messages().wrongPassword);
-    }
-    if ((await identityToRecipient(id)) !== r.recipient) {
-      throw new Error(messages().identityMismatch);
-    }
+    const id = await this.openIdentity(r, password);
     const ch = await this.api<{ id: string; ciphertext: string }>("POST", "/api/v1/challenge");
     const answer = await decrypt(fromBase64(ch.ciphertext), id);
     const s = await this.api<{ token?: string }>("POST", "/api/v1/session", {
@@ -332,7 +344,11 @@ export class VaultClient {
     if ((await identityToRecipient(await unwrapIdentity(wrapped, next))) !== r.recipient) {
       throw new Error(messages().newIdentityMismatch);
     }
-    await this.api("PUT", "/api/v1/identity", { identity: toBase64(wrapped), code: code ?? "" });
+    await this.replaceIdentity(toBase64(wrapped), code);
+  }
+
+  protected async replaceIdentity(identity: string, code?: string) {
+    await this.api("PUT", "/api/v1/identity", { identity, code: code ?? "" });
   }
 
   /** Creates a pending TOTP secret. It is enforced only after totpEnable with a first valid code. */
@@ -369,24 +385,33 @@ export class VaultClient {
     return this.storeRecord(entry?.id ?? randomId(), ct, entry ? { "If-Match": entry.etag } : undefined);
   }
 
+  protected async prepareRecord(id: string | null, item: Item, recipient: string): Promise<StoredItem> {
+    const ciphertext = await encryptItem(item, recipient);
+    return { id: id ?? randomId(), etag: await sha256Hex(ciphertext), ciphertext: toBase64(ciphertext) };
+  }
+
   /** Prepares a write whose result can be recognized by the server's ciphertext ETag. */
   async prepareItemSave(entry: Entry | null, item: Item): Promise<PreparedItemSave> {
     const identity = this.identity;
     const recipient = this.recipient;
     if (!identity || !recipient) throw new LockedError(messages().sessionExpired);
     if (entry && !entry.etag) throw new Error(messages().reloadBeforeItemChange);
-    const id = entry?.id ?? randomId();
-    const ciphertext = await encryptItem(item, recipient);
-    const etag = await sha256Hex(ciphertext);
-    const headers: Record<string, string> = entry ? { "If-Match": entry.etag } : { "If-None-Match": "*" };
+    const base = entry?.etag;
+    const record = await this.prepareRecord(entry?.id ?? null, item, recipient);
     return {
-      id,
-      etag,
+      id: record.id,
+      etag: record.etag,
       write: async () => {
         if (this.identity !== identity) throw new LockedError(messages().sessionExpired);
-        return this.storeRecord(id, ciphertext, headers);
+        return this.writePrepared(record, base);
       },
     };
+  }
+
+  protected async writePrepared(record: StoredItem, base?: string): Promise<string> {
+    const headers: Record<string, string> = base ? { "If-Match": base } : { "If-None-Match": "*" };
+    await this.api("PUT", `/api/v1/items/${record.id}`, { ciphertext: record.ciphertext }, headers);
+    return record.id;
   }
 
   /** Stores a project as its own encrypted record in the vault. */

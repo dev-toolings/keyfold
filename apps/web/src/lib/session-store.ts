@@ -3,6 +3,9 @@
 // encrypted with an AES-GCM key the browser made with extractable: false: a
 // script running in the page could use it, but nothing can read the key out,
 // and the profile on disk holds no identity in clear. Locking deletes both.
+import type { OfflineCopy, OfflineStore } from "@keyfold/vault-core";
+import { t } from "@/i18n";
+
 const DB_NAME = "keyfold";
 const STORE = "session";
 const RECORD = "current";
@@ -23,9 +26,11 @@ async function withStore<T>(mode: IDBTransactionMode, run: (store: IDBObjectStor
   const db = await openDB();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const req = run(db.transaction(STORE, mode).objectStore(STORE));
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
+      const tx = db.transaction(STORE, mode);
+      const req = run(tx.objectStore(STORE));
+      // A request may succeed and still be rolled back, for example on quota exhaustion.
+      tx.oncomplete = () => resolve(req.result);
+      tx.onabort = () => reject(tx.error);
     });
   } finally {
     db.close();
@@ -55,3 +60,25 @@ export async function loadSession(): Promise<{ identity: string; recipient: stri
 export async function clearSession(): Promise<void> {
   await withStore("readwrite", (s) => s.delete(RECORD));
 }
+
+// Serialize the whole read, compare and write across tabs, including network round trips.
+const OFFLINE = "offline";
+export const offlineStore: OfflineStore = {
+  exclusive: (run) => (navigator.locks ? navigator.locks.request("keyfold-offline", run) : run()),
+  async read() {
+    if (!navigator.locks || !globalThis.indexedDB) return null;
+    return (await withStore<OfflineCopy | undefined>("readonly", (s) => s.get(OFFLINE))) ?? null;
+  },
+  async write(copy) {
+    if (!navigator.locks || !globalThis.indexedDB) throw new Error(t().offline.unsupported);
+    if (!copy) {
+      await withStore("readwrite", (s) => s.delete(OFFLINE));
+      return;
+    }
+    await withStore("readwrite", (s) => {
+      // The seven-day auto-unlock key must never coexist with an offline vault.
+      s.delete(RECORD);
+      return s.put(copy, OFFLINE);
+    });
+  },
+};

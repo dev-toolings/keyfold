@@ -373,7 +373,7 @@ in the UI, or web files changed on the server.
 
 It can:
 
-- Decrypt the identity while the browser is unlocked. The web UI keeps the
+- Decrypt the identity while the browser is unlocked. By default the web UI keeps the
   decrypted identity for 7 days in IndexedDB, encrypted with an AES-GCM key
   the browser made non extractable. The script cannot export that key, but it
   can use it.
@@ -384,8 +384,8 @@ It cannot:
 
 - Read the session token: the cookie is `HttpOnly`, and the web UI never sees
   it.
-- Find an identity after you lock the vault, after a session-expired answer or
-  after the 7 days: each of them deletes the stored identity and its key.
+- Recover the default auto-unlock key from IndexedDB after locking, a
+  session-expired response or cleanup of an expired session.
 
 What makes such a script harder to run: the Content-Security-Policy allows
 files from the server only and blocks inline scripts, with the breach check
@@ -398,7 +398,13 @@ Limits:
 
 - The policy allows inline styles.
 - The browser profile holds no identity in clear, but other tabs and later
-  browser runs stay unlocked for the 7 days.
+  browser runs stay unlocked for the 7 days by default.
+- Offline access removes the auto-unlock key. A script can still copy the
+  password-wrapped identity, encrypted records and pending edits from
+  IndexedDB. A local attacker can try passwords without a TOTP code. The
+  offline time limit is enforced by the app and depends on the device clock.
+  Remote revocation cannot reach a disconnected device or erase a stolen copy.
+  Browser storage eviction can destroy changes that have yet to sync.
 
 ## Outside this model
 
