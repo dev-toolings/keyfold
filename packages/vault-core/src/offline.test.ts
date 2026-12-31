@@ -3,7 +3,7 @@ import { generateX25519Identity, identityToRecipient } from "age-encryption";
 import { ConflictError, LockedError, NetworkError, type StoredItem } from "./client";
 import { encryptItem, toBase64, wrapIdentity } from "./crypto";
 import { totpCode } from "./generate";
-import type { Item } from "./item";
+import type { Entry, Item } from "./item";
 import { type OfflineCopy, type OfflineStore, OfflineVaultClient } from "./offline";
 
 const password = "fixture-only-password";
@@ -19,7 +19,7 @@ const item: Item = {
 let restore: () => void;
 afterEach(() => restore());
 
-async function fixture() {
+async function fixture(installed = false) {
   const identity = await generateX25519Identity();
   const recipient = await identityToRecipient(identity);
   const wrapped = toBase64(await wrapIdentity(identity, password, 10));
@@ -30,6 +30,7 @@ async function fixture() {
   };
   const server = {
     online: true,
+    requests: 0,
     status: 200,
     items: [original] as StoredItem[],
     puts: [] as Headers[],
@@ -37,10 +38,12 @@ async function fixture() {
     rejectPut: false,
   };
   const mock = spyOn(globalThis, "fetch").mockImplementation((async (url: string, init?: RequestInit) => {
+    server.requests++;
     if (!server.online) throw new TypeError("disconnected");
     if (server.status !== 200) return new Response(null, { status: server.status });
     if (url === "/api/v1/identity" && init?.method === "PUT") return new Response(null, { status: 204 });
     if (url === "/api/v1/identity") return Response.json({ identity: wrapped, recipient });
+    if (url === "/api/v1/lock") return new Response(null, { status: 204 });
     if (url === "/api/v1/items") return Response.json(server.items);
     if (init?.method !== "PUT") throw new Error("unexpected request");
     server.puts.push(new Headers(init.headers));
@@ -65,18 +68,26 @@ async function fixture() {
     login() {
       this.setSession({ identity, recipient });
     }
+    // Seed ciphertext left by the previous offline editor, without issuing a new write.
+    async queued(entry: Entry | null, value: Item) {
+      const copy = (await store.read()) as OfflineCopy;
+      const record = await this.prepareRecord(entry?.id ?? null, value, recipient);
+      copy.pending.push({ record, base: entry?.etag });
+      await store.write(copy);
+      return record;
+    }
     rotate(wrapped: string) {
       return this.replaceIdentity(wrapped);
     }
   }
-  const client = new Client(store);
+  const client = new Client(store, installed);
   client.login();
   const enroll = async () => {
     await client.configureOffline(1, password);
     server.online = false;
     return (await client.listItems()).entries[0];
   };
-  return { client, server, store, enroll, original, identity, reopen: () => new Client(store) };
+  return { client, server, store, enroll, original, identity, reopen: () => new Client(store, installed) };
 }
 
 test("a fresh device never falls back, enrollment needs the password and saves ciphertext only", async () => {
@@ -112,15 +123,60 @@ test("expiry blocks both a new unlock and an already open offline vault", async 
   expect(client.isUnlocked()).toBe(false);
 });
 
-test("offline edits survive reopening and use the original ETag, new items are create-only", async () => {
+test("installed app opens its first authenticated copy without any network request after weeks offline", async () => {
+  const { client, server, store, reopen } = await fixture(true);
+  await client.listItems();
+  expect((await store.read())?.hours).toBe(0);
+  await client.lockDevice();
+  expect(client.isUnlocked()).toBe(false);
+  const requests = server.requests;
+  const future = Date.now() + 60 * 24 * 3600000;
+  const clock = spyOn(Date, "now").mockReturnValue(future);
+  try {
+    const next = reopen();
+    expect(await next.offlineAvailable()).toBe(true);
+    await next.unlockOffline(password);
+    expect((await next.localListing()).entries[0].item.value === item.value).toBe(true);
+    expect(server.requests).toBe(requests);
+    server.status = 503;
+    expect((await next.listItems()).entries).toHaveLength(1);
+    server.status = 200;
+    server.items = [];
+    expect((await next.listItems()).entries).toHaveLength(0);
+    expect(next.offlineState().offline).toBe(false);
+    await next.configureOffline(null, "");
+    expect(await next.offlineAvailable()).toBe(false);
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test("a browser tab does not automatically retain the vault", async () => {
+  const { client, store } = await fixture();
+  await client.listItems();
+  expect(await store.read()).toBeNull();
+});
+
+test("a local unlock is read-only even when the phone reports a network", async () => {
+  const { client, server, store, enroll } = await fixture();
+  const entry = await enroll();
+  server.online = true;
+  const before = server.requests;
+  for (const target of [null, entry]) {
+    const save = await client.prepareItemSave(target, item);
+    await expect(save.write()).rejects.toThrow("read-only");
+  }
+  await expect(client.saveItem(entry, item)).rejects.toThrow("read-only");
+  await expect(client.deleteItem(entry)).rejects.toThrow("read-only");
+  expect(server.requests).toBe(before);
+  expect((await store.read())?.pending).toHaveLength(0);
+});
+
+test("existing pending edits survive reopening and use their original conditional headers", async () => {
   const { client, enroll, server, store, original, reopen } = await fixture();
   const entry = await enroll();
-  const first = await client.prepareItemSave(entry, { ...item, value: "edit-one" });
-  await first.write();
-  await expect(first.write()).rejects.toBeInstanceOf(ConflictError);
-  const [edited] = (await client.listItems()).entries;
-  await (await client.prepareItemSave(edited, { ...item, value: "edit-two" })).write();
-  await (await client.prepareItemSave(null, { ...item, name: "second-name" })).write();
+  await client.queued(entry, { ...item, value: "edit-two" });
+  await client.queued(null, { ...item, name: "second-name" });
   expect(JSON.stringify(await store.read())).not.toContain("edit-two");
   await expect(client.configureOffline(null, "")).rejects.toThrow("Sync local changes");
   const next = reopen();
@@ -137,7 +193,7 @@ test("offline edits survive reopening and use the original ETag, new items are c
 test("a lost response is reconciled by ciphertext ETag without a second write", async () => {
   const { client, enroll, server } = await fixture();
   await enroll();
-  await (await client.prepareItemSave(null, { ...item, name: "new" })).write();
+  await client.queued(null, { ...item, name: "new" });
   server.online = true;
   server.loseResponse = true;
   await client.listItems();
@@ -152,8 +208,7 @@ test.each(["changed", "deleted", "name", "412"])(
   async (kind) => {
     const { client, enroll, server, original } = await fixture();
     const entry = await enroll();
-    const write = await client.prepareItemSave(kind === "name" ? null : entry, { ...item, value: "local-edit" });
-    await write.write();
+    const write = await client.queued(kind === "name" ? null : entry, { ...item, value: "local-edit" });
     server.online = true;
     if (kind === "changed") server.items = [{ ...original, etag: "c".repeat(64) }];
     if (kind === "deleted") server.items = [];
@@ -174,7 +229,7 @@ test.each(["changed", "deleted", "name", "412"])(
 test("HTTP errors never fall back and a revoked session suspends offline access without losing pending work", async () => {
   const { client, server, enroll, store, reopen } = await fixture();
   const entry = await enroll();
-  await (await client.prepareItemSave(entry, item)).write();
+  await client.queued(entry, item);
   server.online = true;
   server.status = 403;
   await expect(client.listItems()).rejects.toThrow("server error 403");
@@ -184,23 +239,20 @@ test("HTTP errors never fall back and a revoked session suspends offline access 
   expect((await store.read())?.pending.length).toBe(1);
 });
 
-test("failed storage commit never acknowledges a queued edit or loses the previous version", async () => {
-  const { client, store, enroll } = await fixture();
-  const entry = await enroll();
-  const write = await client.prepareItemSave(entry, { ...item, value: "not-persisted" });
+test("failed enrollment reports unavailable local storage and keeps online reads working", async () => {
+  const { client, store } = await fixture(true);
   store.write = async () => {
     throw new Error("quota exceeded");
   };
-  await expect(write.write()).rejects.toThrow("quota exceeded");
-  expect(client.offlineState().pending).toBe(0);
-  expect((await client.listItems()).entries[0].etag).toBe(entry.etag);
+  expect((await client.listItems()).entries).toHaveLength(1);
+  expect(client.offlineState().storageError).toBe(true);
+  expect(await client.offlineAvailable()).toBe(false);
 });
 
 test("discarding a conflict requires the local ETag and sends no server write", async () => {
   const { client, server, enroll } = await fixture();
   const entry = await enroll();
-  const write = await client.prepareItemSave(entry, item);
-  await write.write();
+  const write = await client.queued(entry, item);
   server.items = [];
   server.online = true;
   await client.listItems();
@@ -214,7 +266,7 @@ test("discarding a conflict requires the local ETag and sends no server write", 
 test("a failed identity check cannot send queued records to a different vault", async () => {
   const { client, server, store, enroll } = await fixture();
   const entry = await enroll();
-  await (await client.prepareItemSave(entry, item)).write();
+  await client.queued(entry, item);
   const copy = (await store.read()) as OfflineCopy;
   await store.write({ ...copy, recipient: "other-vault" });
   server.online = true;
@@ -235,7 +287,7 @@ test("the online client still loads items when browser storage is unavailable", 
 test("an unreadable server item freezes replay without hiding the pending local edit", async () => {
   const { client, server, enroll, original } = await fixture();
   const entry = await enroll();
-  await (await client.prepareItemSave(entry, { ...item, value: "local-only" })).write();
+  await client.queued(entry, { ...item, value: "local-only" });
   server.items = [{ ...original, ciphertext: "invalid" }];
   server.online = true;
   const listing = await client.listItems();
@@ -249,6 +301,7 @@ test("replacing the wrapped identity changes the password required on this devic
   const { client, server, enroll, identity, reopen } = await fixture();
   await enroll();
   server.online = true;
+  await client.listItems();
   const next = "fixture-next-password";
   await client.rotate(toBase64(await wrapIdentity(identity, next, 10)));
   server.online = false;

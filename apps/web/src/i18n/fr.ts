@@ -21,24 +21,31 @@ export const fr = {
   offline: {
     title: "Accès hors ligne",
     details:
-      "Réservez cette option à un appareil de confiance. Ce navigateur conservera une copie chiffrée du coffre. À chaque réouverture, vous devrez saisir votre mot de passe principal. Hors ligne, aucun code de double authentification ne sera demandé.",
+      "Sur un appareil de confiance, la copie chiffrée permet de lire vos secrets et vos codes TOTP sans joindre le serveur. Le mot de passe principal suffit pour la déverrouiller.",
     risk: "Une copie volée permet de tester des mots de passe hors ligne. Une révocation à distance prend effet à la reconnexion. Effacer les données du navigateur supprime aussi les modifications en attente.",
-    duration: "Durée depuis la dernière synchronisation",
-    hours: (n: number): string => (n === 168 ? "7 jours" : n === 1 ? "1 heure" : "24 heures"),
+    installed:
+      "L’application installée conservera une copie chiffrée sur cet appareil après la synchronisation. Utilisez uniquement un appareil de confiance.",
+    permanent: "Copie chiffrée disponible sans limite de durée sur cet appareil.",
+    lock: "Verrouiller",
+    serverLogin: "Se connecter au serveur",
+    useLocal: "Ouvrir la copie locale",
+    duration: "Durée de conservation après synchronisation",
+    hours: (n: number): string => (n === 0 ? "Sans limite" : n === 168 ? "7 jours" : n === 1 ? "1 heure" : "24 heures"),
     until: (date: string) => `Accès hors ligne jusqu’au ${date}.`,
     enable: "Activer sur cet appareil",
     update: "Modifier la durée",
-    disable: "Désactiver",
-    remove: "Supprimer la copie locale ?",
-    removeDetail: "Le coffre du serveur restera intact. Hors ligne, cette action verrouillera aussi l’application.",
+    disable: "Se déconnecter",
+    remove: "Se déconnecter de cet appareil ?",
+    removeDetail:
+      "La copie locale sera supprimée. Le coffre du serveur restera intact. La prochaine connexion nécessitera le serveur.",
     enabled: "Copie chiffrée enregistrée sur cet appareil.",
     disabled: "Copie locale supprimée.",
     unsupported:
-      "Le stockage local ou l’application hors ligne est indisponible. Rechargez la page en ligne et réessayez.",
-    unlock: "Vous êtes hors ligne. Saisissez le mot de passe principal pour ouvrir la copie de cet appareil.",
+      "La copie hors ligne est indisponible. Vérifiez le stockage du navigateur et rechargez la page en ligne.",
+    unlock:
+      "Saisissez le mot de passe principal pour déverrouiller la copie sur cet appareil. Keyfold la synchronisera dès que le serveur répondra.",
     onlineOnly: "Cette action nécessite une connexion au serveur.",
-    disconnected:
-      "Hors ligne. Vous pouvez consulter, ajouter et modifier vos secrets. Les pièces jointes, les suppressions et la gestion des projets nécessitent une connexion.",
+    disconnected: "Copie locale en lecture seule. La synchronisation reprendra dès que le serveur sera joignable.",
     pending: (n: number) =>
       `${plural(n, "modification en attente", "modifications en attente")}. Gardez les données du navigateur jusqu’à la synchronisation.`,
     sync: "Synchroniser",

@@ -10,7 +10,8 @@ import {
 import type { Entry, Listing } from "./item";
 import { messages } from "./messages";
 
-export const offlineHours = [1, 24, 168] as const;
+// Zero means the encrypted copy is kept until sign-out. A missing wrapper still suspends unlock.
+export const offlineHours = [0, 1, 24, 168] as const;
 export type OfflineHours = (typeof offlineHours)[number];
 type Pending = { record: StoredItem; base?: string; conflict?: boolean };
 
@@ -34,6 +35,7 @@ export type OfflineState = {
   hours?: OfflineHours;
   expires: number;
   offline: boolean;
+  storageError?: boolean;
   pending: number;
   conflicts: { id: string; etag: string; name: string }[];
 };
@@ -46,16 +48,27 @@ function localItems(copy: OfflineCopy) {
   return [...items.values()];
 }
 
-function checkExpiry(copy: OfflineCopy) {
-  if (!copy.wrapped || !(copy.expires > Date.now())) throw new LockedError(messages().offlineExpired);
+function expiresAt(hours: OfflineHours) {
+  return hours === 0 ? 0 : Date.now() + hours * 3600000;
 }
 
-/** The web client opts in per browser. The ordinary client never touches device storage. */
+function available(copy: OfflineCopy | null): copy is OfflineCopy {
+  return !!copy?.wrapped && (copy.hours === 0 || copy.expires > Date.now());
+}
+
+function checkExpiry(copy: OfflineCopy) {
+  if (!available(copy)) throw new LockedError(messages().offlineExpired);
+}
+
+/** Installed apps retain the authenticated inventory. Browser tabs can opt in. */
 export class OfflineVaultClient extends VaultClient {
   private state = initial;
   private listeners = new Set<() => void>();
 
-  constructor(private readonly store: OfflineStore) {
+  constructor(
+    private readonly store: OfflineStore,
+    private readonly installed = false,
+  ) {
     super();
   }
 
@@ -95,12 +108,26 @@ export class OfflineVaultClient extends VaultClient {
   }
 
   async offlineAvailable(): Promise<boolean> {
-    return this.store.exclusive(async () => {
-      const copy = await this.store.read();
-      if (!copy) return false;
-      checkExpiry(copy);
-      return true;
-    });
+    return this.store.exclusive(async () => available(await this.store.read()));
+  }
+
+  /** Read before making any request, even if the device reports that it is online. */
+  async localListing(): Promise<Listing> {
+    const copy = await this.store.read();
+    if (!available(copy)) {
+      this.setSession(null);
+      throw new LockedError(messages().offlineExpired);
+    }
+    const identity = this.checkSession(copy.recipient);
+    const listing = await decryptEntries(localItems(copy), identity);
+    this.checkSession(copy.recipient);
+    return listing;
+  }
+
+  /** Locking a trusted device forgets the decrypted key and keeps its server session. */
+  async lockDevice() {
+    if (this.state.hours === undefined) return this.lock();
+    this.setSession(null);
   }
 
   async unlockOffline(password: string): Promise<void> {
@@ -128,16 +155,16 @@ export class OfflineVaultClient extends VaultClient {
       if (current?.pending.length) throw new Error(messages().pendingChanges);
       if (hours === null) {
         await this.store.write(null);
-        if (this.state.offline) this.setSession(null);
-        else this.publish(initial);
+        await this.lock();
         return;
       }
+      if (this.readOnly) throw new Error(messages().offlineReadOnly);
       if (!offlineHours.includes(hours)) throw new Error(messages().offlineUnavailable);
       const items = await this.api<StoredItem[]>("GET", "/api/v1/items");
       const wrapped = await this.api<{ identity: string; recipient: string }>("GET", "/api/v1/identity");
       const identity = await this.openIdentity(wrapped, password);
       if (identity !== this.checkSession(wrapped.recipient)) throw new Error(messages().identityMismatch);
-      const expires = Date.now() + hours * 3600000;
+      const expires = expiresAt(hours);
       await this.store.write({
         recipient: wrapped.recipient,
         wrapped: wrapped.identity,
@@ -151,6 +178,7 @@ export class OfflineVaultClient extends VaultClient {
   }
 
   protected override async replaceIdentity(identity: string, code?: string) {
+    if (this.readOnly) throw new Error(messages().offlineReadOnly);
     await this.store.exclusive(async () => {
       const copy = await this.store.read();
       if (!copy) return super.replaceIdentity(identity, code);
@@ -171,35 +199,50 @@ export class OfflineVaultClient extends VaultClient {
 
   override async listItems(): Promise<Listing> {
     return this.store.exclusive(async () => {
-      const copy = await this.store.read().catch((error) => {
-        // Browsers that refuse IndexedDB can still use the server.
-        if (this.state.hours) throw error;
-        return null;
-      });
+      let copy: OfflineCopy | null;
+      try {
+        copy = await this.store.read();
+      } catch (error) {
+        if (this.state.hours !== undefined) throw error;
+        this.publish({ ...initial, storageError: this.installed });
+        return super.listItems();
+      }
       if (!copy) {
         if (this.state.offline) {
           this.setSession(null);
           throw new LockedError(messages().offlineExpired);
         }
-        this.publish(initial);
-        return super.listItems();
+        if (!this.installed) {
+          this.publish(initial);
+          return super.listItems();
+        }
+        // Only a successful authenticated inventory can enroll an installed app.
+        if (!this.recipient) throw new LockedError(messages().sessionExpired);
+        copy = { recipient: this.recipient, hours: 0, expires: 0, wrapped: "", items: [], pending: [] };
       }
       const identity = this.checkSession(copy.recipient);
       let offline = false;
       let refreshed = false;
       let unreadable: string[] = [];
       try {
-        const items = await this.api<StoredItem[]>("GET", "/api/v1/items");
-        const wrapped = await this.api<{ identity: string; recipient: string }>("GET", "/api/v1/identity");
+        const items = await this.api<StoredItem[]>("GET", "/api/v1/items", undefined, undefined, "refresh");
+        const wrapped = await this.api<{ identity: string; recipient: string }>(
+          "GET",
+          "/api/v1/identity",
+          undefined,
+          undefined,
+          "refresh",
+        );
         this.checkSession(wrapped.recipient);
         copy.items = items;
         copy.wrapped = wrapped.identity;
-        copy.expires = Date.now() + copy.hours * 3600000;
+        copy.expires = expiresAt(copy.hours);
         refreshed = true;
         if (copy.pending.length) unreadable = await this.sync(copy, identity);
       } catch (error) {
         if (!(error instanceof NetworkError)) throw error;
-        if (!copy.wrapped || !(copy.expires > Date.now())) {
+        if (!copy.wrapped) throw error;
+        if (!available(copy)) {
           this.setSession(null);
           throw new LockedError(messages().offlineExpired);
         }
@@ -211,7 +254,15 @@ export class OfflineVaultClient extends VaultClient {
       const conflicts = copy.pending.filter((p) => p.conflict).map((p) => p.record);
       const local = await decryptEntries(conflicts, identity);
       this.checkSession(copy.recipient);
-      if (refreshed) await this.store.write(copy);
+      if (refreshed) {
+        try {
+          await this.store.write(copy);
+        } catch (error) {
+          if (this.state.hours !== undefined || copy.pending.length) throw error;
+          this.publish({ ...initial, storageError: true });
+          return listing;
+        }
+      }
       this.publish({
         offline,
         hours: copy.hours,
@@ -223,26 +274,8 @@ export class OfflineVaultClient extends VaultClient {
     });
   }
 
-  protected override async writePrepared(record: StoredItem, base?: string): Promise<string> {
-    if (!this.state.offline) return super.writePrepared(record, base);
-    return this.store.exclusive(async () => {
-      const copy = await this.store.read();
-      if (!copy?.wrapped || !(copy.expires > Date.now())) {
-        this.setSession(null);
-        throw new LockedError(messages().offlineExpired);
-      }
-      this.checkSession(copy.recipient);
-      const previous = copy.pending.find((p) => p.record.id === record.id);
-      if (previous?.conflict || localItems(copy).find((row) => row.id === record.id)?.etag !== base) {
-        throw new ConflictError(messages().itemChangedElsewhere);
-      }
-      // Repeated offline edits keep the first server ETag (or create-only condition).
-      if (previous) previous.record = record;
-      else copy.pending.push({ record, base });
-      await this.store.write(copy);
-      this.publish({ ...this.state, pending: copy.pending.length });
-      return record.id;
-    });
+  protected override get readOnly() {
+    return this.state.offline;
   }
 
   private async sync(copy: OfflineCopy, identity: string) {
@@ -271,7 +304,7 @@ export class OfflineVaultClient extends VaultClient {
           throw new Error(messages().pendingChanges);
         }
         try {
-          await super.writePrepared(record, base);
+          await super.writePrepared(record, base, "replay");
         } catch (error) {
           if (!(error instanceof ConflictError)) throw error;
           pending.conflict = true;
@@ -293,7 +326,7 @@ export class OfflineVaultClient extends VaultClient {
       const change = copy?.pending.find((p) => p.conflict && p.record.id === id && p.record.etag === etag);
       if (!copy || !change) throw new ConflictError(messages().itemChangedElsewhere);
       const identity = this.checkSession(copy.recipient);
-      if (this.state.offline) checkExpiry(copy);
+      if (this.state.offline) throw new Error(messages().offlineReadOnly);
       if (name === null) copy.pending.splice(copy.pending.indexOf(change), 1);
       else {
         const listing = await decryptEntries(localItems(copy), identity);

@@ -10,32 +10,40 @@ The UI is available in English and French. It follows the browser language by
 default (French when the browser's first language is French, English
 otherwise), and the language can be changed in Settings.
 
-The UI is an installable web app (PWA) when it is served over HTTPS or on a
-loopback host. Its service worker keeps the built UI files only, never an API
-response. By default the vault needs its server. In a browser tab, an
-update of the server shows on the next page load. The installed
-app looks for one when it comes back to the front and every hour, then shows an
-Update button at the bottom of the sidebar and on the unlock page: it asks
-first, and reloads on the new version. Reloading the app by hand updates it too.
+The installable web app (PWA) needs HTTPS or a loopback host. The service
+worker serves the cached interface immediately and excludes every API route.
+The Update button in the sidebar and on the unlock page offers new versions
+without interrupting an open form.
 
-On a trusted device, open Settings and choose Offline access while online.
-Choose 1 hour, 24 hours (default) or 7 days and confirm the master password.
-The browser needs an active service worker, IndexedDB and Web Locks. Each
-successful authenticated refresh renews the time window. Reopening the app
-requires the master password. Offline unlock uses the local encrypted identity
-and does not ask for a second factor.
+### Access without the server
 
-While offline, read secrets, generate TOTP codes, add items and edit them.
-Changing attachments, deleting items, merging two items and managing projects
-require a connection. Changes stay encrypted in this browser. Keep its site
-data until the pending count clears. Closing the app pauses synchronization.
-The open app retries on reconnection or when brought back to the foreground.
-If the server session has expired, sign in again to sync.
+Install Keyfold only on a trusted device. Open the installed app and sign in
+while the server is available. The first successful sync automatically saves
+an encrypted copy in IndexedDB. Check Settings > Offline access before leaving
+the network. A regular browser tab requires explicit activation there. This
+requires an active service worker, IndexedDB and Web Locks.
 
-The server keeps its version when an item changed, disappeared or has a name
-collision. Save the pending change under a separate name without attachments
-or confirm that you want to discard it. Disabling offline access removes
-the local copy and requires all pending changes to be settled first.
+New copies have no time limit by default. Existing time limits still apply.
+Choose No limit, 1 hour, 24 hours or 7 days in Settings and confirm the change
+with the master password. Each authenticated refresh renews a finite limit.
+
+Lock keeps the encrypted copy. Unlock with the master password to read the
+last synchronized secrets and generate TOTP codes, even when the phone has
+mobile data but the home server is unreachable. The app displays local data
+before checking the server. Offline access is read-only. Attachments require
+a connection.
+
+The unlocked app refreshes on reconnection, on return to the foreground and
+periodically while visible. Use Sync now to refresh manually. A rejected
+session requires a fresh online login. If the password changed elsewhere,
+choose Log in to the server on the unlock screen.
+
+Pending changes from the previous offline editor stay encrypted until sync.
+When a conflict occurs, the server keeps its version. While online, save the
+local change under another name without attachments or confirm its removal.
+Log out under Settings > Offline access removes the device copy and requires
+all pending changes to be settled first. Clearing browser data also removes
+unsent changes.
 
 `/personal/health` is the health check: what the server stores (item and
 attachment counts, sizes, free disk space, TOTP, open sessions, from the

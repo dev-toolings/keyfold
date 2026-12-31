@@ -164,8 +164,21 @@ export class VaultClient {
   /** baseURL: "" for the same origin, or the server URL (browser extension). */
   constructor(private readonly baseURL = "") {}
 
+  protected get readOnly(): boolean {
+    return false;
+  }
+
   /** Sends a request with the session token and turns error statuses into errors. */
-  private async send(method: string, path: string, body?: BodyInit, extra?: Record<string, string>): Promise<Response> {
+  private async send(
+    method: string,
+    path: string,
+    body?: BodyInit,
+    extra?: Record<string, string>,
+    purpose?: "refresh" | "replay",
+  ): Promise<Response> {
+    if (this.readOnly && method !== "GET" && path !== "/api/v1/lock" && purpose !== "replay") {
+      throw new Error(messages().offlineReadOnly);
+    }
     // The server asks a cookie session for this header on each request that
     // changes something: a page of another site cannot send it.
     const headers: Record<string, string> = { ...extra, "X-Keyfold-CSRF": "1" };
@@ -173,10 +186,14 @@ export class VaultClient {
     const identity = this.identity;
     if (token) headers.Authorization = `Bearer ${token}`;
     if (this.setupToken) headers["X-Setup-Token"] = this.setupToken;
-    const res = await fetch(this.baseURL + path, { method, headers, body }).catch((cause: unknown) => {
+    // Bound a refresh so an unreachable private network cannot hold the device lock indefinitely.
+    const options: RequestInit = { method, headers, body };
+    if (purpose) options.signal = AbortSignal.timeout(10000);
+    const res = await fetch(this.baseURL + path, options).catch((cause: unknown) => {
       // Offline or server down: the browser's own text ("Failed to fetch") says neither.
       throw new NetworkError(messages().serverUnreachable, { cause });
     });
+    if (purpose && [502, 503, 504].includes(res.status)) throw new NetworkError(messages().serverUnreachable);
     if (res.status === 401 && identity !== null) {
       if (this.identity === identity) this.sessionRejected();
       throw new LockedError(messages().sessionExpired);
@@ -220,10 +237,16 @@ export class VaultClient {
     return res;
   }
 
-  protected async api<T>(method: string, path: string, body?: unknown, extra?: Record<string, string>): Promise<T> {
+  protected async api<T>(
+    method: string,
+    path: string,
+    body?: unknown,
+    extra?: Record<string, string>,
+    purpose?: "refresh" | "replay",
+  ): Promise<T> {
     const headers: Record<string, string> = { ...extra };
     if (body !== undefined) headers["Content-Type"] = "application/json";
-    const res = await this.send(method, path, body === undefined ? undefined : JSON.stringify(body), headers);
+    const res = await this.send(method, path, body === undefined ? undefined : JSON.stringify(body), headers, purpose);
     return (res.status === 204 || res.status === 201 ? undefined : await res.json()) as T;
   }
 
@@ -408,9 +431,9 @@ export class VaultClient {
     };
   }
 
-  protected async writePrepared(record: StoredItem, base?: string): Promise<string> {
+  protected async writePrepared(record: StoredItem, base?: string, purpose?: "replay"): Promise<string> {
     const headers: Record<string, string> = base ? { "If-Match": base } : { "If-None-Match": "*" };
-    await this.api("PUT", `/api/v1/items/${record.id}`, { ciphertext: record.ciphertext }, headers);
+    await this.api("PUT", `/api/v1/items/${record.id}`, { ciphertext: record.ciphertext }, headers, purpose);
     return record.id;
   }
 

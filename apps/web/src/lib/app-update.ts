@@ -1,13 +1,12 @@
-// Updates of the installed app (PWA). An installed app stays open for days: it
-// looks for a new version by itself and offers it. A browser tab never does,
-// since it gets the new version on its next load.
+// Both the installed app and browser tabs start from the cached shell.
+// Offer a waiting update without interrupting an open form.
 import { useSyncExternalStore } from "react";
 
 const CHECK_MS = 60 * 60 * 1000;
 /** A worker that never takes over must not leave the button turning. */
 const TAKEOVER_MS = 10_000;
 
-const isInstalledApp = () =>
+export const isInstalledApp = () =>
   window.matchMedia("(display-mode: standalone)").matches ||
   // iOS before it knew display-mode.
   (navigator as { standalone?: boolean }).standalone === true;
@@ -15,7 +14,7 @@ const isInstalledApp = () =>
 let ready: ServiceWorker | null = null;
 const listeners = new Set<() => void>();
 
-/** Whether this page already runs the worker's version: a load asks the server before the cache. */
+/** Whether the running page already uses the waiting worker’s assets. */
 function runs(worker: ServiceWorker) {
   const assets = [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>("script[src], link[href]")]
     .map((node) => new URL("src" in node ? node.src : node.href).pathname)
@@ -28,7 +27,6 @@ function runs(worker: ServiceWorker) {
 }
 
 export function followUpdates(registration: ServiceWorkerRegistration) {
-  if (!isInstalledApp()) return;
   const look = async () => {
     const worker = registration.waiting;
     if (!worker || (await runs(worker))) return;
