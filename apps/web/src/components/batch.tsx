@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { Search } from "lucide-react";
+import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -6,6 +7,7 @@ import {
   DialogContent,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
@@ -22,6 +24,9 @@ export function Batch({ rows }: { rows: Entry[] }) {
     fr = t.locale === "fr-FR";
   const { device, unreadable, synchronize } = useVault();
   const [chosen, setChosen] = useState<Entry[]>([]);
+  const [query, setQuery] = useState("");
+  const [clear, setClear] = useState(false);
+  const fieldTrigger = useRef<HTMLButtonElement>(null);
   const [stage, setStage] = useState<"select" | "confirm" | "saving" | "result">("select");
   const [field, setField] = useState("folder");
   const [value, setValue] = useState("");
@@ -33,29 +38,44 @@ export function Batch({ rows }: { rows: Entry[] }) {
     environment: t.common.environment,
     favorite: t.common.favorite,
   };
-  const visible = rows.filter((e) => !e.item.reprompt);
+  const eligible = rows.filter((e) => !e.item.reprompt);
+  const filter = query.trim().toLowerCase();
+  const visible = filter ? eligible.filter((e) => e.item.name.toLowerCase().includes(filter)) : eligible;
+  const selected = new Set(chosen.map((e) => e.id));
+  const matching = visible.filter((e) => selected.has(e.id)).length;
+  function toggleVisible(checked: boolean) {
+    const ids = new Set(visible.map((e) => e.id));
+    setChosen(
+      checked ? [...chosen, ...visible.filter((e) => !selected.has(e.id))] : chosen.filter((e) => !ids.has(e.id)),
+    );
+  }
   const busy = stage === "saving";
   const blocked = device.offline || !!unreadable.length || !!device.pending;
-  const options = field === "environment" ? ENVIRONMENTS : field === "favorite" ? ["yes", "no"] : null;
-  const preview =
-    field === "favorite"
-      ? value === "yes"
-        ? fr
-          ? "Oui"
-          : "Yes"
-        : fr
-          ? "Non"
-          : "No"
-      : value.trim() || (fr ? "Effacer" : "Clear");
+  const options = field === "environment" ? ENVIRONMENTS : field === "favorite" ? (["yes", "no"] as const) : null;
+  function optionLabel(option: Environment | "yes" | "no") {
+    if (option === "yes") return fr ? "Oui" : "Yes";
+    if (option === "no") return fr ? "Non" : "No";
+    return t.environments[option];
+  }
+  const clearLabel = fr ? "Effacer" : "Clear";
+  const selectedOption = options?.find((option) => option === value);
+  const preview = clear ? clearLabel : selectedOption ? optionLabel(selectedOption) : value.trim();
+  const placeholder =
+    field === "folder" ? (fr ? "Nom du dossier" : "Folder name") : fr ? "Nom du projet" : "Project name";
+  const count = fr ? `${chosen.length} sélectionné${chosen.length > 1 ? "s" : ""}` : `${chosen.length} selected`;
+  const ready = !blocked && chosen.length > 0 && (clear || !!value.trim());
+  const title = fr ? "Modifier en lot" : "Bulk edit";
+  const previewTitle = fr ? "Aperçu" : "Preview";
+  const search = fr ? "Rechercher par nom" : "Search by name";
   async function apply() {
-    if (blocked || busy) return;
+    if (!ready || busy) return;
     setStage("saving");
     const change: ClassificationChange =
       field === "favorite"
         ? { favorite: value === "yes" || undefined }
         : field === "environment"
-          ? { environment: (value || undefined) as Environment | undefined }
-          : { [field]: value.trim() || undefined };
+          ? { environment: clear ? undefined : (value as Environment) }
+          : { [field]: clear ? undefined : value.trim() };
     try {
       const fresh = await listItems();
       if (fresh.unreadable.length || offlineState().offline || offlineState().pending) throw new Error();
@@ -85,115 +105,221 @@ export function Batch({ rows }: { rows: Entry[] }) {
           setOpen(v);
           setStage("select");
           setChosen([]);
+          setQuery("");
+          setClear(false);
+          setField("folder");
           setValue("");
         }
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline" disabled={blocked || !visible.length}>
-          {fr ? "Modifier en lot" : "Bulk edit"}
+        <Button size="sm" variant="outline" disabled={blocked || !eligible.length}>
+          {title}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] overflow-y-auto" showCloseButton={!busy}>
-        <DialogTitle>
-          {fr ? "Modifier la sélection" : "Edit selection"} ({chosen.length})
-        </DialogTitle>
-        <DialogDescription>
-          {fr
-            ? "Les éléments protégés sont exclus. Un champ vide efface la valeur sélectionnée."
-            : "Protected items are excluded. An empty field clears the selected value."}
-        </DialogDescription>
-        {stage === "select" ? (
-          <>
-            <Label>
-              <Checkbox
-                checked={visible.length > 0 && chosen.length === visible.length}
-                onCheckedChange={(v) => setChosen(v === true ? visible : [])}
-              />
-              {fr ? "Tous les résultats visibles" : "All visible results"}
-            </Label>
-            <div className="grid gap-3 max-h-56 overflow-y-auto p-1">
-              {visible.map((e) => (
-                <Label key={e.id} className="wrap-anywhere">
-                  <Checkbox
-                    checked={chosen.some((c) => c.id === e.id)}
-                    onCheckedChange={(v) =>
-                      setChosen((prev) => (v === true ? [...prev, e] : prev.filter((c) => c.id !== e.id)))
-                    }
-                  />
-                  {e.item.name}
-                </Label>
-              ))}
-            </div>
-            <Select
-              value={field}
-              onValueChange={(f) => {
-                setField(f);
-                setValue("");
-              }}
-            >
-              <SelectTrigger aria-label={fr ? "Champ" : "Field"}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Object.entries(labels).map(([k, v]) => (
-                  <SelectItem key={k} value={k}>
-                    {v}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            {options ? (
-              <Select value={value || "clear"} onValueChange={(v) => setValue(v === "clear" ? "" : v)}>
-                <SelectTrigger aria-label={t.item.value}>
-                  <SelectValue placeholder={t.item.value} />
-                </SelectTrigger>
-                <SelectContent>
-                  {field === "environment" && <SelectItem value="clear">{fr ? "Effacer" : "Clear"}</SelectItem>}
-                  {options.map((v) => (
-                    <SelectItem key={v} value={v}>
-                      {v === "yes" ? (fr ? "Oui" : "Yes") : v === "no" ? (fr ? "Non" : "No") : v}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+      <DialogContent
+        className="flex max-h-[calc(100dvh-2rem)] flex-col gap-3 sm:max-w-xl sm:gap-4"
+        showCloseButton={!busy}
+      >
+        <DialogHeader className="shrink-0 gap-1 pr-8">
+          <DialogTitle className="text-lg font-semibold">
+            {stage === "select" ? title : stage === "result" ? (fr ? "Résultat" : "Result") : previewTitle}
+          </DialogTitle>
+          <DialogDescription
+            className={
+              stage === "select" ? "text-foreground/75 [@media(max-height:450px)]:sr-only" : "text-foreground/75"
+            }
+          >
+            {stage === "select" ? (
+              fr ? (
+                "Les éléments protégés sont exclus."
+              ) : (
+                "Protected items are excluded."
+              )
+            ) : stage === "result" ? (
+              <span role="status">{summary}</span>
             ) : (
-              <Input aria-label={t.item.value} value={value} onChange={(e) => setValue(e.target.value)} />
+              count
             )}
-          </>
-        ) : (
-          <>
-            {stage === "result" && <p role="status">{summary}</p>}
-            {chosen.length > 0 && (
+          </DialogDescription>
+        </DialogHeader>
+        <div className="-m-1 flex min-h-0 flex-col gap-4 overflow-y-auto overscroll-contain p-1">
+          {stage === "select" ? (
+            <>
+              <div className="relative flex min-h-44 flex-col rounded-lg border border-input [@media(max-height:450px)]:min-h-64">
+                <div className="relative">
+                  <Search
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-foreground/60"
+                  />
+                  <Input
+                    type="search"
+                    aria-label={search}
+                    placeholder={search}
+                    autoComplete="off"
+                    className="h-10 border-0 pl-9 placeholder:text-foreground/60 pointer-coarse:h-11"
+                    value={query}
+                    onChange={(event) => setQuery(event.target.value)}
+                  />
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-y border-input bg-muted/50 px-3">
+                  <Label className="min-h-10 cursor-pointer leading-5 pointer-coarse:min-h-11">
+                    <Checkbox
+                      disabled={!visible.length}
+                      checked={matching === 0 ? false : matching === visible.length ? true : "indeterminate"}
+                      onCheckedChange={(v) => toggleVisible(v === true)}
+                    />
+                    {fr ? "Tout sélectionner" : "Select all"}
+                    <span className="text-xs text-foreground/70 max-sm:sr-only">({visible.length})</span>
+                  </Label>
+                  <span role="status" className="text-xs font-medium text-foreground/80 tabular-nums">
+                    {filter ? (
+                      fr ? (
+                        `${chosen.length} au total`
+                      ) : (
+                        `${chosen.length} total`
+                      )
+                    ) : (
+                      <>
+                        <span className="max-sm:sr-only">{count}</span>
+                        <span aria-hidden="true" className="sm:hidden">
+                          {chosen.length} / {eligible.length}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                </div>
+                <Button
+                  variant="outline"
+                  className="sr-only focus:not-sr-only focus:absolute focus:inset-x-2 focus:top-12 focus:z-10 focus:h-8 focus:bg-popover"
+                  onClick={() => fieldTrigger.current?.focus()}
+                >
+                  {fr ? "Passer au champ à modifier" : "Skip to field"}
+                </Button>
+                <div className="h-56 space-y-0.5 overflow-y-auto p-1">
+                  {!visible.length && (
+                    <p role="status" className="p-3 text-center">
+                      {t.search.noItem}
+                    </p>
+                  )}
+                  {visible.map((e) => (
+                    <Label
+                      key={e.id}
+                      className="min-h-9 cursor-pointer rounded-md px-2 py-1.5 leading-5 font-normal hover:bg-accent has-aria-checked:bg-ring/15 pointer-coarse:min-h-11"
+                    >
+                      <Checkbox
+                        checked={selected.has(e.id)}
+                        onCheckedChange={(v) =>
+                          setChosen((prev) => (v === true ? [...prev, e] : prev.filter((c) => c.id !== e.id)))
+                        }
+                      />
+                      <span className="min-w-0 wrap-anywhere">{e.item.name}</span>
+                    </Label>
+                  ))}
+                </div>
+              </div>
+              <div className="grid shrink-0 gap-3 sm:grid-cols-[2fr_3fr]">
+                <div className="grid min-w-0 gap-1.5">
+                  <Label htmlFor="batch-field" className="min-h-5">
+                    {fr ? "Champ à modifier" : "Field to edit"}
+                  </Label>
+                  <Select
+                    value={field}
+                    onValueChange={(f) => {
+                      setField(f);
+                      setValue("");
+                      setClear(false);
+                    }}
+                  >
+                    <SelectTrigger
+                      ref={fieldTrigger}
+                      id="batch-field"
+                      className="w-full data-[size=default]:h-9 pointer-coarse:data-[size=default]:h-11"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(labels).map(([k, v]) => (
+                        <SelectItem key={k} value={k}>
+                          {v}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="grid min-w-0 gap-1.5">
+                  <div className="flex min-h-5 flex-wrap items-center justify-between gap-2">
+                    <Label htmlFor="batch-value">{fr ? "Nouvelle valeur" : "New value"}</Label>
+                    {field !== "favorite" && (
+                      <Label className="-my-2 flex min-h-9 cursor-pointer text-xs">
+                        <Checkbox checked={clear} onCheckedChange={(v) => setClear(v === true)} />
+                        {clearLabel}
+                      </Label>
+                    )}
+                  </div>
+                  {options ? (
+                    <Select disabled={clear} value={clear ? "" : value} onValueChange={setValue}>
+                      <SelectTrigger
+                        id="batch-value"
+                        className="w-full data-[size=default]:h-9 pointer-coarse:data-[size=default]:h-11"
+                      >
+                        <SelectValue placeholder={clear ? clearLabel : fr ? "Choisir…" : "Choose…"} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {options.map((v) => (
+                          <SelectItem key={v} value={v}>
+                            {optionLabel(v)}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <Input
+                      id="batch-value"
+                      className="h-9 placeholder:text-foreground/60 pointer-coarse:h-11"
+                      autoComplete="off"
+                      disabled={clear}
+                      value={clear ? "" : value}
+                      placeholder={clear ? clearLabel : placeholder}
+                      onChange={(e) => setValue(e.target.value)}
+                    />
+                  )}
+                </div>
+              </div>
+            </>
+          ) : (
+            chosen.length > 0 && (
               <>
-                <strong className="wrap-anywhere">
-                  {labels[field as keyof typeof labels]} → {preview}
-                </strong>
-                <ul className="max-h-56 overflow-y-auto text-sm">
+                <p className="rounded-lg bg-muted px-3 py-2 wrap-anywhere">
+                  <span className="text-foreground/75">{labels[field as keyof typeof labels]} → </span>
+                  <strong className={clear ? "text-destructive" : undefined}>{preview}</strong>
+                </p>
+                <ul className="divide-y divide-input rounded-lg border border-input text-sm">
                   {chosen.map((e) => (
-                    <li className="wrap-anywhere" key={e.id}>
+                    <li className="px-3 py-2 wrap-anywhere" key={e.id}>
                       {e.item.name}
                     </li>
                   ))}
                 </ul>
               </>
-            )}
-          </>
-        )}
-        <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={() => setOpen(false)}>
-            {t.common.close}
+            )
+          )}
+        </div>
+        <DialogFooter className="shrink-0 flex-row flex-wrap justify-end border-input py-3 pointer-coarse:*:min-h-11">
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => (stage === "confirm" ? setStage("select") : setOpen(false))}
+          >
+            {stage === "confirm" ? (fr ? "Retour" : "Back") : stage === "select" ? t.common.cancel : t.common.close}
           </Button>
           {stage === "select" ? (
-            <Button
-              disabled={blocked || !chosen.length || (field === "favorite" && !value)}
-              onClick={() => setStage("confirm")}
-            >
-              {fr ? "Aperçu" : "Preview"}
+            <Button disabled={!ready} onClick={() => setStage("confirm")}>
+              {previewTitle}
             </Button>
           ) : (
             chosen.length > 0 && (
-              <Button disabled={busy || blocked} onClick={apply}>
+              <Button variant={clear ? "destructive" : "default"} disabled={busy || !ready} onClick={apply}>
                 {busy
                   ? t.common.loading
                   : stage === "result"
