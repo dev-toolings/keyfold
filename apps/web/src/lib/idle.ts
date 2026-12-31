@@ -15,6 +15,9 @@ function browserStore() {
 export class IdleSession {
   private stamp: Stamp | null = null;
   constructor(private store: Store | null) {}
+  get startedAt() {
+    return this.stamp?.since;
+  }
   private read(): Stamp | null {
     if (!this.store) return this.stamp;
     let raw: string | null;
